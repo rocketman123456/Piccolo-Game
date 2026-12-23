@@ -1,4 +1,5 @@
 ﻿#include "runtime/engine.h"
+#include <algorithm>
 
 #include "runtime/core/base/macro.h"
 #include "runtime/core/meta/reflection/reflection_register.h"
@@ -35,8 +36,8 @@ namespace Piccolo
         Reflection::TypeMetaRegister::metaUnregister();
     }
 
-    void PiccoloEngine::initialize() {}
-    void PiccoloEngine::clear() {}
+    void PiccoloEngine::initialize() { m_last_tick_time_point = std::chrono::steady_clock::now(); }
+    void PiccoloEngine::clear() { m_after_world_tick = {}; }
 
     void PiccoloEngine::run()
     {
@@ -67,6 +68,8 @@ namespace Piccolo
 
     bool PiccoloEngine::tickOneFrame(float delta_time)
     {
+        g_runtime_global_context.m_window_system->pollEvents();
+        delta_time = std::clamp(delta_time, 0.000001f, 0.1f);
         logicalTick(delta_time);
         calculateFPS(delta_time);
 
@@ -80,11 +83,9 @@ namespace Piccolo
         g_runtime_global_context.m_physics_manager->renderPhysicsWorld(delta_time);
 #endif
 
-        g_runtime_global_context.m_window_system->pollEvents();
-
-
-        g_runtime_global_context.m_window_system->setTitle(
-            std::string("Piccolo - " + std::to_string(getFPS()) + " FPS").c_str());
+        if (g_is_editor_mode)
+            g_runtime_global_context.m_window_system->setTitle(
+                std::string("Piccolo - " + std::to_string(getFPS()) + " FPS").c_str());
 
         const bool should_window_close = g_runtime_global_context.m_window_system->shouldClose();
         return !should_window_close;
@@ -92,8 +93,10 @@ namespace Piccolo
 
     void PiccoloEngine::logicalTick(float delta_time)
     {
-        g_runtime_global_context.m_world_manager->tick(delta_time);
         g_runtime_global_context.m_input_system->tick();
+        g_runtime_global_context.m_world_manager->tick(delta_time);
+        if (m_after_world_tick)
+            m_after_world_tick(delta_time);
     }
 
     bool PiccoloEngine::rendererTick(float delta_time)

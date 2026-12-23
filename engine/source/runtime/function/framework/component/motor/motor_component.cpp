@@ -35,7 +35,16 @@ namespace Piccolo
 
         const TransformComponent* transform_component = parent_object.lock()->tryGetComponentConst(TransformComponent);
 
-        m_target_position = transform_component->getPosition();
+        resetMotion(transform_component->getPosition());
+    }
+
+    void MotorComponent::resetMotion(const Vector3& position)
+    {
+        m_target_position = position;
+        m_move_speed_ratio = m_vertical_move_speed = m_jump_horizontal_speed_ratio = 0.f;
+        m_desired_displacement = m_desired_horizontal_move_direction = m_jump_initial_velocity = Vector3::ZERO;
+        m_jump_state = JumpState::idle;
+        m_is_moving = false;
     }
 
     void MotorComponent::getOffStuckDead() { LOG_INFO("Some get off stuck dead logic"); }

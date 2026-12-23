@@ -44,6 +44,8 @@ namespace Piccolo
         void onScroll(double xoffset, double yoffset);
         void onMouseButtonClicked(int key, int action);
         void onWindowClosed();
+        void setSceneHovered(bool hovered) { m_scene_hovered = hovered; }
+        void handleDetachedScene(Vector2 mouse);
 
         bool isCursorInRect(Vector2 pos, Vector2 size) const;
 
@@ -57,6 +59,11 @@ namespace Piccolo
         void resetEditorCommand() { m_editor_command = 0; }
 
     private:
+        void pickSceneObject(Vector2 uv);
+        bool m_rotating_camera {false};
+        bool m_scene_hovered {false};
+        bool m_pending_pick {false};
+        Vector2 m_pick_uv {};
         Vector2 m_engine_window_pos {0.0f, 0.0f};
         Vector2 m_engine_window_size {1280.0f, 768.0f};
         float   m_mouse_x {0.0f};

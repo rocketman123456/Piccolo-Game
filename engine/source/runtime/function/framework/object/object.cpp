@@ -11,6 +11,7 @@
 #include "runtime/function/global/global_context.h"
 
 #include <cassert>
+#include <algorithm>
 #include <unordered_set>
 
 #include "_generated/serializer/all_serializer.h"
@@ -40,8 +41,9 @@ namespace Piccolo
 
     void GObject::tick(float delta_time)
     {
-        for (auto& component : m_components)
+        for (auto i : m_tick_order)
         {
+            auto& component = m_components[i];
             if (shouldComponentTick(component.getTypeName()))
             {
                 component->tick(delta_time);
@@ -98,6 +100,29 @@ namespace Piccolo
             m_components.push_back(loaded_component);
         }
 
+        // Keep definition references live when saving unchanged inherited components.
+        m_inherited_defaults.clear();
+        if (g_is_editor_mode)
+        {
+            m_inherited_defaults.resize(m_components.size());
+            for (size_t i = object_instance_res.m_instanced_components.size(); i < m_components.size(); ++i)
+                m_inherited_defaults[i] = Serializer::write(m_components[i]).dump();
+        }
+
+        // Commit transforms, resolve locomotion, sample the pose, then submit meshes.
+        // Keep the original vector order for serialization and editor inspection.
+        m_tick_order.clear();
+        for (size_t i = 0; i < m_components.size(); ++i)
+            m_tick_order.push_back(i);
+        auto phase = [this](size_t i) {
+            const auto& type = m_components[i].getTypeName();
+            if (type == "TransformComponent") return 0;
+            if (type == "MotorComponent") return 1;
+            if (type == "AnimationComponent") return 3;
+            if (type == "MeshComponent") return 4;
+            return 2;
+        };
+        std::stable_sort(m_tick_order.begin(), m_tick_order.end(), [&](auto a, auto b) { return phase(a) < phase(b); });
         return true;
     }
 
@@ -106,7 +131,15 @@ namespace Piccolo
         out_object_instance_res.m_name       = m_name;
         out_object_instance_res.m_definition = m_definition_url;
 
-        out_object_instance_res.m_instanced_components = m_components;
+        auto& overrides = out_object_instance_res.m_instanced_components;
+        overrides.clear();
+        for (size_t i = 0; i < m_components.size(); ++i)
+        {
+            if (i < m_inherited_defaults.size() && !m_inherited_defaults[i].empty() &&
+                Serializer::write(m_components[i]).dump() == m_inherited_defaults[i])
+                continue;
+            overrides.push_back(m_components[i]);
+        }
     }
 
 } // namespace Piccolo

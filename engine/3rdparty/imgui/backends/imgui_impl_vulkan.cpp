@@ -2226,8 +2226,9 @@ static void ImGui_ImplVulkan_RenderWindow(ImGuiViewport* viewport, void*)
             info.framebuffer = fd->Framebuffer;
             info.renderArea.extent.width = wd->Width;
             info.renderArea.extent.height = wd->Height;
-            info.clearValueCount = (viewport->Flags & ImGuiViewportFlags_NoRendererClear) ? 0 : 1;
-            info.pClearValues = (viewport->Flags & ImGuiViewportFlags_NoRendererClear) ? nullptr : &wd->ClearValue;
+            // Window flags can change after docking. Match the render pass created for this swapchain.
+            info.clearValueCount = wd->AttachmentDesc.loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR ? 1 : 0;
+            info.pClearValues = info.clearValueCount ? &wd->ClearValue : nullptr;
             vkCmdBeginRenderPass(fd->CommandBuffer, &info, VK_SUBPASS_CONTENTS_INLINE);
         }
     }

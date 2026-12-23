@@ -11,6 +11,7 @@
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/input/input_system.h"
 
+#include "runtime/function/physics/physics_scene.h"
 #include "runtime/function/render/render_camera.h"
 #include "runtime/function/render/render_swap_context.h"
 #include "runtime/function/render/render_system.h"
@@ -132,6 +133,15 @@ namespace Piccolo
         m_position =
             current_character->getRotation() * param->m_cursor_pitch * offset + current_character->getPosition();
 
+        // Keep the third-person camera on the character side of solid walls.
+        if (auto scene = current_level->getPhysicsScene().lock())
+        {
+            Vector3 boom = m_position - center_pos;
+            const float distance = boom.length();
+            std::vector<PhysicsHitInfo> hits;
+            if (distance > 0.01f && scene->raycast(center_pos, boom / distance, distance, hits) && !hits.empty())
+                m_position = center_pos + boom * (std::max(0.15f, hits.front().hit_distance - 0.18f) / distance);
+        }
         m_forward = center_pos - m_position;
         m_up = current_character->getRotation() * param->m_cursor_pitch * Vector3::UNIT_Z;
         m_left = m_up.crossProduct(m_forward);

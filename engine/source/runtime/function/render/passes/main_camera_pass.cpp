@@ -84,7 +84,8 @@ namespace Piccolo
                                    m_framebuffer.attachments[buffer_index].format,
                                    RHI_IMAGE_TILING_OPTIMAL,
                                    RHI_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | RHI_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
-                                   RHI_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
+                                   (buffer_index == _main_camera_pass_backup_buffer_odd ?
+                                        RHI_IMAGE_USAGE_SAMPLED_BIT : RHI_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT),
                                    RHI_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                    m_framebuffer.attachments[buffer_index].image,
                                    m_framebuffer.attachments[buffer_index].mem,
@@ -176,7 +177,7 @@ namespace Piccolo
             m_framebuffer.attachments[_main_camera_pass_backup_buffer_odd].format;
         backup_odd_color_attachment_description.samples        = RHI_SAMPLE_COUNT_1_BIT;
         backup_odd_color_attachment_description.loadOp         = RHI_ATTACHMENT_LOAD_OP_CLEAR;
-        backup_odd_color_attachment_description.storeOp        = RHI_ATTACHMENT_STORE_OP_DONT_CARE;
+        backup_odd_color_attachment_description.storeOp        = RHI_ATTACHMENT_STORE_OP_STORE;
         backup_odd_color_attachment_description.stencilLoadOp  = RHI_ATTACHMENT_LOAD_OP_DONT_CARE;
         backup_odd_color_attachment_description.stencilStoreOp = RHI_ATTACHMENT_STORE_OP_DONT_CARE;
         backup_odd_color_attachment_description.initialLayout  = RHI_IMAGE_LAYOUT_UNDEFINED;
@@ -462,6 +463,9 @@ namespace Piccolo
              color, fragment | color, color_write, input_read | color_write, local},
             {_main_camera_subpass_ui, _main_camera_subpass_combine_ui,
              color, fragment | color, color_write, input_read | color_write, local},
+            // Detached ImGui windows sample the scene on the graphics queue after this pass.
+            {_main_camera_subpass_combine_ui, RHI_SUBPASS_EXTERNAL,
+             color | fragment, fragment, color_write | input_read, RHI_ACCESS_SHADER_READ_BIT, 0},
             // The swapchain image is first touched by the final composition.
             {RHI_SUBPASS_EXTERNAL, _main_camera_subpass_combine_ui, color, color, 0, color_write, 0},
         };

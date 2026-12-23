@@ -438,3 +438,9 @@ FodyWeavers.xsd
 
 # Local editor docking layout
 /imgui.ini
+/probe-layout.ini
+
+# Local viewport captures, smoke-test output and temporary asset writes
+/view-*.tga
+/street-save-test/
+*.json.saving

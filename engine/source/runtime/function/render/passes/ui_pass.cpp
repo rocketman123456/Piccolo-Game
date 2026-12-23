@@ -14,6 +14,7 @@ namespace Piccolo
     void UIPass::initialize(const RenderPassInitInfo* init_info)
     {
         RenderPass::initialize(nullptr);
+        m_scene_view = static_cast<const UIPassInitInfo*>(init_info)->scene_view;
 
         m_framebuffer.render_pass = static_cast<const UIPassInitInfo*>(init_info)->render_pass;
     }
@@ -47,6 +48,13 @@ namespace Piccolo
             ImGui_ImplGlfw_NewFrame();
             ImGui::NewFrame();
 
+            auto rhi = std::static_pointer_cast<VulkanRHI>(m_rhi);
+            if (!m_scene_texture)
+            {
+                const auto view = static_cast<VulkanImageView*>(m_scene_view)->getResource();
+                m_scene_texture = (ImTextureID)ImGui_ImplVulkan_AddTexture(view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            }
+            m_window_ui->setSceneTexture({m_scene_texture, rhi->m_swapchain_extent.width, rhi->m_swapchain_extent.height});
             m_window_ui->preRender();
 
             float color[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -57,6 +65,44 @@ namespace Piccolo
             ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), std::static_pointer_cast<VulkanRHI>(m_rhi)->m_vk_current_command_buffer);
 
             m_rhi->popEvent(m_rhi->getCurrentCommandBuffer());
+            if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
+            {
+                ImGui::UpdatePlatformWindows();
+                m_platform_frame_ready = true;
+            }
         }
+    }
+
+    void UIPass::renderPlatformWindows()
+    {
+        // A swapchain rebuild during present invalidates this frame's texture IDs.
+        if (m_platform_frame_ready)
+        {
+            ImGui::RenderPlatformWindowsDefault();
+            m_platform_frame_ready = false;
+        }
+    }
+
+    void UIPass::releaseSceneTexture()
+    {
+        m_platform_frame_ready = false;
+        if (m_scene_texture)
+        {
+            // The main window fences do not cover platform window submissions.
+            vkDeviceWaitIdle(std::static_pointer_cast<VulkanRHI>(m_rhi)->m_device);
+            ImGui_ImplVulkan_RemoveTexture((VkDescriptorSet)m_scene_texture);
+            m_scene_texture = 0;
+        }
+    }
+
+    void UIPass::shutdown()
+    {
+        if (!m_window_ui)
+            return;
+        releaseSceneTexture();
+        ImGui_ImplVulkan_Shutdown();
+        ImGui_ImplGlfw_Shutdown();
+        ImGui::DestroyContext();
+        m_window_ui = nullptr;
     }
 } // namespace Piccolo

@@ -16,14 +16,16 @@ namespace Piccolo
     void TransformComponent::setPosition(const Vector3& new_translation)
     {
         m_transform_buffer[m_next_index].m_position = new_translation;
-        m_transform.m_position                      = new_translation;
+        if (g_is_editor_mode)
+            m_transform.m_position = new_translation;
         m_is_dirty                                  = true;
     }
 
     void TransformComponent::setScale(const Vector3& new_scale)
     {
         m_transform_buffer[m_next_index].m_scale = new_scale;
-        m_transform.m_scale                      = new_scale;
+        if (g_is_editor_mode)
+            m_transform.m_scale = new_scale;
         m_is_dirty                               = true;
         m_is_scale_dirty                         = true;
     }
@@ -31,8 +33,17 @@ namespace Piccolo
     void TransformComponent::setRotation(const Quaternion& new_rotation)
     {
         m_transform_buffer[m_next_index].m_rotation = new_rotation;
-        m_transform.m_rotation                      = new_rotation;
+        if (g_is_editor_mode)
+            m_transform.m_rotation = new_rotation;
         m_is_dirty                                  = true;
+    }
+
+    void TransformComponent::restoreAuthoredPose()
+    {
+        // Gameplay writes only to buffered poses. The reflected transform remains editable source data.
+        m_is_scale_dirty = getScale() != m_transform.m_scale;
+        m_transform_buffer[0] = m_transform_buffer[1] = m_transform;
+        m_is_dirty = true;
     }
 
     void TransformComponent::tick(float delta_time)
@@ -43,6 +54,8 @@ namespace Piccolo
         {
             // update transform component, dirty flag will be reset in mesh component
             tryUpdateRigidBodyComponent();
+            // Preserve the last committed pose when an animated object stops.
+            m_transform_buffer[m_next_index] = m_transform_buffer[m_current_index];
         }
 
         if (g_is_editor_mode)

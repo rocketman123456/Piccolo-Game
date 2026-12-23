@@ -36,6 +36,8 @@ namespace Piccolo
     public:
         std::string skeleton_file_path;
         BlendState  blend_state;
+        // Optional idle, walk and run slots in that order.
+        bool locomotion {false};
         // animation to skeleton map
         float       frame_position; // 0-1
 

@@ -11,12 +11,18 @@
 #include "runtime/function/particle/particle_manager.h"
 #include "runtime/function/physics/physics_manager.h"
 #include "runtime/function/physics/physics_scene.h"
-#include <limits>
+#include "runtime/function/framework/component/transform/transform_component.h"
+#include "runtime/function/framework/component/motor/motor_component.h"
+#include "runtime/function/input/input_system.h"
+#include <algorithm>
+
 
 namespace Piccolo
 {
     void Level::clear()
     {
+        m_playing = false;
+        m_interactions = {};
         m_current_active_character.reset();
         m_gobjects.clear();
 
@@ -88,6 +94,24 @@ namespace Piccolo
             }
         }
 
+        m_gravity = level_res.m_gravity;
+        m_character_name = level_res.m_character_name;
+        for (const auto& config : level_res.m_triggers)
+        {
+            std::shared_ptr<GObject> target;
+            if (!config.m_target.empty())
+            {
+                for (const auto& entry : m_gobjects)
+                    if (entry.second->getName() == config.m_target && entry.second->tryGetComponent(TransformComponent))
+                    {
+                        target = entry.second;
+                        break;
+                    }
+                if (!target)
+                    LOG_ERROR("Missing interaction target {}", config.m_target);
+            }
+            m_interactions.add(config, target);
+        }
         m_is_loaded = true;
 
         LOG_INFO("level load succeed");
@@ -97,31 +121,44 @@ namespace Piccolo
 
     void Level::unload()
     {
+        m_is_loaded = false;
         clear();
         LOG_INFO("unload level: {}", m_level_res_url);
     }
 
-    bool Level::save()
+    bool Level::save(const std::string& project_root)
     {
+        if (m_playing || !g_is_editor_mode)
+            return false;
         LOG_INFO("saving level: {}", m_level_res_url);
         LevelRes output_level_res;
+        output_level_res.m_gravity = m_gravity;
+        output_level_res.m_character_name = m_character_name;
+        m_interactions.save(output_level_res);
 
-        const size_t                    object_cout    = m_gobjects.size();
-        std::vector<ObjectInstanceRes>& output_objects = output_level_res.m_objects;
-        output_objects.resize(object_cout);
+        std::vector<GObjectID> ids;
+        for (const auto& [id, object] : m_gobjects)
+            if (object)
+                ids.push_back(id);
+        std::sort(ids.begin(), ids.end());
+        output_level_res.m_objects.reserve(ids.size());
+        for (auto id : ids)
+            m_gobjects.at(id)->save(output_level_res.m_objects.emplace_back());
 
-        size_t object_index = 0;
-        for (const auto& id_object_pair : m_gobjects)
+        const auto& assets = g_runtime_global_context.m_asset_manager;
+        const auto json = Serializer::write(output_level_res).dump();
+        if (!project_root.empty())
         {
-            if (id_object_pair.second)
+            const std::filesystem::path url(m_level_res_url);
+            const auto source = std::filesystem::path(project_root) / url;
+            if (url.parent_path() != "asset/level" || url.extension() != ".json" ||
+                !std::filesystem::is_regular_file(source) || !AssetManager::writeJson(source, json))
             {
-                id_object_pair.second->save(output_objects[object_index]);
-                ++object_index;
+                LOG_ERROR("Failed to save project level {}", source.string());
+                return false;
             }
         }
-
-        const bool is_save_success =
-            g_runtime_global_context.m_asset_manager->saveAsset(output_level_res, m_level_res_url);
+        const bool is_save_success = AssetManager::writeJson(assets->getFullPath(m_level_res_url), json);
 
         if (is_save_success == false)
         {
@@ -135,6 +172,27 @@ namespace Piccolo
         return is_save_success;
     }
 
+    void Level::updatePlayMode()
+    {
+        if (m_playing == !g_is_editor_mode)
+            return;
+        m_playing = !g_is_editor_mode;
+        if (!m_playing)
+        {
+            for (const auto& entry : m_gobjects)
+                if (auto* pose = entry.second->tryGetComponent(TransformComponent))
+                    pose->restoreAuthoredPose();
+            if (m_current_active_character)
+            {
+                auto player = m_current_active_character->getObject().lock();
+                m_current_active_character->setObject(player);
+                if (auto* motor = player ? player->tryGetComponent(MotorComponent) : nullptr)
+                    motor->resetMotion(m_current_active_character->getPosition());
+            }
+        }
+        m_interactions.resetDoors();
+    }
+
     void Level::tick(float delta_time)
     {
         if (!m_is_loaded)
@@ -142,17 +200,25 @@ namespace Piccolo
             return;
         }
 
-        for (const auto& id_object_pair : m_gobjects)
+        updatePlayMode();
+        m_interactions.beginFrame();
+        if (!g_is_editor_mode)
         {
-            assert(id_object_pair.second);
-            if (id_object_pair.second)
-            {
-                id_object_pair.second->tick(delta_time);
-            }
+            const bool pressed = g_runtime_global_context.m_input_system->consumeInteraction();
+            if (m_current_active_character)
+                m_interactions.tick(m_current_active_character->getPosition(), pressed, delta_time);
         }
-        if (m_current_active_character && g_is_editor_mode == false)
+
+        // Commit moving obstacles before the player motor queries the physics scene.
+        auto player = m_current_active_character ? m_current_active_character->getObject().lock() : nullptr;
+        for (const auto& entry : m_gobjects)
+            if (entry.second != player)
+                entry.second->tick(delta_time);
+        if (player)
         {
-            m_current_active_character->tick(delta_time);
+            player->tick(delta_time);
+            if (m_playing)
+                m_current_active_character->tick(delta_time);
         }
 
         std::shared_ptr<PhysicsScene> physics_scene = m_physics_scene.lock();

@@ -37,9 +37,6 @@ namespace Piccolo
         m_physics_manager = std::make_shared<PhysicsManager>();
         m_physics_manager->initialize();
 
-        m_world_manager = std::make_shared<WorldManager>();
-        m_world_manager->initialize();
-
         m_window_system = std::make_shared<WindowSystem>();
         WindowCreateInfo window_create_info;
         m_window_system->initialize(window_create_info);
@@ -59,36 +56,33 @@ namespace Piccolo
         m_debugdraw_manager->initialize();
 
         m_render_debug_config = std::make_shared<RenderDebugConfig>();
+
+        // World components can now use input, physics, render and debug services.
+        m_world_manager = std::make_shared<WorldManager>();
+        m_world_manager->initialize();
     }
 
     void RuntimeGlobalContext::shutdownSystems()
     {
-        m_render_debug_config.reset();
-
-        m_debugdraw_manager.reset();
-
-        m_render_system->clear();
-        m_render_system.reset();
-
-        m_window_system.reset();
-
-        m_world_manager->clear();
+        // Components release physics bodies and render references while services are alive.
+        if (m_world_manager)
+            m_world_manager->clear();
         m_world_manager.reset();
-
-        m_physics_manager->clear();
-        m_physics_manager.reset();
-
-        m_input_system->clear();
-        m_input_system.reset();
-
-        m_asset_manager.reset();
-
-        m_logger_system.reset();
-
-        m_file_system.reset();
-
-        m_config_manager.reset();
-
+        m_render_debug_config.reset();
+        m_debugdraw_manager.reset();
+        if (m_render_system)
+            m_render_system->clear();
+        m_render_system.reset();
         m_particle_manager.reset();
+        // GLFW callbacks reference InputSystem until the window is destroyed.
+        m_window_system.reset();
+        m_input_system.reset();
+        if (m_physics_manager)
+            m_physics_manager->clear();
+        m_physics_manager.reset();
+        m_asset_manager.reset();
+        m_file_system.reset();
+        m_config_manager.reset();
+        m_logger_system.reset();
     }
 } // namespace Piccolo

@@ -27,5 +27,8 @@ namespace Piccolo
         AnimationComponentRes m_animation_res;
 
         Skeleton m_skeleton;
+        BlendStateWithClipData m_clips;
+        std::vector<BoneBlendWeight> m_base_weights;
+        float m_gait {0.f};
     };
 } // namespace Piccolo

@@ -2,6 +2,8 @@
 
 #include "runtime/function/framework/object/object_id_allocator.h"
 
+#include "runtime/resource/res_type/common/level.h"
+#include "runtime/function/interaction/interaction_system.h"
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -24,9 +26,11 @@ namespace Piccolo
         bool load(const std::string& level_res_url);
         void unload();
 
-        bool save();
+        bool save(const std::string& project_root = {});
 
         void tick(float delta_time);
+        const std::string& getInteractionPrompt() const { return m_interactions.prompt(); }
+        const auto& getInteractionEvents() const { return m_interactions.events(); }
 
         const std::string& getLevelResUrl() const { return m_level_res_url; }
 
@@ -42,6 +46,11 @@ namespace Piccolo
 
     protected:
         void clear();
+        void updatePlayMode();
+        bool m_playing {false};
+        InteractionSystem m_interactions;
+        Vector3 m_gravity;
+        std::string m_character_name;
 
         bool        m_is_loaded {false};
         std::string m_level_res_url;

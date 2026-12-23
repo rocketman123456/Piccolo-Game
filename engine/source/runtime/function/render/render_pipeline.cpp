@@ -91,6 +91,7 @@ namespace Piccolo
 
         UIPassInitInfo ui_init_info;
         ui_init_info.render_pass = _main_camera_pass->getRenderPass();
+        ui_init_info.scene_view = _main_camera_pass->getFramebufferImageViews()[_main_camera_pass_backup_buffer_odd];
         m_ui_pass->initialize(&ui_init_info);
 
         CombineUIPassInitInfo combine_ui_init_info;
@@ -159,6 +160,7 @@ namespace Piccolo
         g_runtime_global_context.m_debugdraw_manager->draw(vulkan_rhi->m_current_swapchain_image_index);
 
         vulkan_rhi->submitRendering(std::bind(&RenderPipeline::passUpdateAfterRecreateSwapchain, this));
+        ui_pass.renderPlatformWindows();
         static_cast<ParticlePass*>(m_particle_pass.get())->copyNormalAndDepthImage();
         static_cast<ParticlePass*>(m_particle_pass.get())->simulate();
     }
@@ -208,8 +210,15 @@ namespace Piccolo
         g_runtime_global_context.m_debugdraw_manager->draw(vulkan_rhi->m_current_swapchain_image_index);
 
         vulkan_rhi->submitRendering(std::bind(&RenderPipeline::passUpdateAfterRecreateSwapchain, this));
+        ui_pass.renderPlatformWindows();
         static_cast<ParticlePass*>(m_particle_pass.get())->copyNormalAndDepthImage();
         static_cast<ParticlePass*>(m_particle_pass.get())->simulate();
+    }
+
+    void RenderPipeline::clear()
+    {
+        if (m_ui_pass)
+            static_cast<UIPass*>(m_ui_pass.get())->shutdown();
     }
 
     void RenderPipeline::passUpdateAfterRecreateSwapchain()
@@ -222,7 +231,10 @@ namespace Piccolo
         PickPass&         pick_pass          = *(static_cast<PickPass*>(m_pick_pass.get()));
         ParticlePass&     particle_pass      = *(static_cast<ParticlePass*>(m_particle_pass.get()));
 
+        auto& ui_pass = *static_cast<UIPass*>(m_ui_pass.get());
+        ui_pass.releaseSceneTexture();
         main_camera_pass.updateAfterFramebufferRecreate();
+        ui_pass.setSceneView(main_camera_pass.getFramebufferImageViews()[_main_camera_pass_backup_buffer_odd]);
         tone_mapping_pass.updateAfterFramebufferRecreate(
             main_camera_pass.getFramebufferImageViews()[_main_camera_pass_backup_buffer_odd]);
         color_grading_pass.updateAfterFramebufferRecreate(

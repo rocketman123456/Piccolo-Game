@@ -65,7 +65,7 @@ namespace Piccolo
         const AnimationComponent* animation_component =
             m_parent_object.lock()->tryGetComponentConst(AnimationComponent);
 
-        if (transform_component->isDirty())
+        if (transform_component->isDirty() || animation_component)
         {
             std::vector<GameObjectPartDesc> dirty_mesh_parts;
             SkeletonAnimationResult         animation_result;

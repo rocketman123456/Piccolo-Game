@@ -1,3 +1,4 @@
+#include <imgui.h>
 #include "editor/include/editor_input_manager.h"
 
 #include "editor/include/editor.h"
@@ -18,7 +19,16 @@ namespace Piccolo
 {
     void EditorInputManager::initialize() { registerInput(); }
 
-    void EditorInputManager::tick(float delta_time) { processEditorCommand(); }
+    void EditorInputManager::tick(float delta_time)
+    {
+        if (m_pending_pick)
+        {
+            m_pending_pick = false;
+            if (g_is_editor_mode)
+                pickSceneObject(m_pick_uv);
+        }
+        processEditorCommand();
+    }
 
     void EditorInputManager::registerInput()
     {
@@ -190,11 +200,18 @@ namespace Piccolo
         if (!g_is_editor_mode)
             return;
 
+        if (!m_scene_hovered && !m_rotating_camera)
+        {
+            m_mouse_x = xpos;
+            m_mouse_y = ypos;
+            m_cursor_on_axis = 3;
+            return;
+        }
         float angularVelocity =
             180.0f / Math::max(m_engine_window_size.x, m_engine_window_size.y); // 180 degrees while moving full screen
         if (m_mouse_x >= 0.0f && m_mouse_y >= 0.0f)
         {
-            if (g_editor_global_context.m_window_system->isMouseButtonDown(GLFW_MOUSE_BUTTON_RIGHT))
+            if (m_rotating_camera)
             {
                 glfwSetInputMode(
                     g_editor_global_context.m_window_system->getWindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
@@ -218,7 +235,7 @@ namespace Piccolo
             {
                 glfwSetInputMode(g_editor_global_context.m_window_system->getWindow(), GLFW_CURSOR, GLFW_CURSOR_NORMAL);
 
-                if (isCursorInRect(m_engine_window_pos, m_engine_window_size))
+                if (m_scene_hovered && isCursorInRect(m_engine_window_pos, m_engine_window_size))
                 {
                     Vector2 cursor_uv = Vector2((m_mouse_x - m_engine_window_pos.x) / m_engine_window_size.x,
                                                 (m_mouse_y - m_engine_window_pos.y) / m_engine_window_size.y);
@@ -245,7 +262,7 @@ namespace Piccolo
             return;
         }
 
-        if (isCursorInRect(m_engine_window_pos, m_engine_window_size))
+        if (m_scene_hovered && isCursorInRect(m_engine_window_pos, m_engine_window_size))
         {
             if (g_editor_global_context.m_window_system->isMouseButtonDown(GLFW_MOUSE_BUTTON_RIGHT))
             {
@@ -268,27 +285,57 @@ namespace Piccolo
 
     void EditorInputManager::onMouseButtonClicked(int key, int action)
     {
-        if (!g_is_editor_mode)
-            return;
-        if (m_cursor_on_axis != 3)
-            return;
-
-        std::shared_ptr<Level> current_active_level = g_runtime_global_context.m_world_manager->getCurrentActiveLevel().lock();
-        if (current_active_level == nullptr)
-            return;
-
-        if (isCursorInRect(m_engine_window_pos, m_engine_window_size))
+        if (key == GLFW_MOUSE_BUTTON_RIGHT && g_is_editor_mode)
         {
-            if (key == GLFW_MOUSE_BUTTON_LEFT)
-            {
-                Vector2 picked_uv((m_mouse_x - m_engine_window_pos.x) / m_engine_window_size.x,
-                                  (m_mouse_y - m_engine_window_pos.y) / m_engine_window_size.y);
-                size_t  select_mesh_id = g_editor_global_context.m_scene_manager->getGuidOfPickedMesh(picked_uv);
+            m_rotating_camera = action == GLFW_PRESS && m_scene_hovered;
+            if (!m_rotating_camera)
+                g_editor_global_context.m_window_system->setFocusMode(false);
+        }
+        if (!g_is_editor_mode || !m_scene_hovered || m_cursor_on_axis != 3 ||
+            key != GLFW_MOUSE_BUTTON_LEFT || action != GLFW_PRESS ||
+            !isCursorInRect(m_engine_window_pos, m_engine_window_size))
+            return;
+        pickSceneObject(Vector2((m_mouse_x - m_engine_window_pos.x) / m_engine_window_size.x,
+                                (m_mouse_y - m_engine_window_pos.y) / m_engine_window_size.y));
+    }
 
-                size_t gobject_id = g_editor_global_context.m_render_system->getGObjectIDByMeshID(select_mesh_id);
-                g_editor_global_context.m_scene_manager->onGObjectSelected(gobject_id);
+    void EditorInputManager::pickSceneObject(Vector2 uv)
+    {
+        if (g_runtime_global_context.m_world_manager->getCurrentActiveLevel().expired())
+            return;
+        const auto mesh = g_editor_global_context.m_scene_manager->getGuidOfPickedMesh(uv);
+        const auto object = g_editor_global_context.m_render_system->getGObjectIDByMeshID(mesh);
+        g_editor_global_context.m_scene_manager->onGObjectSelected(object);
+    }
+
+    void EditorInputManager::handleDetachedScene(Vector2 mouse)
+    {
+        // Secondary GLFW windows belong to ImGui, so use its window-local mouse events.
+        auto& io = ImGui::GetIO();
+        const Vector2 uv(mouse.x / m_engine_window_size.x, mouse.y / m_engine_window_size.y);
+        auto* scene = g_editor_global_context.m_scene_manager;
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Right))
+        {
+            const float speed = 180.f / Math::max(m_engine_window_size.x, m_engine_window_size.y);
+            scene->getEditorCamera()->rotate(Vector2(io.MouseDelta.y, io.MouseDelta.x) * speed);
+        }
+        else if (ImGui::IsMouseDragging(ImGuiMouseButton_Left) && m_cursor_on_axis != 3)
+        {
+            scene->moveEntity(mouse.x, mouse.y, mouse.x - io.MouseDelta.x, mouse.y - io.MouseDelta.y,
+                              Vector2::ZERO, m_engine_window_size, m_cursor_on_axis, scene->getSelectedObjectMatrix());
+        }
+        else
+        {
+            updateCursorOnAxis(uv);
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && m_cursor_on_axis == 3)
+            {
+                // Picking submits GPU work. Wait until the current render pass has ended.
+                m_pick_uv = uv;
+                m_pending_pick = true;
             }
         }
+        if (io.MouseWheel != 0.f)
+            scene->getEditorCamera()->zoom(io.MouseWheel * 2.f);
     }
 
     void EditorInputManager::onWindowClosed() { g_editor_global_context.m_engine_runtime->shutdownEngine(); }

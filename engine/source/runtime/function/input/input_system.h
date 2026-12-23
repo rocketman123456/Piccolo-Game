@@ -37,7 +37,13 @@ namespace Piccolo
         Radian m_cursor_delta_yaw {0};
         Radian m_cursor_delta_pitch {0};
 
-        void         resetGameCommand() { m_game_command = 0; }
+        void resetGameCommand() { m_game_command = 0; m_interaction_pressed = false; }
+        bool consumeInteraction()
+        {
+            const bool pressed = m_interaction_pressed;
+            m_interaction_pressed = false;
+            return pressed;
+        }
         unsigned int getGameCommand() const { return m_game_command; }
 
     private:
@@ -45,6 +51,7 @@ namespace Piccolo
 
         void calculateCursorDeltaAngles();
 
+        bool m_interaction_pressed {false};
         unsigned int m_game_command {0};
 
         int m_last_cursor_x {0};

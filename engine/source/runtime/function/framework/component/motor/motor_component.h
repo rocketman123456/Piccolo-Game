@@ -33,6 +33,7 @@ namespace Piccolo
 
         void tick(float delta_time) override;
         void tickPlayerMotor(float delta_time);
+        void resetMotion(const Vector3& position);
 
         const Vector3& getTargetPosition() const { return m_target_position; }
 

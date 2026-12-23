@@ -51,6 +51,10 @@ namespace Piccolo
         EditorFileService                                                        m_editor_file_service;
         std::chrono::time_point<std::chrono::steady_clock>                       m_last_file_tree_update;
 
+        enum class Layout { Saved, Default, Wide };
+        Layout m_layout {Layout::Saved};
+        std::string m_ini_path;
+        bool m_scene_in_main_window {false};
         bool m_editor_menu_window_open       = true;
         bool m_asset_window_open             = true;
         bool m_game_engine_window_open       = true;

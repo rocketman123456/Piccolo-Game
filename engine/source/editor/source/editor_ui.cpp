@@ -25,6 +25,7 @@
 #include "runtime/function/render/window_system.h"
 #include "runtime/function/render/render_debug_config.h"
 
+#include <algorithm>
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <stb_image.h>
@@ -269,7 +270,16 @@ namespace Piccolo
     {
         showEditorMenu(&m_editor_menu_window_open);
         showEditorWorldObjectsWindow(&m_asset_window_open);
+        m_scene_in_main_window = false;
+        g_editor_global_context.m_input_manager->setSceneHovered(false);
         showEditorGameWindow(&m_game_engine_window_open);
+        if (!m_scene_in_main_window)
+        {
+            // The main swapchain still contains the scene behind the editor.
+            auto* vp = ImGui::GetMainViewport();
+            ImGui::GetBackgroundDrawList(vp)->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y),
+                                                            ImGui::GetColorU32(ImGuiCol_WindowBg));
+        }
         showEditorFileContentWindow(&m_file_content_window_open);
         showEditorDetailWindow(&m_detail_window_open);
     }
@@ -280,39 +290,31 @@ namespace Piccolo
         ImGuiWindowFlags   window_flags = ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_NoTitleBar |
                                         ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
                                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground |
-                                        ImGuiWindowFlags_NoBringToFrontOnFocus;
+                                        ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoDocking;
 
         const ImGuiViewport* main_viewport = ImGui::GetMainViewport();
         ImGui::SetNextWindowPos(main_viewport->WorkPos, ImGuiCond_Always);
-        std::array<int, 2> window_size = g_editor_global_context.m_window_system->getWindowSize();
-        ImGui::SetNextWindowSize(ImVec2((float)window_size[0], (float)window_size[1]), ImGuiCond_Always);
-
+        ImGui::SetNextWindowSize(main_viewport->WorkSize, ImGuiCond_Always);
         ImGui::SetNextWindowViewport(main_viewport->ID);
 
         ImGui::Begin("Editor menu", p_open, window_flags);
 
         ImGuiID main_docking_id = ImGui::GetID("Main Docking");
-        if (ImGui::DockBuilderGetNode(main_docking_id) == nullptr)
+        if (m_layout != Layout::Saved || !ImGui::DockBuilderGetNode(main_docking_id))
         {
-            ImGui::DockBuilderRemoveNode(main_docking_id);
-
+            const bool wide = m_layout == Layout::Wide;
+            m_layout = Layout::Saved;
+            m_asset_window_open = m_detail_window_open = m_game_engine_window_open = m_file_content_window_open = true;
             ImGui::DockBuilderAddNode(main_docking_id, dock_flags);
-            ImGui::DockBuilderSetNodePos(main_docking_id,
-                                         ImVec2(main_viewport->WorkPos.x, main_viewport->WorkPos.y + 18.0f));
-            ImGui::DockBuilderSetNodeSize(main_docking_id,
-                                          ImVec2((float)window_size[0], (float)window_size[1] - 18.0f));
+            ImGui::DockBuilderSetNodePos(main_docking_id, ImGui::GetCursorScreenPos());
+            ImGui::DockBuilderSetNodeSize(main_docking_id, ImGui::GetContentRegionAvail());
 
-            ImGuiID center = main_docking_id;
-            ImGuiID left;
-            ImGuiID right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.25f, nullptr, &left);
-
-            ImGuiID left_other;
-            ImGuiID left_file_content = ImGui::DockBuilderSplitNode(left, ImGuiDir_Down, 0.30f, nullptr, &left_other);
-
-            ImGuiID left_game_engine;
-            ImGuiID left_asset =
-                ImGui::DockBuilderSplitNode(left_other, ImGuiDir_Left, 0.30f, nullptr, &left_game_engine);
-
+            ImGuiID left, left_game_engine;
+            ImGuiID right = ImGui::DockBuilderSplitNode(main_docking_id, ImGuiDir_Right, wide ? 0.20f : 0.25f, nullptr, &left);
+            ImGuiID left_asset = ImGui::DockBuilderSplitNode(left, ImGuiDir_Left, wide ? 0.22f : 0.30f, nullptr, &left_game_engine);
+            ImGuiID left_file_content = ImGui::DockBuilderSplitNode(wide ? left_asset : left_game_engine,
+                                                                   ImGuiDir_Down, wide ? 0.45f : 0.30f, nullptr,
+                                                                   wide ? &left_asset : &left_game_engine);
             ImGui::DockBuilderDockWindow("World Objects", left_asset);
             ImGui::DockBuilderDockWindow("Components Details", right);
             ImGui::DockBuilderDockWindow("File Content", left_file_content);
@@ -333,10 +335,17 @@ namespace Piccolo
                     g_runtime_global_context.m_render_system->clearForLevelReloading();
                     g_editor_global_context.m_scene_manager->onGObjectSelected(k_invalid_gobject_id);
                 }
-                if (ImGui::MenuItem("Save Current Level"))
+                if (ImGui::MenuItem("Save Current Level", nullptr, false, g_is_editor_mode))
                 {
                     g_runtime_global_context.m_world_manager->saveCurrentLevel();
                 }
+#ifdef PICCOLO_GAME_SOURCE
+                if (ImGui::MenuItem("Save Level to Project and Publish", nullptr, false, g_is_editor_mode))
+                {
+                    if (auto level = g_runtime_global_context.m_world_manager->getCurrentActiveLevel().lock())
+                        level->save(PICCOLO_GAME_SOURCE);
+                }
+#endif
                 if (ImGui::BeginMenu("Debug"))
                 {
                     if (ImGui::BeginMenu("Animation"))
@@ -371,17 +380,23 @@ namespace Piccolo
                 }
                 if (ImGui::MenuItem("Exit"))
                 {
-                    g_editor_global_context.m_engine_runtime->shutdownEngine();
-                    exit(0);
+                    glfwSetWindowShouldClose(g_editor_global_context.m_window_system->getWindow(), GLFW_TRUE);
                 }
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("Window"))
             {
                 ImGui::MenuItem("World Objects", nullptr, &m_asset_window_open);
-                ImGui::MenuItem("Game", nullptr, &m_game_engine_window_open);
+                ImGui::MenuItem("Game Engine", nullptr, &m_game_engine_window_open);
                 ImGui::MenuItem("File Content", nullptr, &m_file_content_window_open);
-                ImGui::MenuItem("Detail", nullptr, &m_detail_window_open);
+                ImGui::MenuItem("Components Details", nullptr, &m_detail_window_open);
+                ImGui::Separator();
+                if (ImGui::MenuItem("Wide Viewport Layout"))
+                    m_layout = Layout::Wide;
+                if (ImGui::MenuItem("Reset Layout"))
+                    m_layout = Layout::Default;
+                if (ImGui::MenuItem("Save Layout"))
+                    ImGui::SaveIniSettingsToDisk(ImGui::GetIO().IniFilename);
                 ImGui::EndMenu();
             }
             ImGui::EndMenuBar();
@@ -393,8 +408,6 @@ namespace Piccolo
     void EditorUI::showEditorWorldObjectsWindow(bool* p_open)
     {
         ImGuiWindowFlags window_flags = ImGuiWindowFlags_None;
-
-        const ImGuiViewport* main_viewport = ImGui::GetMainViewport();
 
         if (!*p_open)
             return;
@@ -530,8 +543,6 @@ namespace Piccolo
     {
         ImGuiWindowFlags window_flags = ImGuiWindowFlags_None;
 
-        const ImGuiViewport* main_viewport = ImGui::GetMainViewport();
-
         if (!*p_open)
             return;
 
@@ -574,8 +585,6 @@ namespace Piccolo
     void EditorUI::showEditorFileContentWindow(bool* p_open)
     {
         ImGuiWindowFlags window_flags = ImGuiWindowFlags_None;
-
-        const ImGuiViewport* main_viewport = ImGui::GetMainViewport();
 
         if (!*p_open)
             return;
@@ -689,6 +698,9 @@ namespace Piccolo
                     g_is_editor_mode = false;
                     g_editor_global_context.m_scene_manager->drawSelectedEntityAxis();
                     g_editor_global_context.m_input_manager->resetEditorCommand();
+                    // Runtime keyboard and captured mouse input are registered on the main GLFW window.
+                    if (ImGui::GetWindowViewport() != ImGui::GetMainViewport())
+                        glfwFocusWindow(g_editor_global_context.m_window_system->getWindow());
                     g_editor_global_context.m_window_system->setFocusMode(true);
                 }
                 ImGui::PopID();
@@ -698,6 +710,7 @@ namespace Piccolo
                 if (ImGui::Button("Game Mode"))
                 {
                     g_is_editor_mode = true;
+                    g_editor_global_context.m_window_system->setFocusMode(false);
                     g_editor_global_context.m_scene_manager->drawSelectedEntityAxis();
                     g_runtime_global_context.m_input_system->resetGameCommand();
                     g_editor_global_context.m_render_system->getRenderCamera()->setMainViewMatrix(
@@ -709,9 +722,32 @@ namespace Piccolo
             ImGui::EndMenuBar();
         }
 
+        const auto* main = ImGui::GetMainViewport();
+        const auto* viewport = ImGui::GetWindowViewport();
+        const bool detached = viewport != main;
+        auto* draw = ImGui::GetWindowDrawList();
+        if (detached)
+        {
+            // Keep the status text above the scene image.
+            draw->ChannelsSplit(2);
+            draw->ChannelsSetCurrent(1);
+        }
         if (!g_is_editor_mode)
         {
-            ImGui::TextColored(ImVec4(1.0f, 0.0f, 0.0f, 1.0f), "Press Left Alt key to display the mouse cursor!");
+            if (auto level = g_runtime_global_context.m_world_manager->getCurrentActiveLevel().lock())
+            {
+                const auto& prompt = level->getInteractionPrompt();
+                const bool nearby = !prompt.empty();
+                const char* label = nearby ? prompt.c_str() : "Left Alt   /   Mouse cursor";
+                const ImVec2 size = ImGui::CalcTextSize(label);
+                const ImVec2 origin = ImGui::GetWindowPos();
+                const ImVec2 area = ImGui::GetWindowSize();
+                const float x = origin.x + (area.x - size.x) * 0.5f;
+                const float y = origin.y + (nearby ? area.y - size.y - 36.f : 53.f);
+                draw->AddRectFilled({x - 17, y - 9}, {x + size.x + 17, y + size.y + 9},
+                                    IM_COL32(21, 37, 46, nearby ? 231 : 140), 9.f);
+                draw->AddText({x, y}, nearby ? IM_COL32(255, 234, 168, 255) : IM_COL32(255,255,255,210), label);
+            }
         }
         else
         {
@@ -744,17 +780,41 @@ namespace Piccolo
 
         // ImGui and GLFW input use window coordinates. Vulkan uses framebuffer pixels.
         // The framebuffer scale follows the current display, including Retina monitors.
-        const ImVec2 scale = io.DisplayFramebufferScale;
-        if (render_target_window_size.x > 0 && render_target_window_size.y > 0 && scale.x > 0 && scale.y > 0)
+        const ImVec2 scale = viewport->FramebufferScale;
+        const float width = render_target_window_size.x * scale.x;
+        const float height = render_target_window_size.y * scale.y;
+        if (width > 0 && height > 0)
         {
-            g_runtime_global_context.m_render_system->updateEngineContentViewport(
-                render_target_window_pos.x * scale.x,
-                render_target_window_pos.y * scale.y,
-                render_target_window_size.x * scale.x,
-                render_target_window_size.y * scale.y);
-            g_editor_global_context.m_input_manager->setEngineWindowPos(render_target_window_pos);
-            g_editor_global_context.m_input_manager->setEngineWindowSize(render_target_window_size);
+            m_scene_in_main_window = !detached;
+            const Vector2 local = render_target_window_pos - Vector2(main->Pos.x, main->Pos.y);
+            auto* input = g_editor_global_context.m_input_manager;
+            input->setEngineWindowSize(render_target_window_size);
+            input->setEngineWindowPos(local);
+            const bool hovered = ImGui::IsWindowHovered() && io.MousePos.y >= render_target_window_pos.y;
+            input->setSceneHovered(hovered && !detached);
+
+            // Never use desktop coordinates as a Vulkan viewport. A secondary window
+            // reads the scene texture after the main render pass has completed.
+            const float fit = std::min({1.f, m_scene_texture.width / width, m_scene_texture.height / height});
+            const float x = detached ? 0.f : local.x * scale.x;
+            const float y = detached ? 0.f : local.y * scale.y;
+            if (detached)
+            {
+                const auto drawn = g_runtime_global_context.m_render_system->getEngineContentViewport();
+                const ImVec2 pos(render_target_window_pos.x, render_target_window_pos.y);
+                const ImVec2 end(pos.x + render_target_window_size.x, pos.y + render_target_window_size.y);
+                const ImVec2 uv0(drawn.x / m_scene_texture.width, drawn.y / m_scene_texture.height);
+                const ImVec2 uv1((drawn.x + drawn.width) / m_scene_texture.width,
+                                 (drawn.y + drawn.height) / m_scene_texture.height);
+                draw->ChannelsSetCurrent(0);
+                draw->AddImage(m_scene_texture.id, pos, end, uv0, uv1);
+                if (hovered && g_is_editor_mode)
+                    input->handleDetachedScene(Vector2(io.MousePos.x - pos.x, io.MousePos.y - pos.y));
+            }
+            g_runtime_global_context.m_render_system->updateEngineContentViewport(x, y, width * fit, height * fit);
         }
+        if (detached)
+            draw->ChannelsMerge();
 
         ImGui::End();
     }
@@ -873,7 +933,13 @@ namespace Piccolo
 
         // load font for imgui
         ImGuiIO& io = ImGui::GetIO();
-        io.ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_NoMouseCursorChange;
+        m_ini_path = (config_manager->getRootFolder() / "imgui.ini").lexically_normal().generic_string();
+        io.IniFilename = m_ini_path.c_str();
+        // Keep existing layouts from older builds that used the process working directory.
+        if (!std::filesystem::exists(m_ini_path) && std::filesystem::exists("imgui.ini"))
+            ImGui::LoadIniSettingsFromDisk("imgui.ini");
+        io.ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_ViewportsEnable |
+                          ImGuiConfigFlags_NoMouseCursorChange;
         io.ConfigDockingAlwaysTabBar         = true;
         io.ConfigWindowsMoveFromTitleBarOnly = true;
         io.Fonts->AddFontFromFileTTF(

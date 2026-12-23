@@ -66,6 +66,8 @@ namespace Piccolo
 #define tryGetComponentConst(COMPONENT_TYPE) tryGetComponentConst<const COMPONENT_TYPE>(#COMPONENT_TYPE)
 
     protected:
+        std::vector<size_t> m_tick_order;
+        std::vector<std::string> m_inherited_defaults;
         GObjectID   m_id {k_invalid_gobject_id};
         std::string m_name;
         std::string m_definition_url;

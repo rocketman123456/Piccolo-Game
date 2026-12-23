@@ -30,6 +30,9 @@ namespace Piccolo
         {
             switch (key)
             {
+                case GLFW_KEY_E:
+                    m_interaction_pressed = (m_game_command & (unsigned int)GameCommand::invalid) == 0;
+                    break;
                 case GLFW_KEY_ESCAPE:
                     // close();
                     break;
@@ -164,6 +167,7 @@ namespace Piccolo
         }
         else
         {
+            resetGameCommand();
             m_game_command |= (unsigned int)GameCommand::invalid;
         }
     }

@@ -25,6 +25,7 @@ namespace Piccolo
     struct LevelColorGradingResourceDesc
     {
         std::string m_color_grading_map;
+        float m_color_grading_strength {0.f};
     };
 
     struct LevelResourceDesc

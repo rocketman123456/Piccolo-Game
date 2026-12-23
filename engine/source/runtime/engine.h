@@ -3,6 +3,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <unordered_set>
 
@@ -28,6 +29,7 @@ namespace Piccolo
         void run();
         bool tickOneFrame(float delta_time);
 
+        void setAfterWorldTick(std::function<void(float)> callback) { m_after_world_tick = std::move(callback); }
         int getFPS() const { return m_fps; }
 
     protected:
@@ -42,6 +44,7 @@ namespace Piccolo
         float calculateDeltaTime();
 
     protected:
+        std::function<void(float)> m_after_world_tick;
         bool m_is_quit {false};
 
         std::chrono::steady_clock::time_point m_last_tick_time_point {std::chrono::steady_clock::now()};

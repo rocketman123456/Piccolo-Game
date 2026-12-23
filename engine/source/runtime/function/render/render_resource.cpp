@@ -12,6 +12,7 @@
 #include "runtime/core/base/macro.h"
 
 #include <stdexcept>
+#include <algorithm>
 
 namespace Piccolo
 {
@@ -76,6 +77,30 @@ namespace Piccolo
         // color grading
         std::shared_ptr<TextureData> color_grading_map =
             loadTexture(level_resource_desc.m_color_grading_resource_desc.m_color_grading_map);
+
+        const float strength = std::clamp(level_resource_desc.m_color_grading_resource_desc.m_color_grading_strength,
+                                          0.f, 1.f);
+        if (!color_grading_map || color_grading_map->m_height < 2 ||
+            color_grading_map->m_width != color_grading_map->m_height * color_grading_map->m_height)
+        {
+            LOG_WARN("Missing or invalid color grading strip, disabling color grading");
+            color_grading_map.reset();
+        }
+        if (!color_grading_map || strength == 0.f)
+        {
+            // A valid descriptor is required even for the passthrough path.
+            uint32_t placeholder = 0;
+            auto& lut = m_global_render_resource._color_grading_resource;
+            rhi->createGlobalImage(lut._color_grading_LUT_texture_image,
+                                   lut._color_grading_LUT_texture_image_view,
+                                   lut._color_grading_LUT_texture_image_allocation,
+                                   1, 1, &placeholder, RHI_FORMAT_R8G8B8A8_UNORM);
+            return;
+        }
+        // The LUT has RGB data only. Carry the constant blend weight in unused alpha.
+        auto* rgba = static_cast<uint8_t*>(color_grading_map->m_pixels);
+        for (size_t i = 0; i < color_grading_map->m_width * color_grading_map->m_height; ++i)
+            rgba[i * 4 + 3] = static_cast<uint8_t>(strength * 255.f + 0.5f);
 
         // create color grading texture
         rhi->createGlobalImage(

@@ -43,77 +43,55 @@ namespace Piccolo
             return;
         }
         resetSkeleton();
-        for (size_t clip_index = 0; clip_index < 1; clip_index++)
+        struct Pose
         {
-            const AnimationClip& animation_clip = blend_state.blend_clip[clip_index];
-            const float          phase          = blend_state.blend_ratio[clip_index];
-            const AnimSkelMap&   anim_skel_map  = blend_state.blend_anim_skel_map[clip_index];
-
-            float exact_frame        = phase * (animation_clip.total_frame - 1);
-            int   current_frame_low  = floor(exact_frame);
-            int   current_frame_high = ceil(exact_frame);
-            float lerp_ratio         = exact_frame - current_frame_low;
-            // for (size_t node_index = 0; node_index < 0; node_index++)
-            for (size_t node_index = 0;
-                 node_index < animation_clip.node_count && node_index < anim_skel_map.convert.size();
-                 node_index++)
+            Vector3 position {Vector3::ZERO};
+            Vector3 scale {Vector3::UNIT_SCALE};
+            Quaternion rotation {Quaternion::IDENTITY};
+            float weight {0.f};
+        };
+        std::vector<Pose> poses(m_bone_count);
+        for (int i = 0; i < blend_state.clip_count && i < blend_state.blend_clip.size() &&
+                        i < blend_state.blend_anim_skel_map.size() && i < blend_state.blend_weight.size() &&
+                        i < blend_state.blend_ratio.size(); ++i)
+        {
+            const auto& clip = blend_state.blend_clip[i];
+            const auto& map = blend_state.blend_anim_skel_map[i].convert;
+            if (clip.total_frame < 1)
+                continue;
+            float frame = blend_state.blend_ratio[i] * (clip.total_frame - 1);
+            size_t lo = static_cast<size_t>(floor(frame));
+            float t = frame - lo;
+            for (size_t j = 0; j < clip.node_channels.size() && j < map.size(); ++j)
             {
-                AnimationChannel channel    = animation_clip.node_channels[node_index];
-                size_t           bone_index = anim_skel_map.convert[node_index];
-                float            weight     = 1; // blend_state.blend_weight[clip_index]->blend_weight[bone_index];
-                weight                      = 1;
-                if (fabs(weight) < 0.0001f)
-                {
+                size_t id = map[j];
+                if (id >= poses.size() || id >= blend_state.blend_weight[i].blend_weight.size())
                     continue;
-                }
-                if (bone_index == std::numeric_limits<size_t>().max())
-                {
-                    // LOG_WARNING
+                float weight = blend_state.blend_weight[i].blend_weight[id];
+                const auto& c = clip.node_channels[j];
+                if (!(weight > 0.f) || c.position_keys.empty() || c.rotation_keys.empty() || c.scaling_keys.empty())
                     continue;
-                }
-                Bone* bone = &m_bones[bone_index];
-                if (channel.position_keys.size() <= current_frame_high)
-                {
-                    current_frame_high = channel.position_keys.size() - 1;
-                }
-                if (channel.scaling_keys.size() <= current_frame_high)
-                {
-                    current_frame_high = channel.scaling_keys.size() - 1;
-                }
-                if (channel.rotation_keys.size() <= current_frame_high)
-                {
-                    current_frame_high = channel.rotation_keys.size() - 1;
-                }
-                current_frame_low = (current_frame_low < current_frame_high) ? current_frame_low : current_frame_high;
-                Vector3 position  = Vector3::lerp(
-                    channel.position_keys[current_frame_low], channel.position_keys[current_frame_high], lerp_ratio);
-                Vector3 scaling = Vector3::lerp(
-                    channel.scaling_keys[current_frame_low], channel.scaling_keys[current_frame_high], lerp_ratio);
-                Quaternion rotation = Quaternion::nLerp(lerp_ratio,
-                                                        channel.rotation_keys[current_frame_low],
-                                                        channel.rotation_keys[current_frame_high],
-                                                        true);
-
-                {
-                    bone->rotate(rotation);
-                    bone->scale(scaling);
-                    bone->translate(position);
-
-                    // bone->rotate({ {},0.01,0,0,1 });
-                    // bone->scale({ {},0.9,0.9,0.9 });
-                }
+                auto sample = [lo, t](const auto& keys) {
+                    return Vector3::lerp(keys[std::min(lo, keys.size()-1)], keys[std::min(lo+1, keys.size()-1)], t);
+                };
+                const auto& r = c.rotation_keys;
+                auto rotation = Quaternion::nLerp(t, r[std::min(lo, r.size()-1)], r[std::min(lo+1, r.size()-1)], true);
+                auto& pose = poses[id];
+                pose.weight += weight;
+                float ratio = weight / pose.weight;
+                pose.rotation = Quaternion::nLerp(ratio, pose.rotation, rotation, true);
+                pose.position = Vector3::lerp(pose.position, sample(c.position_keys), ratio);
+                pose.scale = Vector3::lerp(pose.scale, sample(c.scaling_keys), ratio);
             }
         }
-        // bones[77].rotate(Quaternion{ {},1,0,0,1 });
-        // bones[18].translate(Vector3{ {},0,1,0 });
-        // bones[0].setScale(Vector3{ {},0,1,0.01 });
-        for (size_t i = 0; i < m_bone_count; i++)
+        for (int i = 0; i < m_bone_count; ++i)
         {
+            const auto& pose = poses[i];
+            m_bones[i].rotate(pose.rotation);
+            m_bones[i].scale(pose.scale);
+            m_bones[i].translate(pose.position);
             m_bones[i].update();
         }
-#ifdef _DEBUG
-        // bones[107].m_derived_position += Vector3{ {},10, 0, 0 };
-#endif
     }
 
     AnimationResult Skeleton::outputAnimationResult()

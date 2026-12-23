@@ -53,6 +53,8 @@ namespace Piccolo
         level_resource_desc.m_ibl_resource_desc.m_brdf_map              = global_rendering_res.m_brdf_map;
         level_resource_desc.m_color_grading_resource_desc.m_color_grading_map =
             global_rendering_res.m_color_grading_map;
+        level_resource_desc.m_color_grading_resource_desc.m_color_grading_strength =
+            global_rendering_res.m_color_grading_strength;
 
         m_render_resource = std::make_shared<RenderResource>();
         m_render_resource->uploadGlobalRenderResource(m_rhi, level_resource_desc);
@@ -131,6 +133,8 @@ namespace Piccolo
 
     void RenderSystem::clear()
     {
+        if (m_render_pipeline)
+            m_render_pipeline->clear();
         if (m_rhi)
         {
             m_rhi->clear();
@@ -149,10 +153,6 @@ namespace Piccolo
         }
         m_render_resource.reset();
         
-        if (m_render_pipeline)
-        {
-            m_render_pipeline->clear();
-        }
         m_render_pipeline.reset();
     }
 

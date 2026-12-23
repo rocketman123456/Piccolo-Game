@@ -20,6 +20,7 @@ namespace Piccolo
     PiccoloEditor::PiccoloEditor()
     {
         registerEdtorTickComponent("TransformComponent");
+        registerEdtorTickComponent("AnimationComponent");
         registerEdtorTickComponent("MeshComponent");
     }
 

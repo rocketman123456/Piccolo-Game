@@ -111,7 +111,7 @@ namespace Piccolo
         for (auto& iter : blend_state.blend_mask_file_path)
         {
             blend_masks.push_back(m_skeleton_mask_cache[iter]);
-            tryLoadAnimationSkeletonMap(m_skeleton_mask_cache[iter]->skeleton_file_path);
+            tryLoadSkeleton(m_skeleton_mask_cache[iter]->skeleton_file_path);
         }
         size_t skeleton_bone_count = m_skeleton_definition_cache[blend_masks[0]->skeleton_file_path]->bones_map.size();
         blend_state_with_clip_data.blend_weight.resize(blend_state.clip_count);
@@ -124,18 +124,18 @@ namespace Piccolo
             float sum_weight = 0;
             for (size_t clip_index = 0; clip_index < blend_state.clip_count; clip_index++)
             {
-                if (blend_masks[clip_index]->enabled[bone_index])
+                if (bone_index < blend_masks[clip_index]->enabled.size() && blend_masks[clip_index]->enabled[bone_index])
                 {
                     sum_weight += blend_state.blend_weight[clip_index];
                 }
             }
             if (fabs(sum_weight) < 0.0001f)
             {
-                // LOG_ERROR
+                continue;
             }
             for (size_t clip_index = 0; clip_index < blend_state.clip_count; clip_index++)
             {
-                if (blend_masks[clip_index]->enabled[bone_index])
+                if (bone_index < blend_masks[clip_index]->enabled.size() && blend_masks[clip_index]->enabled[bone_index])
                 {
 
                     blend_state_with_clip_data.blend_weight[clip_index].blend_weight[bone_index] =

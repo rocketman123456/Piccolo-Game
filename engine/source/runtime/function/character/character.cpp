@@ -22,6 +22,7 @@ namespace Piccolo
 
     void Character::setObject(std::shared_ptr<GObject> gobject)
     {
+        m_rotation_dirty = false;
         m_character_object = gobject;
         if (m_character_object)
         {

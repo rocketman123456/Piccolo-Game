@@ -48,24 +48,10 @@ namespace Piccolo
         template<typename AssetType>
         bool saveAsset(const AssetType& out_asset, const std::string& asset_url) const
         {
-            std::ofstream asset_json_file(getFullPath(asset_url));
-            if (!asset_json_file)
-            {
-                LOG_ERROR("open file {} failed!", asset_url);
-                return false;
-            }
-
-            // write to json object and dump to string
-            auto&&        asset_json      = Serializer::write(out_asset);
-            std::string&& asset_json_text = asset_json.dump();
-
-            // write to file
-            asset_json_file << asset_json_text;
-            asset_json_file.flush();
-
-            return true;
+            return writeJson(getFullPath(asset_url), Serializer::write(out_asset).dump());
         }
 
+        static bool writeJson(const std::filesystem::path& path, const std::string& contents);
         std::filesystem::path getFullPath(const std::string& relative_path) const;
 
     };
