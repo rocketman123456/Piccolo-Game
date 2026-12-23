@@ -1,7 +1,9 @@
+// Jolt Physics Library (https://github.com/jrouwe/JoltPhysics)
 // SPDX-FileCopyrightText: 2021 Jorrit Rouwe
 // SPDX-License-Identifier: MIT
 
 #include "UnitTestFramework.h"
+#include <Jolt/Core/StringTools.h>
 
 TEST_SUITE("Vec4Tests")
 {
@@ -39,7 +41,7 @@ TEST_SUITE("Vec4Tests")
 		CHECK(f4_out[2] == 3);
 		CHECK(f4_out[3] == 4);
 
-		float sf[] = { 0, 0,  1, 0,  0, 0,  2, 0,  0, 0,  0, 0,  0, 0,  0, 0,  3, 0, 4, 0 };
+		float sf[] = { 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 4, 0 };
 		CHECK(Vec4::sGatherFloat4<2 * sizeof(float)>(sf, UVec4(1, 3, 8, 9)) == Vec4(1, 2, 3, 4));
 	}
 
@@ -88,6 +90,8 @@ TEST_SUITE("Vec4Tests")
 	{
 		Vec4 v1(1, 6, 3, 8);
 		Vec4 v2(5, 2, 7, 4);
+		Vec4 v3(5, 7, 2, 4);
+		Vec4 v4(7, 5, 4, 2);
 
 		CHECK(Vec4::sMin(v1, v2) == Vec4(1, 2, 3, 4));
 		CHECK(Vec4::sMax(v1, v2) == Vec4(5, 6, 7, 8));
@@ -96,6 +100,52 @@ TEST_SUITE("Vec4Tests")
 		CHECK(v1.ReduceMax() == 8);
 		CHECK(v2.ReduceMin() == 2);
 		CHECK(v2.ReduceMax() == 7);
+
+		CHECK(v1.GetLowestComponentIndex() == 0);
+		CHECK(v1.GetHighestComponentIndex() == 3);
+		CHECK(v2.GetLowestComponentIndex() == 1);
+		CHECK(v2.GetHighestComponentIndex() == 2);
+		CHECK(v3.GetLowestComponentIndex() == 2);
+		CHECK(v3.GetHighestComponentIndex() == 1);
+		CHECK(v4.GetLowestComponentIndex() == 3);
+		CHECK(v4.GetHighestComponentIndex() == 0);
+	}
+
+	TEST_CASE("TestVec4ReduceSum")
+	{
+		Vec4 v1(1, 6, 3, 8);
+		Vec4 v2(-5, 2, -7, 4);
+
+		CHECK(v1.ReduceSum() == 1 + 6 + 3 + 8);
+		CHECK(v2.ReduceSum() == -5 + 2 - 7 + 4);
+	#ifdef JPH_CROSS_PLATFORM_DETERMINISTIC
+		// Test handling of -0.0f
+		CHECK(BitCast<uint32>(Vec4(-0.0f, -0.0f, -0.0f, -0.0f).ReduceSum()) == 0x80000000u);
+		CHECK(BitCast<uint32>(Vec4(-0.0f, -0.0f, -0.0f, 0.0f).ReduceSum()) == 0);
+		CHECK(BitCast<uint32>(Vec4(-0.0f, -0.0f, 0.0f, -0.0f).ReduceSum()) == 0);
+		CHECK(BitCast<uint32>(Vec4(-0.0f, -0.0f, 0.0f, 0.0f).ReduceSum()) == 0);
+		CHECK(BitCast<uint32>(Vec4(-0.0f, 0.0f, -0.0f, -0.0f).ReduceSum()) == 0);
+		CHECK(BitCast<uint32>(Vec4(-0.0f, 0.0f, -0.0f, 0.0f).ReduceSum()) == 0);
+		CHECK(BitCast<uint32>(Vec4(-0.0f, 0.0f, 0.0f, -0.0f).ReduceSum()) == 0);
+		CHECK(BitCast<uint32>(Vec4(-0.0f, 0.0f, 0.0f, 0.0f).ReduceSum()) == 0);
+		CHECK(BitCast<uint32>(Vec4(0.0f, -0.0f, -0.0f, -0.0f).ReduceSum()) == 0);
+		CHECK(BitCast<uint32>(Vec4(0.0f, -0.0f, -0.0f, 0.0f).ReduceSum()) == 0);
+		CHECK(BitCast<uint32>(Vec4(0.0f, -0.0f, 0.0f, -0.0f).ReduceSum()) == 0);
+		CHECK(BitCast<uint32>(Vec4(0.0f, -0.0f, 0.0f, 0.0f).ReduceSum()) == 0);
+		CHECK(BitCast<uint32>(Vec4(0.0f, 0.0f, -0.0f, -0.0f).ReduceSum()) == 0);
+		CHECK(BitCast<uint32>(Vec4(0.0f, 0.0f, -0.0f, 0.0f).ReduceSum()) == 0);
+		CHECK(BitCast<uint32>(Vec4(0.0f, 0.0f, 0.0f, -0.0f).ReduceSum()) == 0);
+		CHECK(BitCast<uint32>(Vec4(0.0f, 0.0f, 0.0f, 0.0f).ReduceSum()) == 0);
+	#endif
+	}
+
+	TEST_CASE("TestVec4Clamp")
+	{
+		Vec4 v1(1, 2, 3, 4);
+		Vec4 v2(5, 6, 7, 8);
+		Vec4 v(-1, 3, 9, -11);
+
+		CHECK(Vec4::sClamp(v, v1, v2) == Vec4(1, 3, 7, 4));
 	}
 
 	TEST_CASE("TestVec4Comparisons")
@@ -116,6 +166,8 @@ TEST_SUITE("Vec4Tests")
 	{
 		CHECK(Vec4::sSelect(Vec4(1, 2, 3, 4), Vec4(5, 6, 7, 8), UVec4(0x80000000U, 0, 0x80000000U, 0)) == Vec4(5, 2, 7, 4));
 		CHECK(Vec4::sSelect(Vec4(1, 2, 3, 4), Vec4(5, 6, 7, 8), UVec4(0, 0x80000000U, 0, 0x80000000U)) == Vec4(1, 6, 3, 8));
+		CHECK(Vec4::sSelect(Vec4(1, 2, 3, 4), Vec4(5, 6, 7, 8), UVec4(0xffffffffU, 0x7fffffffU, 0xffffffffU, 0x7fffffffU)) == Vec4(5, 2, 7, 4));
+		CHECK(Vec4::sSelect(Vec4(1, 2, 3, 4), Vec4(5, 6, 7, 8), UVec4(0x7fffffffU, 0xffffffffU, 0x7fffffffU, 0xffffffffU)) == Vec4(1, 6, 3, 8));
 	}
 
 	TEST_CASE("TestVec4BitOps")
@@ -136,11 +188,26 @@ TEST_SUITE("Vec4Tests")
 
 		CHECK(Vec4(1.001f, 0, 0, 0).IsNormalized(1.0e-2f));
 		CHECK(!Vec4(0, 1.001f, 0, 0).IsNormalized(1.0e-4f));
+
+		CHECK(Vec4(-1.0e-7f, 1.0e-7f, 1.0e-8f, -1.0e-8f).IsNearZero());
+		CHECK(!Vec4(-1.0e-7f, 1.0e-7f, -1.0e-5f, 1.0e-5f).IsNearZero());
 	}
 
 	TEST_CASE("TestVec4Operators")
 	{
 		CHECK(-Vec4(1, 2, 3, 4) == Vec4(-1, -2, -3, -4));
+
+		Vec4 neg_zero = -Vec4::sZero();
+		CHECK(neg_zero == Vec4::sZero());
+
+	#ifdef JPH_CROSS_PLATFORM_DETERMINISTIC
+		// When cross platform deterministic, we want to make sure that -0 is represented as 0
+		UVec4 neg_zero_bin = neg_zero.ReinterpretAsInt();
+		CHECK(neg_zero_bin.GetX() == 0);
+		CHECK(neg_zero_bin.GetY() == 0);
+		CHECK(neg_zero_bin.GetZ() == 0);
+		CHECK(neg_zero_bin.GetW() == 0);
+	#endif // JPH_CROSS_PLATFORM_DETERMINISTIC
 
 		CHECK(Vec4(1, 2, 3, 4) + Vec4(5, 6, 7, 8) == Vec4(6, 8, 10, 12));
 		CHECK(Vec4(1, 2, 3, 4) - Vec4(8, 7, 6, 5) == Vec4(-7, -5, -3, -1));
@@ -165,7 +232,7 @@ TEST_SUITE("Vec4Tests")
 		CHECK(Vec4(2, 4, 8, 16).Reciprocal() == Vec4(0.5f, 0.25f, 0.125f, 0.0625f));
 	}
 
-	TEST_CASE("TestVec4Swizzle")	
+	TEST_CASE("TestVec4Swizzle")
 	{
 		Vec4 v(1, 2, 3, 4);
 
@@ -173,6 +240,11 @@ TEST_SUITE("Vec4Tests")
 		CHECK(v.SplatY() == Vec4::sReplicate(2));
 		CHECK(v.SplatZ() == Vec4::sReplicate(3));
 		CHECK(v.SplatW() == Vec4::sReplicate(4));
+
+		CHECK(v.SplatX3() == Vec3::sReplicate(1));
+		CHECK(v.SplatY3() == Vec3::sReplicate(2));
+		CHECK(v.SplatZ3() == Vec3::sReplicate(3));
+		CHECK(v.SplatW3() == Vec3::sReplicate(4));
 
 		CHECK(v.Swizzle<SWIZZLE_X, SWIZZLE_X, SWIZZLE_X, SWIZZLE_X>() == Vec4(1, 1, 1, 1));
 		CHECK(v.Swizzle<SWIZZLE_X, SWIZZLE_X, SWIZZLE_X, SWIZZLE_Y>() == Vec4(1, 1, 1, 2));
@@ -446,22 +518,41 @@ TEST_SUITE("Vec4Tests")
 	{
 		CHECK(Vec4(1, 2, 3, 4).Dot(Vec4(5, 6, 7, 8)) == float(1 * 5 + 2 * 6 + 3 * 7 + 4 * 8));
 		CHECK(Vec4(1, 2, 3, 4).DotV(Vec4(5, 6, 7, 8)) == Vec4::sReplicate(1 * 5 + 2 * 6 + 3 * 7 + 4 * 8));
+	#ifdef JPH_CROSS_PLATFORM_DETERMINISTIC
+		// Test handling of -0.0f
+		CHECK(BitCast<uint32>(Vec4(-0.0f, -0.0f, -0.0f, -0.0f).Dot(Vec4::sReplicate(1.0f))) == 0x80000000u);
+		CHECK(BitCast<uint32>(Vec4(-0.0f, -0.0f, -0.0f, 0.0f).Dot(Vec4::sReplicate(1.0f))) == 0);
+		CHECK(BitCast<uint32>(Vec4(-0.0f, -0.0f, 0.0f, -0.0f).Dot(Vec4::sReplicate(1.0f))) == 0);
+		CHECK(BitCast<uint32>(Vec4(-0.0f, -0.0f, 0.0f, 0.0f).Dot(Vec4::sReplicate(1.0f))) == 0);
+		CHECK(BitCast<uint32>(Vec4(-0.0f, 0.0f, -0.0f, -0.0f).Dot(Vec4::sReplicate(1.0f))) == 0);
+		CHECK(BitCast<uint32>(Vec4(-0.0f, 0.0f, -0.0f, 0.0f).Dot(Vec4::sReplicate(1.0f))) == 0);
+		CHECK(BitCast<uint32>(Vec4(-0.0f, 0.0f, 0.0f, -0.0f).Dot(Vec4::sReplicate(1.0f))) == 0);
+		CHECK(BitCast<uint32>(Vec4(-0.0f, 0.0f, 0.0f, 0.0f).Dot(Vec4::sReplicate(1.0f))) == 0);
+		CHECK(BitCast<uint32>(Vec4(0.0f, -0.0f, -0.0f, -0.0f).Dot(Vec4::sReplicate(1.0f))) == 0);
+		CHECK(BitCast<uint32>(Vec4(0.0f, -0.0f, -0.0f, 0.0f).Dot(Vec4::sReplicate(1.0f))) == 0);
+		CHECK(BitCast<uint32>(Vec4(0.0f, -0.0f, 0.0f, -0.0f).Dot(Vec4::sReplicate(1.0f))) == 0);
+		CHECK(BitCast<uint32>(Vec4(0.0f, -0.0f, 0.0f, 0.0f).Dot(Vec4::sReplicate(1.0f))) == 0);
+		CHECK(BitCast<uint32>(Vec4(0.0f, 0.0f, -0.0f, -0.0f).Dot(Vec4::sReplicate(1.0f))) == 0);
+		CHECK(BitCast<uint32>(Vec4(0.0f, 0.0f, -0.0f, 0.0f).Dot(Vec4::sReplicate(1.0f))) == 0);
+		CHECK(BitCast<uint32>(Vec4(0.0f, 0.0f, 0.0f, -0.0f).Dot(Vec4::sReplicate(1.0f))) == 0);
+		CHECK(BitCast<uint32>(Vec4(0.0f, 0.0f, 0.0f, 0.0f).Dot(Vec4::sReplicate(1.0f))) == 0);
+	#endif
 	}
-		
+
 	TEST_CASE("TestVec4Length")
 	{
 		CHECK(Vec4(1, 2, 3, 4).LengthSq() == float(1 + 4 + 9 + 16));
-		CHECK(Vec4(1, 2, 3, 4).Length() == sqrt(float(1 + 4 + 9 + 16)));
+		CHECK(Vec4(1, 2, 3, 4).Length() == Sqrt(float(1 + 4 + 9 + 16)));
 	}
 
 	TEST_CASE("TestVec4Sqrt")
 	{
-		CHECK_APPROX_EQUAL(Vec4(13, 15, 17, 19).Sqrt(), Vec4(sqrt(13.0f), sqrt(15.0f), sqrt(17.0f), sqrt(19.0f)));
+		CHECK_APPROX_EQUAL(Vec4(13, 15, 17, 19).Sqrt(), Vec4(Sqrt(13.0f), Sqrt(15.0f), Sqrt(17.0f), Sqrt(19.0f)));
 	}
 
 	TEST_CASE("TestVec4Normalize")
 	{
-		CHECK(Vec4(1, 2, 3, 4).Normalized() == Vec4(1, 2, 3, 4) / sqrt(30.0f));
+		CHECK(Vec4(1, 2, 3, 4).Normalized() == Vec4(1, 2, 3, 4) / Sqrt(30.0f));
 	}
 
 	TEST_CASE("TestVec4Cast")
@@ -470,10 +561,32 @@ TEST_SUITE("Vec4Tests")
 		CHECK(Vec4(1, 2, 3, 4).ReinterpretAsInt() == UVec4(0x3f800000U, 0x40000000U, 0x40400000U, 0x40800000U));
 	}
 
+	JPH_SUPPRESS_WARNING_PUSH
+	JPH_MSVC_SUPPRESS_WARNING(4746) // volatile access of 'X' is subject to / volatile : <iso | ms> setting; consider using __iso_volatile_load / store intrinsic functions
+
 	TEST_CASE("TestVec4Sign")
 	{
 		CHECK(Vec4(1.2345f, -6.7891f, 0, 1).GetSign() == Vec4(1, -1, 1, 1));
 		CHECK(Vec4(0, 2.3456f, -7.8912f, -1).GetSign() == Vec4(1, 1, -1, -1));
+		volatile uint32 neg_zero_u32 = 0x80000000u; // -0.0f
+		float neg_zero = BitCast<float>(neg_zero_u32);
+		CHECK(Vec4(neg_zero, 0.0f, neg_zero, 0.0f).GetSign() == Vec4(-1, 1, -1, 1));
+		CHECK(Vec4(1.0f, -1.0f, 1.0f, -1.0f).GetSign() == Vec4(1, -1, 1, -1));
+		volatile uint32 pos_zero_u32 = 0x00000001u; // FLT_TRUE_MIN
+		float denormal = BitCast<float>(pos_zero_u32);
+		CHECK(Vec4(denormal, -denormal, denormal, -denormal).GetSign() == Vec4(1, -1, 1, -1));
+		CHECK(Vec4(numeric_limits<float>::infinity(), -numeric_limits<float>::infinity(), numeric_limits<float>::infinity(), -numeric_limits<float>::infinity()).GetSign() == Vec4(1, -1, 1, -1));
+	}
+
+	JPH_SUPPRESS_WARNING_POP
+
+	TEST_CASE("TestVec4FlipSign")
+	{
+		Vec4 v(1, 2, 3, 4);
+		CHECK(v.FlipSign<-1, 1, 1, 1>() == Vec4(-1, 2, 3, 4));
+		CHECK(v.FlipSign<1, -1, 1, 1>() == Vec4(1, -2, 3, 4));
+		CHECK(v.FlipSign<1, 1, -1, 1>() == Vec4(1, 2, -3, 4));
+		CHECK(v.FlipSign<1, 1, 1, -1>() == Vec4(1, 2, 3, -4));
 	}
 
 	TEST_CASE("TestVec4SignBit")
@@ -506,5 +619,258 @@ TEST_SUITE("Vec4Tests")
 										CHECK(idx2[m] == uint32(3 - m + 4));
 									}
 								}
+	}
+
+	TEST_CASE("TestVec4SinCos")
+	{
+		// Check edge cases
+		Vec4 vs, vc;
+		Vec4(0, 0.5f * JPH_PI, JPH_PI, -0.5f * JPH_PI).SinCos(vs, vc);
+		CHECK(vs.IsClose(Vec4(0, 1, 0, -1), 1.0e-7f));
+		CHECK(vc.IsClose(Vec4(1, 0, -1, 0), 1.0e-7f));
+
+		double ms = 0.0, mc = 0.0;
+
+		for (float x = -100.0f * JPH_PI; x < 100.0f * JPH_PI; x += 1.0e-3f)
+		{
+			// Create a vector with intermediate values
+			Vec4 xv = Vec4::sReplicate(x) + Vec4(0.0e-4f, 2.5e-4f, 5.0e-4f, 7.5e-4f);
+
+			// Calculate sin and cos
+			xv.SinCos(vs, vc);
+
+			for (int i = 0; i < 4; ++i)
+			{
+				// Check accuracy of sin
+				double s1 = sin((double)xv[i]), s2 = (double)vs[i];
+				double ds = abs(s2 - s1);
+				ms = max(ms, ds);
+
+				// Check accuracy of cos
+				double c1 = cos((double)xv[i]), c2 = (double)vc[i];
+				double dc = abs(c2 - c1);
+				mc = max(mc, dc);
+			}
+		}
+
+		CHECK(ms < 1.0e-7);
+		CHECK(mc < 1.0e-7);
+	}
+
+	TEST_CASE("TestVec4Tan")
+	{
+		// Check edge cases
+		CHECK(Vec4::sReplicate(0.0f).Tan() == Vec4::sZero());
+		CHECK(Vec4::sReplicate(0.5f * JPH_PI - 1.0e-6f).Tan().GetX() > 1.0e6f);
+		CHECK(Vec4::sReplicate(0.5f * JPH_PI + 1.0e-6f).Tan().GetX() < -1.0e6f);
+
+		double mt = 0.0;
+
+		for (float x = -100.0f * JPH_PI; x < 100.0f * JPH_PI; x += 1.0e-3f)
+		{
+			// Create a vector with intermediate values
+			Vec4 xv = Vec4::sReplicate(x) + Vec4(0.0e-4f, 2.5e-4f, 5.0e-4f, 7.5e-4f);
+
+			// Calculate tan
+			Vec4 vt = xv.Tan();
+
+			for (int i = 0; i < 4; ++i)
+			{
+				// Check accuracy of tan
+				double t1 = tan((double)xv[i]), t2 = (double)vt[i];
+				double dt = abs(t2 - t1);
+				mt = max(mt, dt) / max(1.0, abs(t1)); // Take relative error
+			}
+		}
+
+		CHECK(mt < 1.5e-7);
+	}
+
+	TEST_CASE("TestVec4ASin")
+	{
+		// Check edge cases
+		CHECK(Vec4::sReplicate(0.0f).ASin() == Vec4::sZero());
+		CHECK(Vec4::sOne().ASin() == Vec4::sReplicate(0.5f * JPH_PI));
+		CHECK(Vec4::sReplicate(-1.0f).ASin() == Vec4::sReplicate(-0.5f * JPH_PI));
+
+		double ma = 0.0;
+
+		for (float x = -1.0f; x <= 1.0f; x += 1.0e-3f)
+		{
+			// Create a vector with intermediate values
+			Vec4 xv = Vec4::sMin(Vec4::sReplicate(x) + Vec4(0.0e-4f, 2.5e-4f, 5.0e-4f, 7.5e-4f), Vec4::sOne());
+
+			// Calculate asin
+			Vec4 va = xv.ASin();
+
+			for (int i = 0; i < 4; ++i)
+			{
+				// Check accuracy of asin
+				double a1 = asin((double)xv[i]), a2 = (double)va[i];
+				double da = abs(a2 - a1);
+				ma = max(ma, da);
+			}
+		}
+
+		CHECK(ma < 2.0e-7);
+
+		// Check that inputs are clamped as promised
+		CHECK(Vec4::sReplicate(-1.1f).ASin() == Vec4::sReplicate(-0.5f * JPH_PI));
+		CHECK(Vec4::sReplicate(1.1f).ASin() == Vec4::sReplicate(0.5f * JPH_PI));
+	}
+
+	TEST_CASE("TestVec4ACos")
+	{
+		// Check edge cases
+		CHECK(Vec4::sReplicate(0.0f).ACos() == Vec4::sReplicate(0.5f * JPH_PI));
+		CHECK(Vec4::sOne().ACos() == Vec4::sZero());
+		CHECK(Vec4::sReplicate(-1.0f).ACos() == Vec4::sReplicate(JPH_PI));
+
+		double ma = 0.0;
+
+		for (float x = -1.0f; x <= 1.0f; x += 1.0e-3f)
+		{
+			// Create a vector with intermediate values
+			Vec4 xv = Vec4::sMin(Vec4::sReplicate(x) + Vec4(0.0e-4f, 2.5e-4f, 5.0e-4f, 7.5e-4f), Vec4::sOne());
+
+			// Calculate acos
+			Vec4 va = xv.ACos();
+
+			for (int i = 0; i < 4; ++i)
+			{
+				// Check accuracy of acos
+				double a1 = acos((double)xv[i]), a2 = (double)va[i];
+				double da = abs(a2 - a1);
+				ma = max(ma, da);
+			}
+		}
+
+		CHECK(ma < 3.5e-7);
+
+		// Check that inputs are clamped as promised
+		CHECK(Vec4::sReplicate(-1.1f).ACos() == Vec4::sReplicate(JPH_PI));
+		CHECK(Vec4::sReplicate(1.1f).ACos() == Vec4::sZero());
+	}
+
+	TEST_CASE("TestVec4ATan")
+	{
+		// Check edge cases
+		CHECK(Vec4::sReplicate(0.0f).ATan() == Vec4::sZero());
+		CHECK(Vec4::sReplicate(FLT_MAX).ATan() == Vec4::sReplicate(0.5f * JPH_PI));
+		CHECK(Vec4::sReplicate(-FLT_MAX).ATan() == Vec4::sReplicate(-0.5f * JPH_PI));
+
+		double ma = 0.0;
+
+		for (float x = -100.0f; x < 100.0f; x += 1.0e-3f)
+		{
+			// Create a vector with intermediate values
+			Vec4 xv = Vec4::sReplicate(x) + Vec4(0.0e-4f, 2.5e-4f, 5.0e-4f, 7.5e-4f);
+
+			// Calculate atan
+			Vec4 va = xv.ATan();
+
+			for (int i = 0; i < 4; ++i)
+			{
+				// Check accuracy of atan
+				double a1 = atan((double)xv[i]), a2 = (double)va[i];
+				double da = abs(a2 - a1);
+				ma = max(ma, da);
+			}
+		}
+
+		CHECK(ma < 1.5e-7);
+	}
+
+	TEST_CASE("TestVec4ATan2")
+	{
+		double ma = 0.0;
+
+		// Test the axis
+		CHECK(Vec4::sATan2(Vec4::sZero(), Vec4::sReplicate(10.0f)) == Vec4::sZero());
+		CHECK(Vec4::sATan2(Vec4::sZero(), Vec4::sReplicate(-10.0f)) == Vec4::sReplicate(JPH_PI));
+		CHECK(Vec4::sATan2(Vec4::sReplicate(10.0f), Vec4::sZero()) == Vec4::sReplicate(0.5f * JPH_PI));
+		CHECK(Vec4::sATan2(Vec4::sReplicate(-10.0f), Vec4::sZero()) == Vec4::sReplicate(-0.5f * JPH_PI));
+
+		// Test the 4 quadrants
+		CHECK(Vec4::sATan2(Vec4::sReplicate(10.0f), Vec4::sReplicate(10.0f)) == Vec4::sReplicate(0.25f * JPH_PI));
+		CHECK(Vec4::sATan2(Vec4::sReplicate(10.0f), Vec4::sReplicate(-10.0f)) == Vec4::sReplicate(0.75f * JPH_PI));
+		CHECK(Vec4::sATan2(Vec4::sReplicate(-10.0f), Vec4::sReplicate(-10.0f)) == Vec4::sReplicate(-0.75f * JPH_PI));
+		CHECK(Vec4::sATan2(Vec4::sReplicate(-10.0f), Vec4::sReplicate(10.0f)) == Vec4::sReplicate(-0.25f * JPH_PI));
+
+		for (float y = -5.0f; y < 5.0f; y += 1.0e-2f)
+		{
+			// Create a vector with intermediate values
+			Vec4 yv = Vec4::sReplicate(y) + Vec4(0.0e-3f, 2.5e-3f, 5.0e-3f, 7.5e-3f);
+
+			for (float x = -5.0f; x < 5.0f; x += 1.0e-2f)
+			{
+				// Create a vector with intermediate values
+				Vec4 xv = Vec4::sReplicate(x) + Vec4(0.0e-3f, 2.5e-3f, 5.0e-3f, 7.5e-3f);
+
+				// Calculate atan
+				Vec4 va = Vec4::sATan2(yv, xv);
+
+				for (int i = 0; i < 4; ++i)
+				{
+					// Check accuracy of atan
+					double a1 = atan2((double)yv[i], (double)xv[i]), a2 = (double)va[i];
+					double da = abs(a2 - a1);
+					ma = max(ma, da);
+				}
+			}
+		}
+
+		CHECK(ma < 3.0e-7);
+	}
+
+	TEST_CASE("TestVec4ConvertToString")
+	{
+		Vec4 v(1, 2, 3, 4);
+		CHECK(ConvertToString(v) == "1, 2, 3, 4");
+	}
+
+	TEST_CASE("TestVec4CompressUnitVector")
+	{
+		// We want these to be preserved exactly
+		CHECK(Vec4::sDecompressUnitVector(Vec4(1, 0, 0, 0).CompressUnitVector()) == Vec4(1, 0, 0, 0));
+		CHECK(Vec4::sDecompressUnitVector(Vec4(0, 1, 0, 0).CompressUnitVector()) == Vec4(0, 1, 0, 0));
+		CHECK(Vec4::sDecompressUnitVector(Vec4(0, 0, 1, 0).CompressUnitVector()) == Vec4(0, 0, 1, 0));
+		CHECK(Vec4::sDecompressUnitVector(Vec4(0, 0, 0, 1).CompressUnitVector()) == Vec4(0, 0, 0, 1));
+		CHECK(Vec4::sDecompressUnitVector(Vec4(-1, 0, 0, 0).CompressUnitVector()) == Vec4(-1, 0, 0, 0));
+		CHECK(Vec4::sDecompressUnitVector(Vec4(0, -1, 0, 0).CompressUnitVector()) == Vec4(0, -1, 0, 0));
+		CHECK(Vec4::sDecompressUnitVector(Vec4(0, 0, -1, 0).CompressUnitVector()) == Vec4(0, 0, -1, 0));
+		CHECK(Vec4::sDecompressUnitVector(Vec4(0, 0, 0, -1).CompressUnitVector()) == Vec4(0, 0, 0, -1));
+
+		UnitTestRandom random;
+		for (int i = 0; i < 1000; ++i)
+		{
+			std::uniform_real_distribution<float> scale(-1.0f, 1.0f);
+			Vec4 v = Vec4(scale(random), scale(random), scale(random), scale(random)).Normalized();
+			uint32 compressed = v.CompressUnitVector();
+			Vec4 decompressed = Vec4::sDecompressUnitVector(compressed);
+			float diff = (decompressed - v).Length();
+			CHECK(diff < 5.0e-3f);
+		}
+	}
+
+	TEST_CASE("TestDifferenceOfProducts")
+	{
+		Vec4 a = Vec4(33962.035f, 33962.0351f, 33962.0352f, 33962.0353f), b = Vec4(-30438.8f, -30438.801f, -30438.802f, -30438.803f), c = Vec4(41563.4f, 41563.401f, 41563.402f, 41563.403f), d = Vec4(-24871.969f, -24871.970f, -24871.971f, -24871.972f);
+		Vec4 result = Vec4::sDifferenceOfProducts(a, b, c, d);
+		double expected[4] = {
+			double(a.GetX()) * double(b.GetX()) - double(c.GetX()) * double(d.GetX()),
+			double(a.GetY()) * double(b.GetY()) - double(c.GetY()) * double(d.GetY()),
+			double(a.GetZ()) * double(b.GetZ()) - double(c.GetZ()) * double(d.GetZ()),
+			double(a.GetW()) * double(b.GetW()) - double(c.GetW()) * double(d.GetW())
+		};
+		CHECK(expected[0] == -75.165603637695312);
+		CHECK(expected[1] == 103.16904449462891);
+		CHECK(expected[2] == 36.836944580078125);
+		CHECK(expected[3] == 118.01546478271484);
+	#ifdef JPH_USE_FMADD
+		CHECK(result == Vec4(float(expected[0]), float(expected[1]), float(expected[2]), float(expected[3])));
+	#else
+		CHECK(result == Vec4(-128.0f, 64.0f, 0.0f, 64.0f)); // The products are in the order of 10^9, so the subtraction causes a large loss of precision and we get a very different result. This is expected when fused multiply add instructions are not available.
+	#endif
 	}
 }

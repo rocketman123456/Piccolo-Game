@@ -1,44 +1,45 @@
 # tinyobjloader
 
-[![Build Status](https://travis-ci.org/tinyobjloader/tinyobjloader.svg?branch=master)](https://travis-ci.org/tinyobjloader/tinyobjloader)
+[![PyPI version](https://badge.fury.io/py/tinyobjloader.svg)](https://badge.fury.io/py/tinyobjloader)
+[![npm version](https://img.shields.io/npm/v/tinyobj.svg)](https://www.npmjs.com/package/tinyobj)
+[![npm downloads](https://img.shields.io/npm/dm/tinyobj.svg)](https://www.npmjs.com/package/tinyobj)
+[![Sponsor](https://img.shields.io/badge/sponsor-syoyo-ea4aaa?logo=github)](https://github.com/sponsors/syoyo)
 
-[![AZ Build Status](https://dev.azure.com/tinyobjloader/tinyobjloader/_apis/build/status/tinyobjloader.tinyobjloader?branchName=master)](https://dev.azure.com/tinyobjloader/tinyobjloader/_build/latest?definitionId=1&branchName=master)
+[**Try the WebAssembly demo →**](https://tinyobjloader.github.io/tinyobjloader/)
 
-[![AppVeyor Build status](https://ci.appveyor.com/api/projects/status/m6wfkvket7gth8wn/branch/master?svg=true)](https://ci.appveyor.com/project/syoyo/tinyobjloader-6e4qf/branch/master)
+Tiny but powerful Wavefront `.obj`/`.mtl` loader. This repository ships **two
+co-equal, independently usable implementations**:
 
-[![Coverage Status](https://coveralls.io/repos/github/syoyo/tinyobjloader/badge.svg?branch=master)](https://coveralls.io/github/syoyo/tinyobjloader?branch=master)
+* **C++11** — `tiny_obj_loader.h`, a single-header loader. No dependency except
+  the C++ STL. Parses 10M+ polygons with moderate memory and time.
+* **C11** — `tiny_obj_c.{c,h}` (plus the bundled `tobj_tess.{c,h}` tessellation
+  library). A from-scratch pure C11 loader: secure, portable,
+  freestanding-capable, dependency-free, fast, and robust. Not header-only.
+  See [Pure C11 loader](#pure-c11-loader-tiny_obj_c).
 
-[![AUR version](https://img.shields.io/aur/version/tinyobjloader?logo=arch-linux)](https://aur.archlinux.org/packages/tinyobjloader)
-
-Tiny but powerful single file wavefront obj loader written in C++03. No dependency except for C++ STL. It can parse over 10M polygons with moderate memory and time.
-
-`tinyobjloader` is good for embedding .obj loader to your (global illumination) renderer ;-)
-
-If you are looking for C89 version, please see https://github.com/syoyo/tinyobjloader-c .
+`tinyobjloader` is good for embedding an .obj loader into your (global
+illumination) renderer ;-)
 
 Version notice
 --------------
 
-We recommend to use `master`(`main`) branch. Its v2.0 release candidate. Most features are now nearly robust and stable(Remaining task for release v2.0 is polishing C++ and Python API).
-
-We have released new version v1.0.0 on 20 Aug, 2016.
-Old version is available as `v0.9.x` branch https://github.com/syoyo/tinyobjloader/tree/v0.9.x
+We recommend using the `release` (main) branch. It contains the v2.0.1 release.
 
 ## What's new
 
-* 29 Jul, 2021 : Added Mapbox's earcut for robust triangulation. Also fixes triangulation bug.
+* 6 Dec, 2026 : v2.0.1. The C11 loader (and Python `load()`) parses in windows, releases parsed file pages and no longer copies its output at the end: peak memory drops from ~10x to ~1x the `.obj` size.
+* 6 Dec, 2026 : The Python binding is rewritten as a C11 extension on top of `tiny_obj_c` (stable ABI, free-threaded wheels, numpy optional, streaming `iter_load` for files larger than memory). The pybind11 `ObjReader` API is replaced; see [python/README.md](python/README.md#migrating-from-the-pybind11-binding-200rc13-and-earlier).
+* 19 Jun, 2026 : Added a pure **C11** loader `tiny_obj_c` with its own robust polygon tessellation library `tobj_tess`. Dual float/double precision, freestanding-capable (no libc dependency in the core), line/point/free-form primitives, and optional multithreading/SIMD/mmap (see [Pure C11 loader](#pure-c11-loader-tiny_obj_c)).
+* 22 May, 2026 : Added an optimized in-header loader `LoadObjOpt` with optional multithreading/SIMD (see [Optimized loader](#optimized-loader)).
+* 29 Jul, 2021 : Added Mapbox's earcut for robust triangulation. Also fixes triangulation bug(still there is some issue in built-in triangulation algorithm: https://github.com/tinyobjloader/tinyobjloader/issues/319).
 * 19 Feb, 2020 : The repository has been moved to https://github.com/tinyobjloader/tinyobjloader !
 * 18 May, 2019 : Python binding!(See `python` folder. Also see https://pypi.org/project/tinyobjloader/)
 * 14 Apr, 2019 : Bump version v2.0.0 rc0. New C++ API and python bindings!(1.x API still exists for backward compatibility)
-* 20 Aug, 2016 : Bump version v1.0.0. New data structure and API!
 
 ## Requirements
 
-* C++03 compiler
-
-### Old version
-
-Previous old version is available in `v0.9.x` branch.
+* C++11 compiler — for `tiny_obj_loader.h`
+* C11 compiler — for `tiny_obj_c.c` / `tobj_tess.c`
 
 ## Example
 
@@ -53,51 +54,6 @@ http://casual-effects.com/data/index.html
 * [examples/callback_api/](examples/callback_api/) Callback API example
 * [examples/voxelize/](examples/voxelize/) Voxelizer example
 
-## Use case
-
-TinyObjLoader is successfully used in ...
-
-### New version(v1.0.x)
-
-* Double precision support through `TINYOBJLOADER_USE_DOUBLE` thanks to noma
-* Loading models in Vulkan Tutorial https://vulkan-tutorial.com/Loading_models
-* .obj viewer with Metal https://github.com/middlefeng/NuoModelViewer/tree/master
-* Vulkan Cookbook https://github.com/PacktPublishing/Vulkan-Cookbook
-* cudabox: CUDA Solid Voxelizer Engine https://github.com/gaspardzoss/cudavox
-* Drake: A planning, control, and analysis toolbox for nonlinear dynamical systems https://github.com/RobotLocomotion/drake
-* VFPR - a Vulkan Forward Plus Renderer : https://github.com/WindyDarian/Vulkan-Forward-Plus-Renderer
-* glslViewer: https://github.com/patriciogonzalezvivo/glslViewer
-* Lighthouse2: https://github.com/jbikker/lighthouse2
-* rayrender(an open source R package for raytracing scenes in created in R): https://github.com/tylermorganwall/rayrender
-* liblava - A modern C++ and easy-to-use framework for the Vulkan API. [MIT]: https://github.com/liblava/liblava
-* rtxON - Simple Vulkan raytracing tutorials  https://github.com/iOrange/rtxON
-* metal-ray-tracer - Writing ray-tracer using Metal Performance Shaders https://github.com/sergeyreznik/metal-ray-tracer https://sergeyreznik.github.io/metal-ray-tracer/index.html
-* Your project here! (Letting us know via github issue is welcome!)
-
-### Old version(v0.9.x)
-
-* bullet3 https://github.com/erwincoumans/bullet3
-* pbrt-v2 https://github.com/mmp/pbrt-v2
-* OpenGL game engine development http://swarminglogic.com/jotting/2013_10_gamedev01
-* mallie https://lighttransport.github.io/mallie
-* IBLBaker (Image Based Lighting Baker). http://www.derkreature.com/iblbaker/
-* Stanford CS148 http://web.stanford.edu/class/cs148/assignments/assignment3.pdf
-* Awesome Bump http://awesomebump.besaba.com/about/
-* sdlgl3-wavefront OpenGL .obj viewer https://github.com/chrisliebert/sdlgl3-wavefront
-* pbrt-v3 https://github.com/mmp/pbrt-v3
-* cocos2d-x https://github.com/cocos2d/cocos2d-x/
-* Android Vulkan demo https://github.com/SaschaWillems/Vulkan
-* voxelizer https://github.com/karimnaaji/voxelizer
-* Probulator https://github.com/kayru/Probulator
-* OptiX Prime baking https://github.com/nvpro-samples/optix_prime_baking
-* FireRays SDK https://github.com/GPUOpen-LibrariesAndSDKs/FireRays_SDK
-* parg, tiny C library of various graphics utilities and GL demos https://github.com/prideout/parg
-* Opengl unit of ChronoEngine https://github.com/projectchrono/chrono-opengl
-* Point Based Global Illumination on modern GPU https://pbgi.wordpress.com/code-source/
-* Fast OBJ file importing and parsing in CUDA http://researchonline.jcu.edu.au/42515/1/2015.CVM.OBJCUDA.pdf
-* Sorted Shading for Uni-Directional Pathtracing by Joshua Bainbridge https://nccastaff.bournemouth.ac.uk/jmacey/MastersProjects/MSc15/02Josh/joshua_bainbridge_thesis.pdf
-* GeeXLab http://www.geeks3d.com/hacklab/20160531/geexlab-0-12-0-0-released-for-windows/
-
 
 ## Features
 
@@ -106,10 +62,7 @@ TinyObjLoader is successfully used in ...
   * Vertex color(as an extension: https://blender.stackexchange.com/questions/31997/how-can-i-get-vertex-painted-obj-files-to-import-into-blender)
 * Texcoord
 * Normal
-* Material
-  * Unknown material attributes are returned as key-value(value is string) map.
 * Crease tag('t'). This is OpenSubdiv specific(not in wavefront .obj specification)
-* PBR material extension for .MTL. Its proposed here: http://exocortex.com/blog/extending_wavefront_mtl_to_support_pbr
 * Callback API for custom loading.
 * Double precision support(for HPC application).
 * Smoothing group
@@ -126,20 +79,32 @@ TinyObjLoader is successfully used in ...
 * [ ] surface.
 * [ ] Free form curve/surfaces
 
+The pure C11 loader additionally supports points (`p`) and free-form geometry
+(`curv`/`curv2`/`surf` and friends, parsed & retained) — see
+[Pure C11 loader](#pure-c11-loader-tiny_obj_c).
+
+### Material
+
+* PBR material extension for .MTL. Please see [pbr-mtl.md](pbr-mtl.md) for details.
+* MaterialX node graphs in .MTL (`mtlx_*` lines; connections are `@node` input values), with a Lean 4 specification. Please see [mtlx-mtl.md](mtlx-mtl.md) for details.
+* Subdivision-surface tags (OpenSubdiv's `t` lines: scheme, boundary rules, creases, corners, holes), checked against the mesh by `tobj_subd`, with a Lean 4 specification. Please see [subd-obj.md](subd-obj.md) for details.
+* Skeletons for the `vw` skin weights (`skel_joint`, `skel_rest`, and `skel_lib`/`skel_anim` sidecar files such as .fbx), checked by `tobj_skel`, with a Lean 4 specification. Please see [skel-obj.md](skel-obj.md) for details.
+* Texture options
+* Unknown material attributes are returned as key-value(value is string) map.
 
 ## TODO
 
 * [ ] Fix obj_sticker example.
 * [ ] More unit test codes.
-* [x] Texture options
 
 ## License
 
 TinyObjLoader is licensed under MIT license.
 
+Copyright (c) 2012-Present, Syoyo Fujita and many contributors.
+
 ### Third party licenses.
 
-* pybind11 : BSD-style license.
 * mapbox earcut.hpp: ISC License.
 
 ## Usage
@@ -147,18 +112,6 @@ TinyObjLoader is licensed under MIT license.
 ### Installation
 
 One option is to simply copy the header file into your project and to make sure that `TINYOBJLOADER_IMPLEMENTATION` is defined exactly once.
-
-### Building tinyobjloader - Using vcpkg(not recommended though)
-
-Alghouth it is not a recommended way, you can download and install tinyobjloader using the [vcpkg](https://github.com/Microsoft/vcpkg) dependency manager:
-
-    git clone https://github.com/Microsoft/vcpkg.git
-    cd vcpkg
-    ./bootstrap-vcpkg.sh
-    ./vcpkg integrate install
-    ./vcpkg install tinyobjloader
-
-The tinyobjloader port in vcpkg is kept up to date by Microsoft team members and community contributors. If the version is out of date, please [create an issue or pull request](https://github.com/Microsoft/vcpkg) on the vcpkg repository.
 
 ### Data format
 
@@ -241,12 +194,28 @@ TinyObjLoader now use `real_t` for floating point data type.
 Default is `float(32bit)`.
 You can enable `double(64bit)` precision by using `TINYOBJLOADER_USE_DOUBLE` define.
 
+### High-performance float parsing (fast_float)
+
+By default, TinyObjLoader embeds [fast_float v8.0.2](https://github.com/fastfloat/fast_float)
+for ~3× faster, bit-exact ASCII-to-float conversion (equivalent to `strtod` but without locale overhead).
+
+To opt out and use the built-in hand-written parser instead, define:
+
+```c++
+#define TINYOBJLOADER_DISABLE_FAST_FLOAT
+#define TINYOBJLOADER_IMPLEMENTATION
+#include "tiny_obj_loader.h"
+```
+
+**Note:** If your project already includes `fast_float` under the `fast_float` namespace,
+defining `TINYOBJLOADER_DISABLE_FAST_FLOAT` avoids a redefinition conflict.
+
 ### Robust triangulation
 
 When you enable `triangulation`(default is enabled),
 TinyObjLoader triangulate polygons(faces with 4 or more vertices).
 
-Built-in trinagulation code may not work well in some polygon shape.
+Built-in triangulation code may not work well in some polygon shape.
 
 You can define `TINYOBJLOADER_USE_MAPBOX_EARCUT` for robust triangulation using `mapbox/earcut.hpp`.
 This requires C++11 compiler though. And you need to copy `mapbox/earcut.hpp` to your project.
@@ -256,7 +225,7 @@ If you have your own `mapbox/earcut.hpp` file incuded in your project, you can d
 
 ```c++
 #define TINYOBJLOADER_IMPLEMENTATION // define this in only *one* .cc
-// Optional. define TINYOBJLOADER_USE_MAPBOX_EARCUT gives robust trinagulation. Requires C++11
+// Optional. define TINYOBJLOADER_USE_MAPBOX_EARCUT gives robust triangulation. Requires C++11
 //#define TINYOBJLOADER_USE_MAPBOX_EARCUT
 #include "tiny_obj_loader.h"
 
@@ -328,7 +297,7 @@ for (size_t s = 0; s < shapes.size(); s++) {
 
 ```c++
 #define TINYOBJLOADER_IMPLEMENTATION // define this in only *one* .cc
-// Optional. define TINYOBJLOADER_USE_MAPBOX_EARCUT gives robust trinagulation. Requires C++11
+// Optional. define TINYOBJLOADER_USE_MAPBOX_EARCUT gives robust triangulation. Requires C++11
 //#define TINYOBJLOADER_USE_MAPBOX_EARCUT
 #include "tiny_obj_loader.h"
 
@@ -400,31 +369,188 @@ for (size_t s = 0; s < shapes.size(); s++) {
 
 ## Optimized loader
 
-Optimized multi-threaded .obj loader is available at `experimental/` directory.
-If you want absolute performance to load .obj data, this optimized loader will fit your purpose.
-Note that the optimized loader uses C++11 thread and it does less error checks but may work most .obj data.
+For large `.obj` files, tinyobjloader ships an optimized in-header loader,
+`LoadObjOpt` (C++11 required). It parses the whole buffer in one pass and can
+optionally use multiple threads and SIMD line scanning. It does fewer error
+checks than the standard loader but handles most real-world `.obj` data.
 
-Here is some benchmark result. Time are measured on MacBook 12(Early 2016, Core m5 1.2GHz).
+The result reuses the standard `attrib` / `shapes.mesh.*` layout, so the
+iteration code shown above works unchanged.
 
-* Rungholt scene(6M triangles)
-  * old version(v0.9.x): 15500 msecs.
-  * baseline(v1.0.x): 6800 msecs(2.3x faster than old version)
-  * optimised: 1500 msecs(10x faster than old version, 4.5x faster than baseline)
+```c++
+#define TINYOBJLOADER_IMPLEMENTATION
+// Optional speed-ups (all OFF by default; require C++11):
+//#define TINYOBJLOADER_USE_MULTITHREADING  // multi-threaded parsing
+//#define TINYOBJLOADER_USE_SIMD            // SIMD (SSE2/AVX2/NEON) newline scan
+#include "tiny_obj_loader.h"
+
+tinyobj::basic_attrib_t<> attrib;
+std::vector<tinyobj::basic_shape_t<>> shapes;
+std::vector<tinyobj::material_t> materials;
+std::string warn, err;
+
+tinyobj::OptLoadConfig config;
+config.triangulate = true;
+config.num_threads = -1; // -1 = hardware_concurrency, 0/1 = single-threaded.
+                         // Effective only with TINYOBJLOADER_USE_MULTITHREADING.
+
+bool ok = tinyobj::LoadObjOpt(&attrib, &shapes, &materials, &warn, &err,
+                              "large_scene.obj", /* mtl_basedir */ nullptr,
+                              config);
+if (!warn.empty()) std::cout << warn;
+if (!ok) { std::cerr << err; return -1; }
+// attrib.vertices/.normals/.texcoords and shapes[s].mesh.* match the standard
+// loader — iterate exactly as in the example above.
+```
+
+A `LoadObjOptTyped` variant is also available; it returns an `OptResult` whose
+arrays are backed by a single arena allocator and only allocates optional
+arrays (vertex weights, texcoord `w`, colors, ...) when the input contains
+them — handy when minimizing allocations matters. An experimental stream-based
+loader lives under `experimental/stream/`.
+
+## Pure C11 loader (`tiny_obj_c`)
+
+For C projects (and freestanding / embedded use) the repository ships a
+from-scratch **pure C11** loader that is independent of the C++ header:
+
+* `tiny_obj_c.h` / `tiny_obj_c.c` — the loader (not header-only).
+* `tobj_tess.h` / `tobj_tess.c` — a standalone, reusable robust polygon
+  tessellation library.
+
+Properties:
+
+* **Dependency-free / freestanding-capable.** The core links no libc symbols
+  (no `malloc` / `stdio` / `strtod` / `math.h`): supply your own allocator and a
+  byte buffer. Define `TOBJ_NO_LIBC` (a.k.a. `TOBJ_FREESTANDING`) for that mode,
+  or enable libc-backed conveniences with `TOBJ_ENABLE_FILE_IO`.
+* **Pluggable allocation and I/O.** `tobj_allocator` carries bounded
+  size/alignment requests (`max_alloc_size` is optional) and supports custom
+  `alloc`/`calloc`/`free` backends; libc builds default to malloc/calloc/free.
+  `tobj_load_obj_from_io_*` reads through caller-supplied byte callbacks for
+  freestanding streams.
+* **Dual precision.** `float` (`_f`) and `double` (`_d`) data structures and
+  entry points coexist in the same build (e.g. `tobj_scene_f` / `tobj_scene_d`).
+* **Robust tessellation.** Survives degenerate / concave / collinear /
+  coincident / non-planar / self-intersecting polygons; always emits `n-2`
+  triangles and never crashes or loops.
+* **Primitives.** Faces (with triangulation), lines (`l`), points (`p`), and
+  free-form geometry (`cstype` / `curv` / `curv2` / `surf` / `vp` / `parm` /
+  `trim` / `hole` / `end`), parsed and retained.
+* **Materials.** Phong + PBR + texture options, unknown-parameter map,
+  standalone `.mtl` parsing, a material-resolver callback, and a streaming
+  callback API.
+* **Optional speed-ups** behind macros (scalar / single-threaded by default):
+  `TOBJ_ENABLE_MULTITHREADING`, `TOBJ_ENABLE_SIMD`, `TOBJ_ENABLE_MMAP`.
+
+```c
+#define TOBJ_ENABLE_FILE_IO        // enables tobj_load_obj_from_file_*
+#include "tiny_obj_c.h"            // build tiny_obj_c.c + tobj_tess.c
+
+tobj_scene_f scene;
+tobj_load_config cfg = tobj_default_config();   // triangulate = true
+tobj_diag diag = {0};
+
+if (tobj_load_obj_from_file_f(&scene, "cornell_box.obj", &cfg, &diag) != TOBJ_OK) {
+  if (diag.err) fprintf(stderr, "%s\n", diag.err);
+  return 1;
+}
+
+for (size_t s = 0; s < scene.num_shapes; s++) {
+  const tobj_mesh_f *mesh = &scene.shapes[s].mesh;
+  for (size_t i = 0; i < mesh->num_indices; i++) {
+    tobj_index idx = mesh->indices[i];
+    float x = scene.attrib.vertices.ptr[3 * idx.vertex_index + 0];
+    float y = scene.attrib.vertices.ptr[3 * idx.vertex_index + 1];
+    float z = scene.attrib.vertices.ptr[3 * idx.vertex_index + 2];
+    (void)x; (void)y; (void)z;
+  }
+}
+
+tobj_scene_free_f(&scene);
+tobj_diag_free(&diag, NULL);
+```
+
+Use the `_d` variants for double precision, `tobj_load_obj_from_memory_f` for
+the freestanding / in-memory path, `tobj_load_obj_from_io_f` for custom byte
+input, and `tobj_load_obj_with_callbacks_f` for parse-event callbacks
+(`tobj_load_obj_with_callbacks_ex_f` resumes across newline-aligned chunks). Build
+with CMake (`-DTINYOBJLOADER_BUILD_C_LIBRARY=ON`, the default; options
+`TINYOBJLOADER_C_ENABLE_FILE_IO` / `MMAP` / `SIMD` / `MULTITHREADING`) or simply
+compile `tiny_obj_c.c` and `tobj_tess.c`. C tests live under `tests/`
+(`make check_c`).
+
+## WebAssembly / npm (`web/`)
+
+The pure C11 loader also builds to WebAssembly for browsers and Node, packaged as
+the npm module `tinyobj`:
+
+* `web/src/tobj_wasm.{h,c}` — a hand-written C ABI shim (**no embind, no C++**).
+  Results are interleaved triangle corners with per-material draw groups, read by
+  JavaScript as `Float32Array` / `Uint32Array` heap views.
+* `web/js/` — the ESM wrapper (`initTinyObj()`, `parse()`, `dispose()`) plus
+  TypeScript declarations.
+* `web/build.sh` — `emcc -std=c11` build of `tiny_obj_c.c`, `tobj_tess.c` and the
+  shim into `web/dist/tinyobj.{js,wasm}`.
+* `web/demo/` — a Three.js viewer: drop an `.obj`, a whole folder, or images;
+  textured/shaded rendering with a material-parameter panel.
+
+```sh
+cd web && ./build.sh
+npm install && npm run dev     # Vite live demo at http://localhost:5173/
+# or, without a bundler:
+python3 -m http.server 8000   # then open http://localhost:8000/demo/
+```
+
+It is the default wasm configuration (scalar, single-threaded, libc-backed; no
+`TOBJ_ENABLE_*` macros), and `.mtl` sidecars are resolved through
+`tobj_load_config.mtl_resolver` instead of file I/O. See
+[web/README.md](web/README.md) for the JavaScript API, the raw ABI and packaging
+details. The package is published to npm as
+[`tinyobj`](https://www.npmjs.com/package/tinyobj); `npm pack` inside `web/`
+produces the tarball. Release procedure: [doc/releasing.md](doc/releasing.md#npm-tinyobj).
 
 ## Python binding
 
-### CI + PyPI upload
+```
+$ python -m pip install tinyobjloader
+```
 
-cibuildwheels + twine upload for each git tagging event is handled in Azure Pipeline.
+The binding wraps the pure-C11 loader with the CPython C API. It targets the
+stable ABI (Python 3.11+), ships free-threaded (`cp314t`) wheels, and
+treats NumPy as optional: arrays are zero-copy read-only `memoryview` objects
+unless numpy is installed, in which case they are `numpy.ndarray` views.
 
-#### How to bump version(For developer)
+```python
+import tinyobjloader as tobj
 
-* Bump version in CMakeLists.txt
-* Update version in `python/setup.py`
-* Commit and push `master`. Confirm C.I. build is OK.
-* Create tag starting with `v`(e.g. `v2.1.0`)
-* `git push --tags`
-  * cibuildwheels + pypi upload(through twine) will be automatically triggered in Azure Pipeline.
+scene = tobj.load("model.obj")               # precision=64 for float64
+print(scene.attrib.vertices.shape)           # (N, 3)
+
+for shape in scene.shapes:
+    print(shape.name, shape.mesh.indices.shape, shape.mesh.num_face_vertices)
+for material in scene.materials:
+    print(material.name, material.diffuse, material.diffuse_texname)
+
+tris = tobj.tessellate([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)])
+print(tris.indices)                          # (num_triangles, 3) uint32
+
+subd = tobj.parse_subd(scene.shapes[0])      # requires triangulate=False
+skel = tobj.parse_skel(scene)                # skel_* lines and vw weights
+mtlx = tobj.parse_mtlx(open("model.mtl").read())
+print(tobj.write_obj(scene)[:200])
+```
+
+The full API (including MaterialX-in-MTL, skeletons and the `.obj` writer) is
+documented in [python/README.md](python/README.md).
+
+## Developer guide
+
+* [doc/ci.md](doc/ci.md): what each GitHub Actions workflow runs and how to
+  reproduce it locally.
+* [doc/releasing.md](doc/releasing.md): versioning and release procedures for
+  the C++/PyPI (`v*` tags) and npm (`npm-v*` tags) trains.
+* [AGENTS.md](AGENTS.md): conventions and the mandatory pre-push checklist.
 
 ## Tests
 

@@ -1,9 +1,11 @@
+// Jolt Physics Library (https://github.com/jrouwe/JoltPhysics)
 // SPDX-FileCopyrightText: 2021 Jorrit Rouwe
 // SPDX-License-Identifier: MIT
 
 #include "UnitTestFramework.h"
 #include "PhysicsTestContext.h"
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/TriangleShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
@@ -11,7 +13,6 @@
 #include <Jolt/Physics/Collision/CollideConvexVsTriangles.h>
 #include <Jolt/Physics/Collision/CollideSphereVsTriangles.h>
 #include "Layers.h"
-#include "PhysicsTestContext.h"
 
 TEST_SUITE("ConvexVsTrianglesTest")
 {
@@ -27,11 +28,11 @@ TEST_SUITE("ConvexVsTrianglesTest")
 		Vec3 v1(0, 0, 0);
 		Vec3 v2(0, 0, cEdgeLength);
 		Vec3 v3(cEdgeLength, 0, 0);
-				
+
 		{
 			// Collide sphere
 			AllHitCollisionCollector<CollideShapeCollector> collector;
-			Collider collider(sphere, Vec3::sReplicate(1.0f), Vec3::sReplicate(1.0f), Mat44::sTranslation(inCenter), Mat44::sIdentity(), SubShapeID(), inSettings, collector);
+			Collider collider(sphere, Vec3::sOne(), Vec3::sOne(), Mat44::sTranslation(inCenter), Mat44::sIdentity(), SubShapeID(), inSettings, collector);
 			collider.Collide(v1, v2, v3, inActiveEdges, SubShapeID());
 			CHECK(!collector.HadHit());
 		}
@@ -41,11 +42,11 @@ TEST_SUITE("ConvexVsTrianglesTest")
 		{
 			// Create the triangle shape
 			PhysicsTestContext context;
-			context.CreateBody(new TriangleShapeSettings(v1, v2, v3), Vec3::sZero(), Quat::sIdentity(), EMotionType::Static, EMotionQuality::Discrete, Layers::NON_MOVING, EActivation::DontActivate);
+			context.CreateBody(new TriangleShapeSettings(v1, v2, v3), RVec3::sZero(), Quat::sIdentity(), EMotionType::Static, EMotionQuality::Discrete, Layers::NON_MOVING, EActivation::DontActivate);
 
 			// Collide sphere
 			AllHitCollisionCollector<CollideShapeCollector> collector;
-			context.GetSystem()->GetNarrowPhaseQuery().CollideShape(sphere, Vec3::sReplicate(1.0f), Mat44::sTranslation(inCenter), inSettings, collector);
+			context.GetSystem()->GetNarrowPhaseQuery().CollideShape(sphere, Vec3::sOne(), RMat44::sTranslation(RVec3(inCenter)), inSettings, RVec3::sZero(), collector);
 			CHECK(!collector.HadHit());
 		}
 
@@ -56,11 +57,11 @@ TEST_SUITE("ConvexVsTrianglesTest")
 			TriangleList triangles;
 			triangles.push_back(Triangle(v1, v2, v3));
 			PhysicsTestContext context;
-			context.CreateBody(new MeshShapeSettings(triangles), Vec3::sZero(), Quat::sIdentity(), EMotionType::Static, EMotionQuality::Discrete, Layers::NON_MOVING, EActivation::DontActivate);
+			context.CreateBody(new MeshShapeSettings(triangles), RVec3::sZero(), Quat::sIdentity(), EMotionType::Static, EMotionQuality::Discrete, Layers::NON_MOVING, EActivation::DontActivate);
 
 			// Collide sphere
 			AllHitCollisionCollector<CollideShapeCollector> collector;
-			context.GetSystem()->GetNarrowPhaseQuery().CollideShape(sphere, Vec3::sReplicate(1.0f), Mat44::sTranslation(inCenter), inSettings, collector);
+			context.GetSystem()->GetNarrowPhaseQuery().CollideShape(sphere, Vec3::sOne(), RMat44::sTranslation(RVec3(inCenter)), inSettings, RVec3::sZero(), collector);
 			CHECK(!collector.HadHit());
 		}
 	}
@@ -84,7 +85,7 @@ TEST_SUITE("ConvexVsTrianglesTest")
 
 		// The transform for the sphere
 		Mat44 sphere_transform = transform * Mat44::sTranslation(inCenter);
-		
+
 		// Transform incoming settings
 		CollideShapeSettings settings = inSettings;
 		settings.mActiveEdgeMovementDirection = transform.Multiply3x3(inSettings.mActiveEdgeMovementDirection);
@@ -97,7 +98,7 @@ TEST_SUITE("ConvexVsTrianglesTest")
 
 			// Collide sphere
 			AllHitCollisionCollector<CollideShapeCollector> collector;
-			Collider collider(sphere, Vec3::sReplicate(1.0f), Vec3::sReplicate(1.0f), sphere_transform, transform, sub_shape_id1, settings, collector);
+			Collider collider(sphere, Vec3::sOne(), Vec3::sOne(), sphere_transform, transform, sub_shape_id1, settings, collector);
 			collider.Collide(v1, v2, v3, inActiveEdges, sub_shape_id2);
 
 			// Test result
@@ -121,11 +122,11 @@ TEST_SUITE("ConvexVsTrianglesTest")
 		{
 			// Create the triangle shape
 			PhysicsTestContext context;
-			Body &body = context.CreateBody(new TriangleShapeSettings(v1, v2, v3), translation, rotation, EMotionType::Static, EMotionQuality::Discrete, Layers::NON_MOVING, EActivation::DontActivate);
+			Body &body = context.CreateBody(new TriangleShapeSettings(v1, v2, v3), RVec3(translation), rotation, EMotionType::Static, EMotionQuality::Discrete, Layers::NON_MOVING, EActivation::DontActivate);
 
 			// Collide sphere
 			AllHitCollisionCollector<CollideShapeCollector> collector;
-			context.GetSystem()->GetNarrowPhaseQuery().CollideShape(sphere, Vec3::sReplicate(1.0f), sphere_transform, settings, collector);
+			context.GetSystem()->GetNarrowPhaseQuery().CollideShape(sphere, Vec3::sOne(), RMat44(sphere_transform), settings, RVec3::sZero(), collector);
 
 			// Test result
 			CHECK(collector.mHits.size() == 1);
@@ -150,11 +151,11 @@ TEST_SUITE("ConvexVsTrianglesTest")
 			TriangleList triangles;
 			triangles.push_back(Triangle(v1, v2, v3));
 			PhysicsTestContext context;
-			Body &body = context.CreateBody(new MeshShapeSettings(triangles), translation, rotation, EMotionType::Static, EMotionQuality::Discrete, Layers::NON_MOVING, EActivation::DontActivate);
+			Body &body = context.CreateBody(new MeshShapeSettings(triangles), RVec3(translation), rotation, EMotionType::Static, EMotionQuality::Discrete, Layers::NON_MOVING, EActivation::DontActivate);
 
 			// Collide sphere
 			AllHitCollisionCollector<CollideShapeCollector> collector;
-			context.GetSystem()->GetNarrowPhaseQuery().CollideShape(sphere, Vec3::sReplicate(1.0f), sphere_transform, settings, collector);
+			context.GetSystem()->GetNarrowPhaseQuery().CollideShape(sphere, Vec3::sOne(), RMat44(sphere_transform), settings, RVec3::sZero(), collector);
 
 			// Test result
 			CHECK(collector.mHits.size() == 1);
@@ -178,9 +179,9 @@ TEST_SUITE("ConvexVsTrianglesTest")
 	static void sTestConvexVsTriangles()
 	{
 		const float cRadius = 0.5f;
-		const float cRadiusRS2 = cRadius / sqrt(2.0f);
+		const float cRadiusRS2 = cRadius / Sqrt(2.0f);
 		const float cDistanceToTriangle = 0.1f;
-		const float cDistanceToTriangleRS2 = cDistanceToTriangle / sqrt(2.0f);
+		const float cDistanceToTriangleRS2 = cDistanceToTriangle / Sqrt(2.0f);
 		const float cEpsilon = 1.0e-6f; // A small epsilon to ensure we hit the front side
 		const float cMaxSeparationDistance = 0.5f;
 		const float cSeparationDistance = 0.1f;
@@ -196,7 +197,7 @@ TEST_SUITE("ConvexVsTrianglesTest")
 			CollideShapeSettings settings_no_bf;
 			settings_no_bf.mBackFaceMode = EBackFaceMode::IgnoreBackFaces;
 
-			// Settings with max seperation distance
+			// Settings with max separation distance
 			CollideShapeSettings settings_max_distance;
 			settings_max_distance.mBackFaceMode = EBackFaceMode::CollideWithBackFaces;
 			settings_max_distance.mMaxSeparationDistance = cMaxSeparationDistance;
@@ -265,7 +266,7 @@ TEST_SUITE("ConvexVsTrianglesTest")
 				sCheckCollisionNoHit<Collider>(settings_no_bf, sphere_center, cRadius, active_edges);
 			}
 
-			// Loop over possibel active edge movement direction permutations
+			// Loop over possible active edge movement direction permutations
 			for (int movement_direction = 0; movement_direction < 3; ++movement_direction)
 			{
 				switch (movement_direction)
@@ -285,7 +286,7 @@ TEST_SUITE("ConvexVsTrianglesTest")
 					settings.mActiveEdgeMovementDirection = Vec3(0, 1, 0);
 					break;
 				}
-		
+
 				{
 					// Hit edge 1
 					Vec3 expected2(0, 0, 0.5f * cEdgeLength);
@@ -357,5 +358,44 @@ TEST_SUITE("ConvexVsTrianglesTest")
 	TEST_CASE("TestSphereVsTriangles")
 	{
 		sTestConvexVsTriangles<CollideSphereVsTriangles>();
+	}
+
+	// Regression test for EPA producing a degenerate contact when the mesh triangle has
+	// a very long edge relative to the query shape. In production a ~200 m needle triangle
+	// against a 0.3 m capsule caused EPA to converge to the wrong Minkowski polytope facet
+	// (float32 precision loss in cross products of 200 m vectors) and report point2 ~100 m
+	// from point1, failing a downstream sanity assert.
+	TEST_CASE("TestCapsuleVsNeedleTriangle")
+	{
+		Ref<CapsuleShape> capsule = new CapsuleShape(0.5f, 0.3f);
+
+		Vec3 v0(0.252283931f, -172.936920f, -0.093847394f);
+		Vec3 v1(0.242991686f, 27.608593f, -0.127187848f);
+		Vec3 v2(0.228017807f, 27.608591f, -0.140446782f);
+
+		CollideShapeSettings settings;
+		AllHitCollisionCollector<CollideShapeCollector> collector;
+		CollideConvexVsTriangles collider(capsule, Vec3::sOne(), Vec3::sOne(), Mat44::sIdentity(), Mat44::sIdentity(), SubShapeID(), settings, collector);
+		collider.Collide(v0, v1, v2, 0b11, SubShapeID());
+
+		CHECK(collector.mHits.size() == 1);
+
+		// Without the fix, point2 snaps to a far triangle vertex ~100 m from point1,
+		// giving mPenetrationDepth ~ -100 m. With the fix the contact must lie within
+		// the radius of the capsule.
+		const CollideShapeResult &hit = collector.mHits[0];
+		CHECK(hit.mPenetrationDepth > 0.0f);
+		CHECK(hit.mPenetrationDepth < capsule->GetRadius());
+
+		// point2 must be close to point1, not 100 m away.
+		float dist = (hit.mContactPointOn2 - hit.mContactPointOn1).Length();
+		CHECK(dist < capsule->GetRadius());
+
+		// The penetration axis must point from the capsule towards the triangle, i.e.
+		// against the triangle's (v1-v0) x (v2-v0) normal (the capsule center sits on the
+		// positive-normal side of the triangle plane). Guards the contact normal that
+		// feeds collision response from coming out backwards.
+		Vec3 triangle_normal = (v1 - v0).Cross(v2 - v0);
+		CHECK(hit.mPenetrationAxis.Dot(triangle_normal) < 0.0f);
 	}
 }

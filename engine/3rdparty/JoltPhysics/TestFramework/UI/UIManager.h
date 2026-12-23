@@ -1,3 +1,4 @@
+// Jolt Physics Library (https://github.com/jrouwe/JoltPhysics)
 // SPDX-FileCopyrightText: 2021 Jorrit Rouwe
 // SPDX-License-Identifier: MIT
 
@@ -5,7 +6,9 @@
 
 #include <UI/UIElement.h>
 #include <UI/UITexturedQuad.h>
+#include <Renderer/Renderer.h>
 #include <Renderer/PipelineState.h>
+#include <memory>
 
 class Font;
 
@@ -21,7 +24,7 @@ public:
 
 	/// Update elements
 	virtual void				Update(float inDeltaTime) override;
-	
+
 	/// Draw elements
 	virtual void				Draw() const override;
 
@@ -43,6 +46,12 @@ public:
 
 	/// Event handling (returns true if the event has been handled)
 	virtual bool				HandleUIEvent(EUIEvent inEvent, UIElement *inSender) override;
+
+	/// Mouse handling, dragging vertically scrolls menus that don't fit on screen
+	virtual bool				MouseDown(int inX, int inY) override;
+	virtual bool				MouseUp(int inX, int inY) override;
+	virtual bool				MouseMove(int inX, int inY) override;
+	virtual void				MouseCancel() override;
 
 	/// Current state
 	enum EState
@@ -68,16 +77,28 @@ public:
 
 	/// Draw a string in screen coordinates (assumes that the projection matrix has been set up correctly)
 	void						DrawText(int inX, int inY, const string_view &inText, const Font *inFont, ColorArg inColor = Color::sWhite);
-								
+
 private:
 	Renderer *					mRenderer;
 	UIEventListener *			mListener;
-	vector<UIElementVector>		mInactiveElements;
+	Array<UIElementVector>		mInactiveElements;
 	bool						mDrawInactiveElements = true;
-	unique_ptr<PipelineState>	mTextured;
-	unique_ptr<PipelineState>	mUntextured;
+	std::unique_ptr<PipelineState> mTextured;
+	std::unique_ptr<PipelineState> mUntextured;
 	function<void()>			mDeactivatedAction;
+
+	/// Check if any of the active elements is too tall to fit on screen
+	bool						CanScroll() const;
+
+	/// Scroll the elements that don't fit on screen
+	void						Scroll(int inDeltaY);
 
 	EState						mState;
 	float						mStateTime;
+
+	// Scrolling state
+	bool						mMouseDown = false;
+	bool						mScrolling = false;
+	int							mMouseDownY = 0;
+	int							mLastMouseY = 0;
 };

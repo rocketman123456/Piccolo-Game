@@ -8,6 +8,9 @@
 #include "runtime/function/physics/physics_scene.h"
 #include "runtime/function/render/render_system.h"
 
+#include <Jolt/Core/Factory.h>
+#include <Jolt/RegisterTypes.h>
+
 #ifdef ENABLE_PHYSICS_DEBUG_RENDERER
 #include "TestFramework.h"
 
@@ -21,6 +24,11 @@ namespace Piccolo
 {
     void PhysicsManager::initialize()
     {
+        // The allocator and type registry are shared by all scenes.
+        JPH::RegisterDefaultAllocator();
+        JPH::Factory::sInstance = new JPH::Factory();
+        JPH::RegisterTypes();
+
 #ifdef ENABLE_PHYSICS_DEBUG_RENDERER
         std::shared_ptr<ConfigManager> config_manager = g_runtime_global_context.m_config_manager;
         ASSERT(config_manager);
@@ -46,6 +54,9 @@ namespace Piccolo
         m_font = nullptr;
         delete m_renderer;
 #endif
+        JPH::UnregisterTypes();
+        delete JPH::Factory::sInstance;
+        JPH::Factory::sInstance = nullptr;
     }
 
     std::weak_ptr<PhysicsScene> PhysicsManager::createPhysicsScene(const Vector3& gravity)

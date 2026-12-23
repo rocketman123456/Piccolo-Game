@@ -65,11 +65,17 @@ namespace Piccolo
         JPH::BroadPhaseLayer m_object_to_broad_phase[Layers::NUM_LAYERS];
     };
 
-    /// Function that determines if two object layers can collide
-    bool ObjectCanCollide(JPH::ObjectLayer inObject1, JPH::ObjectLayer inObject2);
+    class ObjectPairFilter final : public JPH::ObjectLayerPairFilter
+    {
+    public:
+        bool ShouldCollide(JPH::ObjectLayer inObject1, JPH::ObjectLayer inObject2) const override;
+    };
 
-    /// Function that determines if two broadphase layers can collide
-    bool BroadPhaseCanCollide(JPH::ObjectLayer inLayer1, JPH::BroadPhaseLayer inLayer2);
+    class BroadPhaseFilter final : public JPH::ObjectVsBroadPhaseLayerFilter
+    {
+    public:
+        bool ShouldCollide(JPH::ObjectLayer inLayer1, JPH::BroadPhaseLayer inLayer2) const override;
+    };
 
     inline JPH::Vec3 toVec3(Vector3 v) { return {v.x, v.y, v.z}; }
     inline Vector3   toVec3(JPH::Vec3 v) { return {v.GetX(), v.GetY(), v.GetZ()}; }

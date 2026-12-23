@@ -374,7 +374,9 @@ namespace Piccolo
         fxaa_pass_input_attachment_reference.layout = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
         RHIAttachmentReference fxaa_pass_color_attachment_reference {};
-        fxaa_pass_color_attachment_reference.attachment = &backup_odd_color_attachment_description - attachments;
+        // An inactive FXAA subpass must not bind the completed scene as its output.
+        fxaa_pass_color_attachment_reference.attachment = m_enable_fxaa ?
+            _main_camera_pass_backup_buffer_odd : _main_camera_pass_post_process_buffer_odd;
         fxaa_pass_color_attachment_reference.layout     = RHI_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 
         RHISubpassDescription& fxaa_pass   = subpasses[_main_camera_subpass_fxaa];
@@ -384,11 +386,12 @@ namespace Piccolo
         fxaa_pass.colorAttachmentCount    = 1;
         fxaa_pass.pColorAttachments       = &fxaa_pass_color_attachment_reference;
         fxaa_pass.pDepthStencilAttachment = NULL;
-        fxaa_pass.preserveAttachmentCount = 0;
-        fxaa_pass.pPreserveAttachments    = NULL;
+        uint32_t scene_attachment = _main_camera_pass_backup_buffer_odd;
+        fxaa_pass.preserveAttachmentCount = m_enable_fxaa ? 0 : 1;
+        fxaa_pass.pPreserveAttachments    = m_enable_fxaa ? nullptr : &scene_attachment;
 
         RHIAttachmentReference ui_pass_color_attachment_reference {};
-        ui_pass_color_attachment_reference.attachment = &backup_even_color_attachment_description - attachments;
+        ui_pass_color_attachment_reference.attachment = _main_camera_pass_post_process_buffer_even;
         ui_pass_color_attachment_reference.layout     = RHI_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 
         uint32_t ui_pass_preserve_attachment = &backup_odd_color_attachment_description - attachments;
@@ -407,8 +410,7 @@ namespace Piccolo
         combine_ui_pass_input_attachments_reference[0].attachment =
             &backup_odd_color_attachment_description - attachments;
         combine_ui_pass_input_attachments_reference[0].layout = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        combine_ui_pass_input_attachments_reference[1].attachment =
-            &backup_even_color_attachment_description - attachments;
+        combine_ui_pass_input_attachments_reference[1].attachment = _main_camera_pass_post_process_buffer_even;
         combine_ui_pass_input_attachments_reference[1].layout = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
         RHIAttachmentReference combine_ui_pass_color_attachment_reference {};
@@ -426,104 +428,43 @@ namespace Piccolo
         combine_ui_pass.preserveAttachmentCount = 0;
         combine_ui_pass.pPreserveAttachments    = NULL;
 
-        RHISubpassDependency dependencies[8] = {};
+        // Color targets alternate between input and output. Include attachment reads
+        // (subpassLoad), clears and stores, not just sampled texture accesses.
+        constexpr auto color = RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        constexpr auto fragment = RHI_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+        constexpr auto depth = RHI_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | RHI_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+        constexpr auto color_write = RHI_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        constexpr auto depth_write = RHI_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        constexpr auto input_read = RHI_ACCESS_INPUT_ATTACHMENT_READ_BIT;
+        constexpr auto local = RHI_DEPENDENCY_BY_REGION_BIT;
 
-        RHISubpassDependency& deferred_lighting_pass_depend_on_shadow_map_pass = dependencies[0];
-        deferred_lighting_pass_depend_on_shadow_map_pass.srcSubpass           = RHI_SUBPASS_EXTERNAL;
-        deferred_lighting_pass_depend_on_shadow_map_pass.dstSubpass           = _main_camera_subpass_deferred_lighting;
-        deferred_lighting_pass_depend_on_shadow_map_pass.srcStageMask  = RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        deferred_lighting_pass_depend_on_shadow_map_pass.dstStageMask  = RHI_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-        deferred_lighting_pass_depend_on_shadow_map_pass.srcAccessMask = RHI_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        deferred_lighting_pass_depend_on_shadow_map_pass.dstAccessMask = RHI_ACCESS_SHADER_READ_BIT;
-        deferred_lighting_pass_depend_on_shadow_map_pass.dependencyFlags = 0; // NOT BY REGION
-
-        RHISubpassDependency& deferred_lighting_pass_depend_on_base_pass = dependencies[1];
-        deferred_lighting_pass_depend_on_base_pass.srcSubpass           = _main_camera_subpass_basepass;
-        deferred_lighting_pass_depend_on_base_pass.dstSubpass           = _main_camera_subpass_deferred_lighting;
-        deferred_lighting_pass_depend_on_base_pass.srcStageMask =
-            RHI_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        deferred_lighting_pass_depend_on_base_pass.dstStageMask =
-            RHI_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        deferred_lighting_pass_depend_on_base_pass.srcAccessMask =
-            RHI_ACCESS_SHADER_WRITE_BIT | RHI_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        deferred_lighting_pass_depend_on_base_pass.dstAccessMask =
-            RHI_ACCESS_SHADER_READ_BIT | RHI_ACCESS_COLOR_ATTACHMENT_READ_BIT;
-        deferred_lighting_pass_depend_on_base_pass.dependencyFlags = RHI_DEPENDENCY_BY_REGION_BIT;
-
-        RHISubpassDependency& forward_lighting_pass_depend_on_deferred_lighting_pass = dependencies[2];
-        forward_lighting_pass_depend_on_deferred_lighting_pass.srcSubpass = _main_camera_subpass_deferred_lighting;
-        forward_lighting_pass_depend_on_deferred_lighting_pass.dstSubpass = _main_camera_subpass_forward_lighting;
-        forward_lighting_pass_depend_on_deferred_lighting_pass.srcStageMask =
-            RHI_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        forward_lighting_pass_depend_on_deferred_lighting_pass.dstStageMask =
-            RHI_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        forward_lighting_pass_depend_on_deferred_lighting_pass.srcAccessMask =
-            RHI_ACCESS_SHADER_WRITE_BIT | RHI_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        forward_lighting_pass_depend_on_deferred_lighting_pass.dstAccessMask =
-            RHI_ACCESS_SHADER_READ_BIT | RHI_ACCESS_COLOR_ATTACHMENT_READ_BIT;
-        forward_lighting_pass_depend_on_deferred_lighting_pass.dependencyFlags = RHI_DEPENDENCY_BY_REGION_BIT;
-
-        RHISubpassDependency& tone_mapping_pass_depend_on_lighting_pass = dependencies[3];
-        tone_mapping_pass_depend_on_lighting_pass.srcSubpass           = _main_camera_subpass_forward_lighting;
-        tone_mapping_pass_depend_on_lighting_pass.dstSubpass           = _main_camera_subpass_tone_mapping;
-        tone_mapping_pass_depend_on_lighting_pass.srcStageMask =
-            RHI_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        tone_mapping_pass_depend_on_lighting_pass.dstStageMask =
-            RHI_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        tone_mapping_pass_depend_on_lighting_pass.srcAccessMask =
-            RHI_ACCESS_SHADER_WRITE_BIT | RHI_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        tone_mapping_pass_depend_on_lighting_pass.dstAccessMask =
-            RHI_ACCESS_SHADER_READ_BIT | RHI_ACCESS_COLOR_ATTACHMENT_READ_BIT;
-        tone_mapping_pass_depend_on_lighting_pass.dependencyFlags = RHI_DEPENDENCY_BY_REGION_BIT;
-
-        RHISubpassDependency& color_grading_pass_depend_on_tone_mapping_pass = dependencies[4];
-        color_grading_pass_depend_on_tone_mapping_pass.srcSubpass           = _main_camera_subpass_tone_mapping;
-        color_grading_pass_depend_on_tone_mapping_pass.dstSubpass           = _main_camera_subpass_color_grading;
-        color_grading_pass_depend_on_tone_mapping_pass.srcStageMask =
-            RHI_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        color_grading_pass_depend_on_tone_mapping_pass.dstStageMask =
-            RHI_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        color_grading_pass_depend_on_tone_mapping_pass.srcAccessMask =
-            RHI_ACCESS_SHADER_WRITE_BIT | RHI_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        color_grading_pass_depend_on_tone_mapping_pass.dstAccessMask =
-            RHI_ACCESS_SHADER_READ_BIT | RHI_ACCESS_COLOR_ATTACHMENT_READ_BIT;
-        color_grading_pass_depend_on_tone_mapping_pass.dependencyFlags = RHI_DEPENDENCY_BY_REGION_BIT;
-
-        RHISubpassDependency& fxaa_pass_depend_on_color_grading_pass = dependencies[5];
-        fxaa_pass_depend_on_color_grading_pass.srcSubpass           = _main_camera_subpass_color_grading;
-        fxaa_pass_depend_on_color_grading_pass.dstSubpass           = _main_camera_subpass_fxaa;
-        fxaa_pass_depend_on_color_grading_pass.srcStageMask =
-            RHI_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        fxaa_pass_depend_on_color_grading_pass.dstStageMask =
-            RHI_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        fxaa_pass_depend_on_color_grading_pass.srcAccessMask =
-            RHI_ACCESS_SHADER_WRITE_BIT | RHI_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        fxaa_pass_depend_on_color_grading_pass.dstAccessMask =
-            RHI_ACCESS_SHADER_READ_BIT | RHI_ACCESS_COLOR_ATTACHMENT_READ_BIT;
-
-        RHISubpassDependency& ui_pass_depend_on_fxaa_pass = dependencies[6];
-        ui_pass_depend_on_fxaa_pass.srcSubpass           = _main_camera_subpass_fxaa;
-        ui_pass_depend_on_fxaa_pass.dstSubpass           = _main_camera_subpass_ui;
-        ui_pass_depend_on_fxaa_pass.srcStageMask =
-            RHI_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        ui_pass_depend_on_fxaa_pass.dstStageMask =
-            RHI_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        ui_pass_depend_on_fxaa_pass.srcAccessMask   = RHI_ACCESS_SHADER_WRITE_BIT | RHI_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        ui_pass_depend_on_fxaa_pass.dstAccessMask   = RHI_ACCESS_SHADER_READ_BIT | RHI_ACCESS_COLOR_ATTACHMENT_READ_BIT;
-        ui_pass_depend_on_fxaa_pass.dependencyFlags = RHI_DEPENDENCY_BY_REGION_BIT;
-
-        RHISubpassDependency& combine_ui_pass_depend_on_ui_pass = dependencies[7];
-        combine_ui_pass_depend_on_ui_pass.srcSubpass           = _main_camera_subpass_ui;
-        combine_ui_pass_depend_on_ui_pass.dstSubpass           = _main_camera_subpass_combine_ui;
-        combine_ui_pass_depend_on_ui_pass.srcStageMask =
-            RHI_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        combine_ui_pass_depend_on_ui_pass.dstStageMask =
-            RHI_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        combine_ui_pass_depend_on_ui_pass.srcAccessMask =
-            RHI_ACCESS_SHADER_WRITE_BIT | RHI_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        combine_ui_pass_depend_on_ui_pass.dstAccessMask =
-            RHI_ACCESS_SHADER_READ_BIT | RHI_ACCESS_COLOR_ATTACHMENT_READ_BIT;
-        combine_ui_pass_depend_on_ui_pass.dependencyFlags = RHI_DEPENDENCY_BY_REGION_BIT;
+        const RHISubpassDependency dependencies[] = {
+            // Synchronize shared targets between frames and shadow sampling across pixels.
+            {RHI_SUBPASS_EXTERNAL, _main_camera_subpass_basepass, color | fragment | depth, color | depth,
+             color_write | depth_write, color_write | depth_write, 0},
+            {RHI_SUBPASS_EXTERNAL, _main_camera_subpass_deferred_lighting, color | fragment, fragment | color,
+             color_write, RHI_ACCESS_SHADER_READ_BIT | color_write, 0},
+            {_main_camera_subpass_basepass, _main_camera_subpass_deferred_lighting,
+             color | depth, fragment | color, color_write | depth_write, input_read | color_write, local},
+            {_main_camera_subpass_deferred_lighting, _main_camera_subpass_forward_lighting,
+             fragment | color, color | depth, color_write,
+             RHI_ACCESS_COLOR_ATTACHMENT_READ_BIT | color_write | RHI_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | depth_write, local},
+            {_main_camera_subpass_forward_lighting, _main_camera_subpass_tone_mapping,
+             color, fragment | color, color_write, input_read | color_write, local},
+            {_main_camera_subpass_tone_mapping, _main_camera_subpass_color_grading,
+             fragment | color, fragment | color, color_write, input_read | color_write, local},
+            // FXAA samples neighbouring pixels, so this dependency is not framebuffer-local.
+            {_main_camera_subpass_color_grading, _main_camera_subpass_fxaa,
+             fragment | color, fragment | color, color_write, RHI_ACCESS_SHADER_READ_BIT | input_read | color_write, 0},
+            {_main_camera_subpass_fxaa, _main_camera_subpass_ui,
+             fragment | color, color, color_write, color_write, local},
+            {m_enable_fxaa ? _main_camera_subpass_fxaa : _main_camera_subpass_color_grading, _main_camera_subpass_combine_ui,
+             color, fragment | color, color_write, input_read | color_write, local},
+            {_main_camera_subpass_ui, _main_camera_subpass_combine_ui,
+             color, fragment | color, color_write, input_read | color_write, local},
+            // The swapchain image is first touched by the final composition.
+            {RHI_SUBPASS_EXTERNAL, _main_camera_subpass_combine_ui, color, color, 0, color_write, 0},
+        };
 
         RHIRenderPassCreateInfo renderpass_create_info {};
         renderpass_create_info.sType           = RHI_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
@@ -1926,14 +1867,13 @@ namespace Piccolo
             renderpass_begin_info.renderArea.offset = {0, 0};
             renderpass_begin_info.renderArea.extent = m_rhi->getSwapchainInfo().extent;
 
-            RHIClearValue clear_values[_main_camera_pass_attachment_count];
+            RHIClearValue clear_values[_main_camera_pass_attachment_count] {};
             clear_values[_main_camera_pass_gbuffer_a].color                = {{0.0f, 0.0f, 0.0f, 0.0f}};
             clear_values[_main_camera_pass_gbuffer_b].color                = {{0.0f, 0.0f, 0.0f, 0.0f}};
             clear_values[_main_camera_pass_gbuffer_c].color                = {{0.0f, 0.0f, 0.0f, 0.0f}};
             clear_values[_main_camera_pass_backup_buffer_odd].color        = {{0.0f, 0.0f, 0.0f, 1.0f}};
             clear_values[_main_camera_pass_backup_buffer_even].color       = {{0.0f, 0.0f, 0.0f, 1.0f}};
             clear_values[_main_camera_pass_post_process_buffer_odd].color  = {{0.0f, 0.0f, 0.0f, 1.0f}};
-            clear_values[_main_camera_pass_post_process_buffer_even].color = {{0.0f, 0.0f, 0.0f, 1.0f}};
             clear_values[_main_camera_pass_depth].depthStencil             = {1.0f, 0};
             clear_values[_main_camera_pass_swap_chain_image].color         = {{0.0f, 0.0f, 0.0f, 1.0f}};
             renderpass_begin_info.clearValueCount = (sizeof(clear_values) / sizeof(clear_values[0]));
@@ -1980,26 +1920,6 @@ namespace Piccolo
 
         m_rhi->cmdNextSubpassPFN(m_rhi->getCurrentCommandBuffer(), RHI_SUBPASS_CONTENTS_INLINE);
 
-        RHIClearAttachment clear_attachments[1];
-        clear_attachments[0].aspectMask                  = RHI_IMAGE_ASPECT_COLOR_BIT;
-        clear_attachments[0].colorAttachment             = 0;
-        clear_attachments[0].clearValue.color.float32[0] = 0.0;
-        clear_attachments[0].clearValue.color.float32[1] = 0.0;
-        clear_attachments[0].clearValue.color.float32[2] = 0.0;
-        clear_attachments[0].clearValue.color.float32[3] = 0.0;
-        RHIClearRect clear_rects[1];
-        clear_rects[0].baseArrayLayer     = 0;
-        clear_rects[0].layerCount         = 1;
-        clear_rects[0].rect.offset.x      = 0;
-        clear_rects[0].rect.offset.y      = 0;
-        clear_rects[0].rect.extent.width  = m_rhi->getSwapchainInfo().extent.width;
-        clear_rects[0].rect.extent.height = m_rhi->getSwapchainInfo().extent.height;
-        m_rhi->cmdClearAttachmentsPFN(m_rhi->getCurrentCommandBuffer(),
-                                      sizeof(clear_attachments) / sizeof(clear_attachments[0]),
-                                      clear_attachments,
-                                      sizeof(clear_rects) / sizeof(clear_rects[0]),
-                                      clear_rects);
-
         drawAxis();
 
         ui_pass.draw();
@@ -2027,7 +1947,7 @@ namespace Piccolo
             renderpass_begin_info.renderArea.offset = {0, 0};
             renderpass_begin_info.renderArea.extent = m_rhi->getSwapchainInfo().extent;
 
-            RHIClearValue clear_values[_main_camera_pass_attachment_count];
+            RHIClearValue clear_values[_main_camera_pass_attachment_count] {};
             clear_values[_main_camera_pass_gbuffer_a].color          = {{0.0f, 0.0f, 0.0f, 0.0f}};
             clear_values[_main_camera_pass_gbuffer_b].color          = {{0.0f, 0.0f, 0.0f, 0.0f}};
             clear_values[_main_camera_pass_gbuffer_c].color          = {{0.0f, 0.0f, 0.0f, 0.0f}};
@@ -2068,26 +1988,6 @@ namespace Piccolo
             fxaa_pass.draw();
 
         m_rhi->cmdNextSubpassPFN(m_rhi->getCurrentCommandBuffer(), RHI_SUBPASS_CONTENTS_INLINE);
-
-        RHIClearAttachment clear_attachments[1];
-        clear_attachments[0].aspectMask                  = RHI_IMAGE_ASPECT_COLOR_BIT;
-        clear_attachments[0].colorAttachment             = 0;
-        clear_attachments[0].clearValue.color.float32[0] = 0.0;
-        clear_attachments[0].clearValue.color.float32[1] = 0.0;
-        clear_attachments[0].clearValue.color.float32[2] = 0.0;
-        clear_attachments[0].clearValue.color.float32[3] = 0.0;
-        RHIClearRect clear_rects[1];
-        clear_rects[0].baseArrayLayer     = 0;
-        clear_rects[0].layerCount         = 1;
-        clear_rects[0].rect.offset.x      = 0;
-        clear_rects[0].rect.offset.y      = 0;
-        clear_rects[0].rect.extent.width  = m_rhi->getSwapchainInfo().extent.width;
-        clear_rects[0].rect.extent.height = m_rhi->getSwapchainInfo().extent.height;
-        m_rhi->cmdClearAttachmentsPFN(m_rhi->getCurrentCommandBuffer(),
-                                      sizeof(clear_attachments) / sizeof(clear_attachments[0]),
-                                      clear_attachments,
-                                      sizeof(clear_rects) / sizeof(clear_rects[0]),
-                                      clear_rects);
 
         drawAxis();
 

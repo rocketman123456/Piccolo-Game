@@ -430,3 +430,11 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# Vendored CMake modules and OBJ fixtures are source files.
+!engine/3rdparty/sol2-3.5.0/cmake/Packages/*
+!engine/3rdparty/tinyobjloader/formal/Obj/
+!engine/3rdparty/tinyobjloader/**/*.obj
+
+# Local editor docking layout
+/imgui.ini

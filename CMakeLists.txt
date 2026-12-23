@@ -22,3 +22,22 @@ set(BINARY_ROOT_DIR "${CMAKE_INSTALL_PREFIX}/")
 
 
 add_subdirectory(engine)
+
+option(PICCOLO_BUILD_TESTS "Build Piccolo runtime tests" OFF)
+if(PICCOLO_BUILD_TESTS)
+    enable_testing()
+    add_executable(PhysicsSmoke engine/source/test/physics_smoke.cpp)
+    target_link_libraries(PhysicsSmoke PRIVATE PiccoloRuntime)
+    add_test(NAME PhysicsSmoke COMMAND PhysicsSmoke)
+endif()
+
+if(PICCOLO_BUILD_TESTS AND PICCOLO_JOLT_METAL AND APPLE)
+    set(jolt_tests "${CMAKE_CURRENT_SOURCE_DIR}/engine/3rdparty/JoltPhysics/UnitTests")
+    set(jolt_shaders "${CMAKE_CURRENT_BINARY_DIR}/engine/3rdparty/JoltPhysics/Build/Jolt.metallib")
+    set_source_files_properties("${jolt_shaders}" PROPERTIES GENERATED TRUE MACOSX_PACKAGE_LOCATION Resources/Jolt/Shaders)
+    add_executable(JoltMetalSmoke MACOSX_BUNDLE "${jolt_tests}/UnitTestFramework.cpp"
+                   "${jolt_tests}/Compute/ComputeTests.cpp" "${jolt_shaders}")
+    target_include_directories(JoltMetalSmoke PRIVATE "${jolt_tests}")
+    target_link_libraries(JoltMetalSmoke PRIVATE Jolt "-framework CoreFoundation")
+    add_test(NAME JoltMetalSmoke COMMAND JoltMetalSmoke --test-case=TestComputeMTL)
+endif()

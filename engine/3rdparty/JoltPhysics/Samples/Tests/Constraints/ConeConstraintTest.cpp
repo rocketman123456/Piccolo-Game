@@ -1,7 +1,8 @@
+// Jolt Physics Library (https://github.com/jrouwe/JoltPhysics)
 // SPDX-FileCopyrightText: 2021 Jorrit Rouwe
 // SPDX-License-Identifier: MIT
 
-#include <TestFramework.h>
+#include <Samples.h>
 
 #include <Tests/Constraints/ConeConstraintTest.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
@@ -10,16 +11,16 @@
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Layers.h>
 
-JPH_IMPLEMENT_RTTI_VIRTUAL(ConeConstraintTest) 
-{ 
-	JPH_ADD_BASE_CLASS(ConeConstraintTest, Test) 
+JPH_IMPLEMENT_RTTI_VIRTUAL(ConeConstraintTest)
+{
+	JPH_ADD_BASE_CLASS(ConeConstraintTest, Test)
 }
 
 void ConeConstraintTest::Initialize()
 {
 	// Floor
 	CreateFloor();
-		
+
 	float half_cylinder_height = 2.5f;
 
 	const int cChainLength = 5;
@@ -34,7 +35,7 @@ void ConeConstraintTest::Initialize()
 	{
 		Body *prev = nullptr;
 		Quat rotation = Quat::sRotation(Vec3::sAxisZ(), 0.5f * JPH_PI);
-		Vec3 position(0, 20.0f, 10.0f * j);
+		RVec3 position(0, 20.0f, 10.0f * j);
 		for (int i = 0; i < cChainLength; ++i)
 		{
 			position += Vec3(2.0f * half_cylinder_height, 0, 0);

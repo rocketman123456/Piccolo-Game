@@ -1,4 +1,4 @@
-set(lua_SOURCE_DIR_ ${CMAKE_CURRENT_SOURCE_DIR}/lua-5.4.4)
+set(lua_SOURCE_DIR_ ${CMAKE_CURRENT_SOURCE_DIR}/lua-5.4.9/src)
 
 add_library(lua_static STATIC 
 ${lua_SOURCE_DIR_}/lapi.c
@@ -28,14 +28,11 @@ ${lua_SOURCE_DIR_}/lstring.c
 ${lua_SOURCE_DIR_}/lstrlib.c
 ${lua_SOURCE_DIR_}/ltable.c
 ${lua_SOURCE_DIR_}/ltablib.c
-#${lua_SOURCE_DIR_}/ltests.c
 ${lua_SOURCE_DIR_}/ltm.c
-#${lua_SOURCE_DIR_}/lua.c
 ${lua_SOURCE_DIR_}/lundump.c
 ${lua_SOURCE_DIR_}/lutf8lib.c
 ${lua_SOURCE_DIR_}/lvm.c
 ${lua_SOURCE_DIR_}/lzio.c
-#${lua_SOURCE_DIR_}/onelua.c
 )
 
 target_include_directories(lua_static PUBLIC ${lua_SOURCE_DIR_})

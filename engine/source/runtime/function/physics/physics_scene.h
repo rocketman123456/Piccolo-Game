@@ -41,7 +41,6 @@ namespace Piccolo
             JPH::BroadPhaseLayerInterface* m_jolt_broad_phase_layer_interface {nullptr};
 
             int m_collision_steps {1};
-            int m_integration_substeps {1};
         };
 
     public:

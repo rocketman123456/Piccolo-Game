@@ -1,7 +1,8 @@
+// Jolt Physics Library (https://github.com/jrouwe/JoltPhysics)
 // SPDX-FileCopyrightText: 2021 Jorrit Rouwe
 // SPDX-License-Identifier: MIT
 
-#include <TestFramework.h>
+#include <Samples.h>
 
 #include <Tests/ConvexCollision/CapsuleVsBoxTest.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
@@ -10,11 +11,11 @@
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/CollisionDispatch.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
-#include <Renderer/DebugRendererImp.h>
+#include <Utils/DebugRendererSP.h>
 
-JPH_IMPLEMENT_RTTI_VIRTUAL(CapsuleVsBoxTest) 
-{ 
-	JPH_ADD_BASE_CLASS(CapsuleVsBoxTest, Test) 
+JPH_IMPLEMENT_RTTI_VIRTUAL(CapsuleVsBoxTest)
+{
+	JPH_ADD_BASE_CLASS(CapsuleVsBoxTest, Test)
 }
 
 void CapsuleVsBoxTest::PrePhysicsUpdate(const PreUpdateParams &inParams)
@@ -42,18 +43,18 @@ void CapsuleVsBoxTest::PrePhysicsUpdate(const PreUpdateParams &inParams)
 
 	// Collide the two shapes
 	AllHitCollisionCollector<CollideShapeCollector> collector;
-	CollisionDispatch::sCollideShapeVsShape(capsule_shape, box_shape, Vec3::sReplicate(1.0f), Vec3::sReplicate(1.0f), capsule_transform, box_transform, SubShapeIDCreator(), SubShapeIDCreator(), settings, collector);
+	CollisionDispatch::sCollideShapeVsShape(capsule_shape, box_shape, Vec3::sOne(), Vec3::sOne(), capsule_transform, box_transform, SubShapeIDCreator(), SubShapeIDCreator(), settings, collector);
 
 #ifdef JPH_DEBUG_RENDERER
 	// Draw the shapes
-	box_shape->Draw(mDebugRenderer, box_transform, Vec3::sReplicate(1.0f), Color::sWhite, false, false);
-	capsule_shape->Draw(mDebugRenderer, capsule_transform, Vec3::sReplicate(1.0f), Color::sWhite, false, false);
+	box_shape->Draw(mDebugRenderer, RMat44(box_transform), Vec3::sOne(), Color::sWhite, false, false);
+	capsule_shape->Draw(mDebugRenderer, RMat44(capsule_transform), Vec3::sOne(), Color::sWhite, false, false);
 #endif // JPH_DEBUG_RENDERER
 
 	// Draw contact points
 	const CollideShapeResult &hit = collector.mHits[0];
-	mDebugRenderer->DrawMarker(hit.mContactPointOn1, Color::sRed, 1.0f);
-	mDebugRenderer->DrawMarker(hit.mContactPointOn2, Color::sGreen, 1.0f);
+	DrawMarkerSP(mDebugRenderer, hit.mContactPointOn1, Color::sRed, 1.0f);
+	DrawMarkerSP(mDebugRenderer, hit.mContactPointOn2, Color::sGreen, 1.0f);
 
 	// Draw penetration axis with length of the penetration
 	Vec3 pen_axis = hit.mPenetrationAxis;
@@ -61,11 +62,11 @@ void CapsuleVsBoxTest::PrePhysicsUpdate(const PreUpdateParams &inParams)
 	if (pen_axis_len > 0.0f)
 	{
 		pen_axis *= hit.mPenetrationDepth / pen_axis_len;
-		mDebugRenderer->DrawArrow(hit.mContactPointOn2, hit.mContactPointOn2 + pen_axis, Color::sYellow, 0.01f);
+		DrawArrowSP(mDebugRenderer, hit.mContactPointOn2, hit.mContactPointOn2 + pen_axis, Color::sYellow, 0.01f);
 
 #ifdef JPH_DEBUG_RENDERER
-		Mat44 resolved_box = Mat44::sTranslation(pen_axis) * box_transform;
-		box_shape->Draw(mDebugRenderer, resolved_box, Vec3::sReplicate(1.0f), Color::sGreen, false, false);
+		Mat44 resolved_box = box_transform.PostTranslated(pen_axis);
+		box_shape->Draw(mDebugRenderer, RMat44(resolved_box), Vec3::sOne(), Color::sGreen, false, false);
 #endif // JPH_DEBUG_RENDERER
 	}
 }

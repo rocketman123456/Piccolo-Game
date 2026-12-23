@@ -1,3 +1,4 @@
+// Jolt Physics Library (https://github.com/jrouwe/JoltPhysics)
 // SPDX-FileCopyrightText: 2021 Jorrit Rouwe
 // SPDX-License-Identifier: MIT
 
@@ -15,11 +16,11 @@ class StreamOut;
 /// - Both don't have a group filter
 /// - The first group filter says that the objects can collide
 /// - Or if there's no filter for the first object, the second group filter says the objects can collide
-class CollisionGroup
+class JPH_EXPORT CollisionGroup
 {
-public:
-	JPH_DECLARE_SERIALIZABLE_NON_VIRTUAL(CollisionGroup)
+	JPH_DECLARE_SERIALIZABLE_NON_VIRTUAL(JPH_EXPORT, CollisionGroup)
 
+public:
 	using GroupID			= uint32;
 	using SubGroupID		= uint32;
 
@@ -31,6 +32,18 @@ public:
 
 	/// Construct with all properties
 							CollisionGroup(const GroupFilter *inFilter, GroupID inGroupID, SubGroupID inSubGroupID) : mGroupFilter(inFilter), mGroupID(inGroupID), mSubGroupID(inSubGroupID) { }
+
+
+	/// Test if two collision groups are equal
+	bool					operator == (const CollisionGroup &inRHS) const
+	{
+		return mGroupFilter == inRHS.mGroupFilter && mGroupID == inRHS.mGroupID && mSubGroupID == inRHS.mSubGroupID;
+	}
+
+	bool					operator != (const CollisionGroup &inRHS) const
+	{
+		return !(*this == inRHS);
+	}
 
 	/// Set the collision group filter
 	inline void				SetGroupFilter(const GroupFilter *inFilter)
@@ -75,7 +88,7 @@ public:
 		else if (inOther.mGroupFilter != nullptr)
 			return inOther.mGroupFilter->CanCollide(inOther, *this);
 		else
-			return true;		
+			return true;
 	}
 
 	/// Saves the state of this object in binary form to inStream. Does not save group filter.
@@ -83,6 +96,9 @@ public:
 
 	/// Restore the state of this object from inStream. Does not save group filter.
 	void					RestoreBinaryState(StreamIn &inStream);
+
+	/// An invalid collision group
+	static const CollisionGroup	sInvalid;
 
 private:
 	RefConst<GroupFilter>	mGroupFilter;

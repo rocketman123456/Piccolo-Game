@@ -1,3 +1,4 @@
+// Jolt Physics Library (https://github.com/jrouwe/JoltPhysics)
 // SPDX-FileCopyrightText: 2021 Jorrit Rouwe
 // SPDX-License-Identifier: MIT
 
@@ -10,16 +11,14 @@
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollidePointResult.h>
 #include <Jolt/Physics/Collision/TransformedShape.h>
+#include <Jolt/Physics/Collision/CollideSoftBodyVertexIterator.h>
 #include <Jolt/Geometry/ConvexHullBuilder.h>
+#include <Jolt/Geometry/ClosestPoint.h>
 #include <Jolt/ObjectStream/TypeDeclarations.h>
 #include <Jolt/Core/StringTools.h>
 #include <Jolt/Core/StreamIn.h>
 #include <Jolt/Core/StreamOut.h>
-
-JPH_SUPPRESS_WARNINGS_STD_BEGIN
-#include <unordered_set>
-#include <unordered_map>
-JPH_SUPPRESS_WARNINGS_STD_END
+#include <Jolt/Core/UnorderedMap.h>
 
 JPH_NAMESPACE_BEGIN
 
@@ -34,9 +33,9 @@ JPH_IMPLEMENT_SERIALIZABLE_VIRTUAL(ConvexHullShapeSettings)
 }
 
 ShapeSettings::ShapeResult ConvexHullShapeSettings::Create() const
-{ 
+{
 	if (mCachedResult.IsEmpty())
-		Ref<Shape> shape = new ConvexHullShape(*this, mCachedResult); 
+		Ref<Shape> shape = new ConvexHullShape(*this, mCachedResult);
 	return mCachedResult;
 }
 
@@ -46,8 +45,8 @@ ConvexHullShape::ConvexHullShape(const ConvexHullShapeSettings &inSettings, Shap
 {
 	using BuilderFace = ConvexHullBuilder::Face;
 	using Edge = ConvexHullBuilder::Edge;
-	using Faces = vector<BuilderFace *>;
-	
+	using Faces = Array<BuilderFace *>;
+
 	// Check convex radius
 	if (mConvexRadius < 0.0f)
 	{
@@ -84,7 +83,7 @@ ConvexHullShape::ConvexHullShape(const ConvexHullShapeSettings &inSettings, Shap
 	builder.GetCenterOfMassAndVolume(mCenterOfMass, mVolume);
 
 	// Calculate covariance matrix
-	// See: 
+	// See:
 	// - Why the inertia tensor is the inertia tensor - Jonathan Blow (http://number-none.com/blow/inertia/deriving_i.html)
 	// - How to find the inertia tensor (or other mass properties) of a 3D solid body represented by a triangle mesh (Draft) - Jonathan Blow, Atman J Binstock (http://number-none.com/blow/inertia/bb_inertia.doc)
 	Mat44 covariance_canonical(Vec4(1.0f / 60.0f, 1.0f / 120.0f, 1.0f / 120.0f, 0), Vec4(1.0f / 120.0f, 1.0f / 60.0f, 1.0f / 120.0f, 0), Vec4(1.0f / 120.0f, 1.0f / 120.0f, 1.0f / 60.0f, 0), Vec4(0, 0, 0, 1));
@@ -105,7 +104,7 @@ ConvexHullShape::ConvexHullShape(const ConvexHullShapeSettings &inSettings, Shap
 		{
 			Vec3 v3 = inSettings.mPoints[e->mStartIdx] - mCenterOfMass;
 
-			// Affine transform that transforms a unit tetrahedon (with vertices (0, 0, 0), (1, 0, 0), (0, 1, 0) and (0, 0, 1) to this tetrahedron
+			// Affine transform that transforms a unit tetrahedron (with vertices (0, 0, 0), (1, 0, 0), (0, 1, 0) and (0, 0, 1) to this tetrahedron
 			Mat44 a(Vec4(v1, 0), Vec4(v2, 0), Vec4(v3, 0), Vec4(0, 0, 0, 1));
 
 			// Calculate covariance matrix for this tetrahedron
@@ -123,15 +122,17 @@ ConvexHullShape::ConvexHullShape(const ConvexHullShapeSettings &inSettings, Shap
 	// Calculate inertia matrix assuming density is 1, note that element (3, 3) is garbage
 	mInertia = Mat44::sIdentity() * (covariance_matrix(0, 0) + covariance_matrix(1, 1) + covariance_matrix(2, 2)) - covariance_matrix;
 
-	// Convert polygons fron the builder to our internal representation
-	using VtxMap = unordered_map<int, uint8>;
+	// Convert polygons from the builder to our internal representation
+	using VtxMap = UnorderedMap<int, uint8>;
 	VtxMap vertex_map;
+	vertex_map.reserve(VtxMap::size_type(inSettings.mPoints.size()));
 	for (BuilderFace *builder_face : builder_faces)
 	{
 		// Determine where the vertices go
+		JPH_ASSERT(mVertexIdx.size() <= 0xFFFF);
 		uint16 first_vertex = (uint16)mVertexIdx.size();
 		uint16 num_vertices = 0;
-		
+
 		// Loop over vertices in face
 		Edge *edge = builder_face->mFirstEdge;
 		do
@@ -169,6 +170,11 @@ ConvexHullShape::ConvexHullShape(const ConvexHullShapeSettings &inSettings, Shap
 			edge = edge->mNextEdge;
 		} while (edge != builder_face->mFirstEdge);
 
+		// We're storing face indices as uint16 and are using 0xffff as marker for an invalid face index.
+		// Note that due to Euler's characteristic (V - E + F = 2), we can never reach this as V (cMaxHullPoints) is 256,
+		// every face has at least 3 edges and every edge is shared by 2 faces (2E >= 3F) so F <= 2V - 4 = 508.
+		JPH_ASSERT(mFaces.size() < 0xffff);
+
 		// Add face
 		mFaces.push_back({ first_vertex, num_vertices });
 
@@ -180,15 +186,15 @@ ConvexHullShape::ConvexHullShape(const ConvexHullShapeSettings &inSettings, Shap
 	// Test if GetSupportFunction can support this many points
 	if (mPoints.size() > cMaxPointsInHull)
 	{
-		outResult.SetError(StringFormat("Internal error: Too many points in hull (%d), max allowed %d", mPoints.size(), cMaxPointsInHull));
+		outResult.SetError(StringFormat("Internal error: Too many points in hull (%u), max allowed %d", (uint)mPoints.size(), cMaxPointsInHull));
 		return;
 	}
 
 	for (int p = 0; p < (int)mPoints.size(); ++p)
 	{
 		// For each point, find faces that use the point
-		vector<int> faces;
-		for (int f = 0; f < (int)mFaces.size(); ++f)
+		Array<uint16> faces;
+		for (uint16 f = 0; f < (uint16)mFaces.size(); ++f)
 		{
 			const Face &face = mFaces[f];
 			for (int v = 0; v < face.mNumVertices; ++v)
@@ -205,66 +211,82 @@ ConvexHullShape::ConvexHullShape(const ConvexHullShapeSettings &inSettings, Shap
 			return;
 		}
 
-		if (faces.size() > 1)
+		// Find the 3 normals that form the largest tetrahedron
+		// The largest tetrahedron we can get is ((1, 0, 0) x (0, 1, 0)) . (0, 0, 1) = 1, if the volume is only 5% of that,
+		// the three vectors are too coplanar and we fall back to using only 2 plane normals
+		float biggest_volume = 0.05f;
+		uint16 best3[3] = { 0xffff, 0xffff, 0xffff };
+
+		// When using 2 normals, we get the two with the biggest angle between them with a minimal difference of 1 degree
+		// otherwise we fall back to just using 1 plane normal
+		float smallest_dot = Cos(DegreesToRadians(1.0f));
+		uint16 best2[2] = { 0xffff, 0xffff };
+
+		for (int face1 = 0; face1 < (int)faces.size(); ++face1)
 		{
-			// Find the 3 normals that form the largest tetrahedron
-			// The largest tetrahedron we can get is ((1, 0, 0) x (0, 1, 0)) . (0, 0, 1) = 1, if the volume is only 5% of that,
-			// the three vectors are too coplanar and we fall back to using only 2 plane normals
-			float biggest_volume = 0.05f; 
-			int best3[3] = { -1, -1, -1 };
-			
-			// When using 2 normals, we get the two with the biggest angle between them with a minimal difference of 1 degree
-			// otherwise we fall back to just using 1 plane normal
-			float smallest_dot = cos(DegreesToRadians(1.0f));
-			int best2[2] = { -1, -1 };
-
-			for (int face1 = 0; face1 < (int)faces.size(); ++face1)
+			Vec3 normal1 = mPlanes[faces[face1]].GetNormal();
+			for (int face2 = face1 + 1; face2 < (int)faces.size(); ++face2)
 			{
-				Vec3 normal1 = mPlanes[faces[face1]].GetNormal();
-				for (int face2 = face1 + 1; face2 < (int)faces.size(); ++face2)
+				Vec3 normal2 = mPlanes[faces[face2]].GetNormal();
+				Vec3 cross = normal1.Cross(normal2);
+
+				// Determine the 2 face normals that are most apart
+				float dot = normal1.Dot(normal2);
+				if (dot < smallest_dot)
 				{
-					Vec3 normal2 = mPlanes[faces[face2]].GetNormal();
-					Vec3 cross = normal1.Cross(normal2);
+					smallest_dot = dot;
+					best2[0] = faces[face1];
+					best2[1] = faces[face2];
+				}
 
-					// Determine the 2 face normals that are most apart
-					float dot = normal1.Dot(normal2);
-					if (dot < smallest_dot)
+				// Determine the 3 face normals that form the largest tetrahedron
+				for (int face3 = face2 + 1; face3 < (int)faces.size(); ++face3)
+				{
+					Vec3 normal3 = mPlanes[faces[face3]].GetNormal();
+					float volume = abs(cross.Dot(normal3));
+					if (volume > biggest_volume)
 					{
-						smallest_dot = dot;
-						best2[0] = faces[face1];
-						best2[1] = faces[face2];
-					}
-
-					// Determine the 3 face normals that form the largest tetrahedron
-					for (int face3 = face2 + 1; face3 < (int)faces.size(); ++face3)
-					{
-						Vec3 normal3 = mPlanes[faces[face3]].GetNormal();
-						float volume = abs(cross.Dot(normal3));
-						if (volume > biggest_volume)
-						{
-							biggest_volume = volume;
-							best3[0] = faces[face1];
-							best3[1] = faces[face2];
-							best3[2] = faces[face3];
-						}
+						biggest_volume = volume;
+						best3[0] = faces[face1];
+						best3[1] = faces[face2];
+						best3[2] = faces[face3];
 					}
 				}
 			}
+		}
 
-			// If we didn't find 3 planes, use 2, if we didn't find 2 use 1
-			if (best3[0] != -1)
-				faces = { best3[0], best3[1], best3[2] };
-			else if (best2[0] != -1)
-				faces = { best2[0], best2[1] };
-			else
-				faces = { faces[0] };
+		// Move the best faces to the front of the list so we can use them for shrinking the hull by convex radius
+		auto move_to_front = [&faces](const uint16 *inBegin, const uint16 *inEnd)
+		{
+			// Remove this face from the list of faces and reinsert it at the front
+			for (const uint16 *ptr = inBegin; ptr != inEnd; ++ptr)
+				faces.erase(std::find(faces.begin(), faces.end(), *ptr));
+			faces.insert(faces.begin(), inBegin, inEnd);
+		};
+
+		// If we didn't find 3 planes, use 2, if we didn't find 2 use 1
+		int num_faces_for_shrinking;
+		if (best3[0] != 0xffff)
+		{
+			move_to_front(best3, best3 + 3);
+			num_faces_for_shrinking = 3;
+		}
+		else if (best2[0] != 0xffff)
+		{
+			move_to_front(best2, best2 + 2);
+			num_faces_for_shrinking = 2;
+		}
+		else
+		{
+			num_faces_for_shrinking = 1;
 		}
 
 		// Copy the faces to the points buffer
 		Point &point = mPoints[p];
+		point.mFirstFace = (int)mFaceIdx.size();
 		point.mNumFaces = (int)faces.size();
-		for (int i = 0; i < (int)faces.size(); ++i)
-			point.mFaces[i] = faces[i];
+		point.mNumFacesForShrinking = num_faces_for_shrinking;
+		mFaceIdx.insert(mFaceIdx.end(), faces.begin(), faces.end());
 	}
 
 	// If the convex radius is already zero, there's no point in further reducing it
@@ -293,30 +315,31 @@ ConvexHullShape::ConvexHullShape(const ConvexHullShapeSettings &inSettings, Shap
 	if (mConvexRadius > 0.0f)
 	{
 		for (const Point &point : mPoints)
-			if (point.mNumFaces != 1) // If we have a single face, shifting back is easy and we don't need to reduce the convex radius
+			if (point.mNumFacesForShrinking != 1) // If we have a single face, shifting back is easy and we don't need to reduce the convex radius
 			{
 				// Get first two planes
-				Plane p1 = mPlanes[point.mFaces[0]];
-				Plane p2 = mPlanes[point.mFaces[1]];
+				const uint16 *first_face = &mFaceIdx[point.mFirstFace];
+				Plane p1 = mPlanes[*first_face];
+				Plane p2 = mPlanes[first_face[1]];
 				Plane p3;
 				Vec3 offset_mask;
 
-				if (point.mNumFaces == 3)
+				if (point.mNumFacesForShrinking == 3)
 				{
 					// Get third plane
-					p3 = mPlanes[point.mFaces[2]];
+					p3 = mPlanes[first_face[2]];
 
 					// All 3 planes will be offset by the convex radius
-					offset_mask = Vec3::sReplicate(1); 
+					offset_mask = Vec3::sReplicate(1);
 				}
 				else
 				{
 					// Third plane has normal perpendicular to the other two planes and goes through the vertex position
-					JPH_ASSERT(point.mNumFaces == 2);
+					JPH_ASSERT(point.mNumFacesForShrinking == 2);
 					p3 = Plane::sFromPointAndNormal(point.mPosition, p1.GetNormal().Cross(p2.GetNormal()));
 
 					// Only the first and 2nd plane will be offset, the 3rd plane is only there to guide the intersection point
-					offset_mask = Vec3(1, 1, 0); 
+					offset_mask = Vec3(1, 1, 0);
 				}
 
 				// Plane equation: point . normal + constant = 0
@@ -326,7 +349,7 @@ ConvexHullShape::ConvexHullShape(const ConvexHullShapeSettings &inSettings, Shap
 				// |n2x n2y n2z| |y| = - | r + c2 | <=> n point = -r (1, 1, 1) - (c1, c2, c3)
 				// |n3x n3y n3z| |z|     | r + c3 |
 				// Where point = (x, y, z), n1x is the x component of the first plane, c1 = plane constant of plane 1, etc.
-				// The relation between how much the interesection point shifts as a function of r is: -r * n^-1 (1, 1, 1) = r * offset
+				// The relation between how much the intersection point shifts as a function of r is: -r * n^-1 (1, 1, 1) = r * offset
 				// Where offset = -n^-1 (1, 1, 1) or -n^-1 (1, 1, 0) in case only the first 2 planes are offset
 				// The error that is introduced by a convex radius r is: error = r * |offset| - r
 				// So the max convex radius given error is: r = error / (|offset| - 1)
@@ -367,20 +390,20 @@ MassProperties ConvexHullShape::GetMassProperties() const
 	// Calculate inertia matrix
 	p.mInertia = density * mInertia;
 	p.mInertia(3, 3) = 1.0f;
-	
+
 	return p;
 }
 
-Vec3 ConvexHullShape::GetSurfaceNormal(const SubShapeID &inSubShapeID, Vec3Arg inLocalSurfacePosition) const 
-{ 
-	JPH_ASSERT(inSubShapeID.IsEmpty(), "Invalid subshape ID"); 
+Vec3 ConvexHullShape::GetSurfaceNormal(const SubShapeID &inSubShapeID, Vec3Arg inLocalSurfacePosition) const
+{
+	JPH_ASSERT(inSubShapeID.IsEmpty(), "Invalid subshape ID");
 
 	const Plane &first_plane = mPlanes[0];
 	Vec3 best_normal = first_plane.GetNormal();
 	float best_dist = abs(first_plane.SignedDistance(inLocalSurfacePosition));
 
 	// Find the face that has the shortest distance to the surface point
-	for (vector<Face>::size_type i = 1; i < mFaces.size(); ++i)
+	for (Array<Face>::size_type i = 1; i < mFaces.size(); ++i)
 	{
 		const Plane &plane = mPlanes[i];
 		Vec3 plane_normal = plane.GetNormal();
@@ -398,19 +421,19 @@ Vec3 ConvexHullShape::GetSurfaceNormal(const SubShapeID &inSubShapeID, Vec3Arg i
 class ConvexHullShape::HullNoConvex final : public Support
 {
 public:
-	explicit				HullNoConvex(float inConvexRadius) : 
+	explicit				HullNoConvex(float inConvexRadius) :
 		mConvexRadius(inConvexRadius)
-	{ 
-		static_assert(sizeof(HullNoConvex) <= sizeof(SupportBuffer), "Buffer size too small"); 
+	{
+		static_assert(sizeof(HullNoConvex) <= sizeof(SupportBuffer), "Buffer size too small");
 		JPH_ASSERT(IsAligned(this, alignof(HullNoConvex)));
 	}
 
 	virtual Vec3			GetSupport(Vec3Arg inDirection) const override
-	{ 
+	{
 		// Find the point with the highest projection on inDirection
 		float best_dot = -FLT_MAX;
 		Vec3 best_point = Vec3::sZero();
-	
+
 		for (Vec3 point : mPoints)
 		{
 			// Check if its support is bigger than the current max
@@ -450,19 +473,19 @@ private:
 class ConvexHullShape::HullWithConvex final : public Support
 {
 public:
-	explicit				HullWithConvex(const ConvexHullShape *inShape) : 
+	explicit				HullWithConvex(const ConvexHullShape *inShape) :
 		mShape(inShape)
-	{ 
-		static_assert(sizeof(HullWithConvex) <= sizeof(SupportBuffer), "Buffer size too small"); 
+	{
+		static_assert(sizeof(HullWithConvex) <= sizeof(SupportBuffer), "Buffer size too small");
 		JPH_ASSERT(IsAligned(this, alignof(HullWithConvex)));
 	}
 
 	virtual Vec3			GetSupport(Vec3Arg inDirection) const override
-	{ 
+	{
 		// Find the point with the highest projection on inDirection
 		float best_dot = -FLT_MAX;
 		Vec3 best_point = Vec3::sZero();
-	
+
 		for (const Point &point : mShape->mPoints)
 		{
 			// Check if its support is bigger than the current max
@@ -489,20 +512,20 @@ private:
 class ConvexHullShape::HullWithConvexScaled final : public Support
 {
 public:
-							HullWithConvexScaled(const ConvexHullShape *inShape, Vec3Arg inScale) : 
+							HullWithConvexScaled(const ConvexHullShape *inShape, Vec3Arg inScale) :
 		mShape(inShape),
 		mScale(inScale)
-	{ 
-		static_assert(sizeof(HullWithConvexScaled) <= sizeof(SupportBuffer), "Buffer size too small"); 
+	{
+		static_assert(sizeof(HullWithConvexScaled) <= sizeof(SupportBuffer), "Buffer size too small");
 		JPH_ASSERT(IsAligned(this, alignof(HullWithConvexScaled)));
 	}
 
 	virtual Vec3			GetSupport(Vec3Arg inDirection) const override
-	{ 
+	{
 		// Find the point with the highest projection on inDirection
 		float best_dot = -FLT_MAX;
 		Vec3 best_point = Vec3::sZero();
-	
+
 		for (const Point &point : mShape->mPoints)
 		{
 			// Calculate scaled position
@@ -544,6 +567,7 @@ const ConvexShape::Support *ConvexHullShape::GetSupportFunction(ESupportMode inM
 	switch (inMode)
 	{
 	case ESupportMode::IncludeConvexRadius:
+	case ESupportMode::Default:
 		if (ScaleHelpers::IsNotScaled(inScale))
 			return new (&inBuffer) HullWithConvex(this);
 		else
@@ -561,27 +585,28 @@ const ConvexShape::Support *ConvexHullShape::GetSupportFunction(ESupportMode inM
 			{
 				Vec3 new_point;
 
-				if (point.mNumFaces == 1)
+				const uint16 *first_face = &mFaceIdx[point.mFirstFace];
+				if (point.mNumFacesForShrinking == 1)
 				{
 					// Simply shift back by the convex radius using our 1 plane
-					new_point = point.mPosition - mPlanes[point.mFaces[0]].GetNormal() * mConvexRadius;
+					new_point = point.mPosition - mPlanes[*first_face].GetNormal() * mConvexRadius;
 				}
 				else
 				{
 					// Get first two planes and offset inwards by convex radius
-					Plane p1 = mPlanes[point.mFaces[0]].Offset(-mConvexRadius);
-					Plane p2 = mPlanes[point.mFaces[1]].Offset(-mConvexRadius);
+					Plane p1 = mPlanes[*first_face].Offset(-mConvexRadius);
+					Plane p2 = mPlanes[first_face[1]].Offset(-mConvexRadius);
 					Plane p3;
 
-					if (point.mNumFaces == 3)
+					if (point.mNumFacesForShrinking == 3)
 					{
 						// Get third plane and offset inwards by convex radius
-						p3 = mPlanes[point.mFaces[2]].Offset(-mConvexRadius);
+						p3 = mPlanes[first_face[2]].Offset(-mConvexRadius);
 					}
 					else
 					{
 						// Third plane has normal perpendicular to the other two planes and goes through the vertex position
-						JPH_ASSERT(point.mNumFaces == 2);
+						JPH_ASSERT(point.mNumFacesForShrinking == 2);
 						p3 = Plane::sFromPointAndNormal(point.mPosition, p1.GetNormal().Cross(p2.GetNormal()));
 					}
 
@@ -618,11 +643,12 @@ const ConvexShape::Support *ConvexHullShape::GetSupportFunction(ESupportMode inM
 				Vec3 pos = inScale * point.mPosition;
 
 				// Transform normals for plane 1 with scale
-				Vec3 n1 = (inv_scale * mPlanes[point.mFaces[0]].GetNormal()).Normalized();
+				const uint16 *first_face = &mFaceIdx[point.mFirstFace];
+				Vec3 n1 = (inv_scale * mPlanes[*first_face].GetNormal()).Normalized();
 
 				Vec3 new_point;
-				
-				if (point.mNumFaces == 1)
+
+				if (point.mNumFacesForShrinking == 1)
 				{
 					// Simply shift back by the convex radius using our 1 plane
 					new_point = pos - n1 * convex_radius;
@@ -630,17 +656,17 @@ const ConvexShape::Support *ConvexHullShape::GetSupportFunction(ESupportMode inM
 				else
 				{
 					// Transform normals for plane 2 with scale
-					Vec3 n2 = (inv_scale * mPlanes[point.mFaces[1]].GetNormal()).Normalized();
+					Vec3 n2 = (inv_scale * mPlanes[first_face[1]].GetNormal()).Normalized();
 
 					// Get first two planes and offset inwards by convex radius
 					Plane p1 = Plane::sFromPointAndNormal(pos, n1).Offset(-convex_radius);
 					Plane p2 = Plane::sFromPointAndNormal(pos, n2).Offset(-convex_radius);
 					Plane p3;
 
-					if (point.mNumFaces == 3)
+					if (point.mNumFacesForShrinking == 3)
 					{
 						// Transform last normal with scale
-						Vec3 n3 = (inv_scale * mPlanes[point.mFaces[2]].GetNormal()).Normalized();
+						Vec3 n3 = (inv_scale * mPlanes[first_face[2]].GetNormal()).Normalized();
 
 						// Get third plane and offset inwards by convex radius
 						p3 = Plane::sFromPointAndNormal(pos, n3).Offset(-convex_radius);
@@ -648,7 +674,7 @@ const ConvexShape::Support *ConvexHullShape::GetSupportFunction(ESupportMode inM
 					else
 					{
 						// Third plane has normal perpendicular to the other two planes and goes through the vertex position
-						JPH_ASSERT(point.mNumFaces == 2);
+						JPH_ASSERT(point.mNumFacesForShrinking == 2);
 						p3 = Plane::sFromPointAndNormal(pos, n1.Cross(n2));
 					}
 
@@ -672,30 +698,41 @@ const ConvexShape::Support *ConvexHullShape::GetSupportFunction(ESupportMode inM
 	return nullptr;
 }
 
-void ConvexHullShape::GetSupportingFace(Vec3Arg inDirection, Vec3Arg inScale, SupportingFace &outVertices) const 
+void ConvexHullShape::GetSupportingFace(const SubShapeID &inSubShapeID, Vec3Arg inDirection, Vec3Arg inScale, Mat44Arg inCenterOfMassTransform, SupportingFace &outVertices) const
 {
-	Vec3 inv_scale = inScale.Reciprocal();
-	
-	// Need to transform the plane normals using inScale
-	// Transforming a direction with matrix M is done through multiplying by (M^-1)^T
-	// In this case M is a diagonal matrix with the scale vector, so we need to multiply our normal by 1 / scale and renormalize afterwards
-	Vec3 plane0_normal = inv_scale * mPlanes[0].GetNormal();
-	float best_dot = plane0_normal.Dot(inDirection) / plane0_normal.Length();
-	int best_face_idx = 0;
+	JPH_ASSERT(inSubShapeID.IsEmpty(), "Invalid subshape ID");
 
-	for (vector<Plane>::size_type i = 1; i < mPlanes.size(); ++i)
+	// Find the vertex that is closest, the face must contain that vertex
+	Vec3 neg_support_direction = inScale * inDirection;
+	const Point *support_point = mPoints.data();
+	float support_dist = support_point->mPosition.Dot(neg_support_direction);
+	for (const Point *p = support_point + 1, *p_end = support_point + mPoints.size(); p < p_end; ++p)
 	{
-		Vec3 plane_normal = inv_scale * mPlanes[i].GetNormal();
+		float dist = p->mPosition.Dot(neg_support_direction);
+		if (dist < support_dist)
+		{
+			support_dist = dist;
+			support_point = p;
+		}
+	}
+
+	// Select the most aligned face that contains the deepest vertex
+	Vec3 inv_scale = inScale.Reciprocal();
+	float best_dot = FLT_MAX;
+	uint16 best_face_idx = 0;
+	for (const uint16 *f = &mFaceIdx[support_point->mFirstFace], *f_end = f + support_point->mNumFaces; f < f_end; ++f)
+	{
+		Vec3 plane_normal = inv_scale * mPlanes[*f].GetNormal();
 		float dot = plane_normal.Dot(inDirection) / plane_normal.Length();
 		if (dot < best_dot)
 		{
 			best_dot = dot;
-			best_face_idx = (int)i;
+			best_face_idx = *f;
 		}
 	}
 
 	// Get vertices
-	const Face &best_face = mFaces[best_face_idx];		
+	const Face &best_face = mFaces[best_face_idx];
 	const uint8 *first_vtx = mVertexIdx.data() + best_face.mFirstVertex;
 	const uint8 *end_vtx = first_vtx + best_face.mNumVertices;
 
@@ -704,21 +741,24 @@ void ConvexHullShape::GetSupportingFace(Vec3Arg inDirection, Vec3Arg inScale, Su
 	int max_vertices_to_return = outVertices.capacity() / 2;
 	int delta_vtx = (int(best_face.mNumVertices) + max_vertices_to_return) / max_vertices_to_return;
 
+	// Calculate transform with scale
+	Mat44 transform = inCenterOfMassTransform.PreScaled(inScale);
+
 	if (ScaleHelpers::IsInsideOut(inScale))
 	{
 		// Flip winding of supporting face
 		for (const uint8 *v = end_vtx - 1; v >= first_vtx; v -= delta_vtx)
-			outVertices.push_back(inScale * mPoints[*v].mPosition);
+			outVertices.push_back(transform * mPoints[*v].mPosition);
 	}
 	else
 	{
 		// Normal winding of supporting face
 		for (const uint8 *v = first_vtx; v < end_vtx; v += delta_vtx)
-			outVertices.push_back(inScale * mPoints[*v].mPosition);
+			outVertices.push_back(transform * mPoints[*v].mPosition);
 	}
 }
 
-void ConvexHullShape::GetSubmergedVolume(Mat44Arg inCenterOfMassTransform, Vec3Arg inScale, const Plane &inSurface, float &outTotalVolume, float &outSubmergedVolume, Vec3 &outCenterOfBuoyancy) const
+void ConvexHullShape::GetSubmergedVolume(Mat44Arg inCenterOfMassTransform, Vec3Arg inScale, const Plane &inSurface, float &outTotalVolume, float &outSubmergedVolume, Vec3 &outCenterOfBuoyancy JPH_IF_DEBUG_RENDERER(, RVec3Arg inBaseOffset)) const
 {
 	// Trivially calculate total volume
 	Vec3 abs_scale = inScale.Abs();
@@ -730,8 +770,8 @@ void ConvexHullShape::GetSubmergedVolume(Mat44Arg inCenterOfMassTransform, Vec3A
 	// Convert the points to world space and determine the distance to the surface
 	int num_points = int(mPoints.size());
 	PolyhedronSubmergedVolumeCalculator::Point *buffer = (PolyhedronSubmergedVolumeCalculator::Point *)JPH_STACK_ALLOC(num_points * sizeof(PolyhedronSubmergedVolumeCalculator::Point));
-	PolyhedronSubmergedVolumeCalculator submerged_vol_calc(inCenterOfMassTransform * Mat44::sScale(inScale), &mPoints[0].mPosition, sizeof(Point), num_points, inSurface, buffer);
-	
+	PolyhedronSubmergedVolumeCalculator submerged_vol_calc(inCenterOfMassTransform * Mat44::sScale(inScale), &mPoints[0].mPosition, sizeof(Point), num_points, inSurface, buffer JPH_IF_DEBUG_RENDERER(, inBaseOffset));
+
 	if (submerged_vol_calc.AreAllAbove())
 	{
 		// We're above the water
@@ -795,16 +835,16 @@ void ConvexHullShape::GetSubmergedVolume(Mat44Arg inCenterOfMassTransform, Vec3A
 #ifdef JPH_DEBUG_RENDERER
 	// Draw center of buoyancy
 	if (sDrawSubmergedVolumes)
-		DebugRenderer::sInstance->DrawWireSphere(outCenterOfBuoyancy, 0.05f, Color::sRed, 1);
+		DebugRenderer::sInstance->DrawWireSphere(inBaseOffset + outCenterOfBuoyancy, 0.05f, Color::sRed, 1);
 #endif // JPH_DEBUG_RENDERER
 }
 
 #ifdef JPH_DEBUG_RENDERER
-void ConvexHullShape::Draw(DebugRenderer *inRenderer, Mat44Arg inCenterOfMassTransform, Vec3Arg inScale, ColorArg inColor, bool inUseMaterialColors, bool inDrawWireframe) const
+void ConvexHullShape::Draw(DebugRenderer *inRenderer, RMat44Arg inCenterOfMassTransform, Vec3Arg inScale, ColorArg inColor, bool inUseMaterialColors, bool inDrawWireframe) const
 {
 	if (mGeometry == nullptr)
 	{
-		vector<DebugRenderer::Triangle> triangles;
+		Array<DebugRenderer::Triangle> triangles;
 		for (const Face &f : mFaces)
 		{
 			const uint8 *first_vtx = mVertexIdx.data() + f.mFirstVertex;
@@ -832,29 +872,44 @@ void ConvexHullShape::Draw(DebugRenderer *inRenderer, Mat44Arg inCenterOfMassTra
 
 	// Draw the geometry
 	Color color = inUseMaterialColors? GetMaterial()->GetDebugColor() : inColor;
-	inRenderer->DrawGeometry(inCenterOfMassTransform * Mat44::sScale(inScale), color, mGeometry, cull_mode, DebugRenderer::ECastShadow::On, draw_mode);
+	RMat44 transform = inCenterOfMassTransform.PreScaled(inScale);
+	inRenderer->DrawGeometry(transform, color, mGeometry, cull_mode, DebugRenderer::ECastShadow::On, draw_mode);
+
+	// Draw the outline if requested
+	if (sDrawFaceOutlines)
+		for (const Face &f : mFaces)
+		{
+			const uint8 *first_vtx = mVertexIdx.data() + f.mFirstVertex;
+			const uint8 *end_vtx = first_vtx + f.mNumVertices;
+
+			// Draw edges of face
+			inRenderer->DrawLine(transform * mPoints[*(end_vtx - 1)].mPosition, transform * mPoints[*first_vtx].mPosition, Color::sGrey);
+			for (const uint8 *v = first_vtx + 1; v < end_vtx; ++v)
+				inRenderer->DrawLine(transform * mPoints[*(v - 1)].mPosition, transform * mPoints[*v].mPosition, Color::sGrey);
+		}
 }
 
-void ConvexHullShape::DrawShrunkShape(DebugRenderer *inRenderer, Mat44Arg inCenterOfMassTransform, Vec3Arg inScale) const
+void ConvexHullShape::DrawShrunkShape(DebugRenderer *inRenderer, RMat44Arg inCenterOfMassTransform, Vec3Arg inScale) const
 {
 	// Get the shrunk points
 	SupportBuffer buffer;
 	const HullNoConvex *support = mConvexRadius > 0.0f? static_cast<const HullNoConvex *>(GetSupportFunction(ESupportMode::ExcludeConvexRadius, buffer, inScale)) : nullptr;
 
-	Mat44 transform = inCenterOfMassTransform * Mat44::sScale(inScale);
+	RMat44 transform = inCenterOfMassTransform * Mat44::sScale(inScale);
 
 	for (int p = 0; p < (int)mPoints.size(); ++p)
 	{
 		const Point &point = mPoints[p];
-		Vec3 position = transform * point.mPosition;
-		Vec3 shrunk_point = support != nullptr? transform * support->GetPoints()[p] : position;
+		RVec3 position = transform * point.mPosition;
+		RVec3 shrunk_point = support != nullptr? transform * support->GetPoints()[p] : position;
 
 		// Draw difference between shrunk position and position
 		inRenderer->DrawLine(position, shrunk_point, Color::sGreen);
 
 		// Draw face normals that are contributing
-		for (int i = 0; i < point.mNumFaces; ++i)
-			inRenderer->DrawLine(position, position + 0.1f * mPlanes[point.mFaces[i]].GetNormal(), Color::sYellow);
+		const uint16 *first_face = &mFaceIdx[point.mFirstFace];
+		for (int i = 0; i < point.mNumFacesForShrinking; ++i)
+			inRenderer->DrawLine(position, position + 0.1f * mPlanes[first_face[i]].GetNormal(), Color::sYellow);
 
 		// Draw point index
 		inRenderer->DrawText3D(position, ConvertToString(p), Color::sWhite, 0.1f);
@@ -991,8 +1046,12 @@ bool ConvexHullShape::CastRay(const RayCast &inRay, const SubShapeIDCreator &inS
 	return false;
 }
 
-void ConvexHullShape::CastRay(const RayCast &inRay, const RayCastSettings &inRayCastSettings, const SubShapeIDCreator &inSubShapeIDCreator, CastRayCollector &ioCollector) const
+void ConvexHullShape::CastRay(const RayCast &inRay, const RayCastSettings &inRayCastSettings, const SubShapeIDCreator &inSubShapeIDCreator, CastRayCollector &ioCollector, const ShapeFilter &inShapeFilter) const
 {
+	// Test shape filter
+	if (!inShapeFilter.ShouldCollide(this, inSubShapeIDCreator.GetID()))
+		return;
+
 	// Determine if ray hits the shape
 	float min_fraction, max_fraction;
 	if (CastRayHelper(inRay, min_fraction, max_fraction)
@@ -1011,7 +1070,7 @@ void ConvexHullShape::CastRay(const RayCast &inRay, const RayCastSettings &inRay
 		}
 
 		// Check back side hit
-		if (inRayCastSettings.mBackFaceMode == EBackFaceMode::CollideWithBackFaces 
+		if (inRayCastSettings.mBackFaceModeConvex == EBackFaceMode::CollideWithBackFaces
 			&& max_fraction < ioCollector.GetEarlyOutFraction())
 		{
 			hit.mFraction = max_fraction;
@@ -1020,8 +1079,12 @@ void ConvexHullShape::CastRay(const RayCast &inRay, const RayCastSettings &inRay
 	}
 }
 
-void ConvexHullShape::CollidePoint(Vec3Arg inPoint, const SubShapeIDCreator &inSubShapeIDCreator, CollidePointCollector &ioCollector) const
+void ConvexHullShape::CollidePoint(Vec3Arg inPoint, const SubShapeIDCreator &inSubShapeIDCreator, CollidePointCollector &ioCollector, const ShapeFilter &inShapeFilter) const
 {
+	// Test shape filter
+	if (!inShapeFilter.ShouldCollide(this, inSubShapeIDCreator.GetID()))
+		return;
+
 	// Check if point is behind all planes
 	for (const Plane &p : mPlanes)
 		if (p.SignedDistance(inPoint) > 0.0f)
@@ -1029,6 +1092,114 @@ void ConvexHullShape::CollidePoint(Vec3Arg inPoint, const SubShapeIDCreator &inS
 
 	// Point is inside
 	ioCollector.AddHit({ TransformedShape::sGetBodyID(ioCollector.GetContext()), inSubShapeIDCreator.GetID() });
+}
+
+void ConvexHullShape::CollideSoftBodyVertices(Mat44Arg inCenterOfMassTransform, Vec3Arg inScale, const CollideSoftBodyVertexIterator &inVertices, uint inNumVertices, int inCollidingShapeIndex) const
+{
+	Mat44 inverse_transform = inCenterOfMassTransform.InversedRotationTranslation();
+
+	Vec3 inv_scale = inScale.Reciprocal();
+	bool is_not_scaled = ScaleHelpers::IsNotScaled(inScale);
+	float scale_flip = ScaleHelpers::IsInsideOut(inScale)? -1.0f : 1.0f;
+
+	for (CollideSoftBodyVertexIterator v = inVertices, sbv_end = inVertices + inNumVertices; v != sbv_end; ++v)
+		if (v.GetInvMass() > 0.0f)
+		{
+			Vec3 local_pos = inverse_transform * v.GetPosition();
+
+			// Find most facing plane
+			float max_distance = -FLT_MAX;
+			Vec3 max_plane_normal = Vec3::sZero();
+			uint max_plane_idx = 0;
+			if (is_not_scaled)
+			{
+				// Without scale, it is trivial to calculate the distance to the hull
+				for (const Plane &p : mPlanes)
+				{
+					float distance = p.SignedDistance(local_pos);
+					if (distance > max_distance)
+					{
+						max_distance = distance;
+						max_plane_normal = p.GetNormal();
+						max_plane_idx = uint(&p - mPlanes.data());
+					}
+				}
+			}
+			else
+			{
+				// When there's scale we need to calculate the planes first
+				for (uint i = 0; i < (uint)mPlanes.size(); ++i)
+				{
+					// Calculate plane normal and point by scaling the original plane
+					Vec3 plane_normal = (inv_scale * mPlanes[i].GetNormal()).Normalized();
+					Vec3 plane_point = inScale * mPoints[mVertexIdx[mFaces[i].mFirstVertex]].mPosition;
+
+					float distance = plane_normal.Dot(local_pos - plane_point);
+					if (distance > max_distance)
+					{
+						max_distance = distance;
+						max_plane_normal = plane_normal;
+						max_plane_idx = i;
+					}
+				}
+			}
+
+			// Project point onto that plane, in local space to the vertex
+			Vec3 closest_point = -max_distance * max_plane_normal;
+
+			// Check edges if we're outside the hull (when inside we know the closest face is also the closest point to the surface)
+			bool is_outside = max_distance > 0.0f;
+			if (is_outside)
+			{
+				// Loop over edges
+				float closest_point_dist_sq = FLT_MAX;
+				const Face &face = mFaces[max_plane_idx];
+				for (const uint8 *v_start = &mVertexIdx[face.mFirstVertex], *v1 = v_start, *v_end = v_start + face.mNumVertices; v1 < v_end; ++v1)
+				{
+					// Find second point
+					const uint8 *v2 = v1 + 1;
+					if (v2 == v_end)
+						v2 = v_start;
+
+					// Get edge points
+					Vec3 p1 = inScale * mPoints[*v1].mPosition;
+					Vec3 p2 = inScale * mPoints[*v2].mPosition;
+
+					// Check if the position is outside the edge (if not, the face will be closer)
+					Vec3 edge_normal = (p2 - p1).Cross(max_plane_normal);
+					if (scale_flip * edge_normal.Dot(local_pos - p1) > 0.0f)
+					{
+						// Get closest point on edge
+						uint32 set;
+						Vec3 closest = ClosestPoint::GetClosestPointOnLine(p1 - local_pos, p2 - local_pos, set);
+						float distance_sq = closest.LengthSq();
+						if (distance_sq < closest_point_dist_sq)
+						{
+							closest_point_dist_sq = distance_sq;
+							closest_point = closest;
+						}
+					}
+				}
+			}
+
+			// Check if this is the largest penetration
+			Vec3 normal = -closest_point;
+			float normal_length = normal.Length();
+			float penetration = normal_length;
+			if (is_outside)
+				penetration = -penetration;
+			else
+				normal = -normal;
+			if (v.UpdatePenetration(penetration))
+			{
+				// Calculate contact plane
+				normal = normal_length > 1.0e-12f? normal / normal_length : max_plane_normal;
+				Plane plane = Plane::sFromPointAndNormal(local_pos + closest_point, normal);
+
+				// Store collision
+				v.SetCollision(plane.GetTransformed(inCenterOfMassTransform), inCollidingShapeIndex);
+			}
+		}
 }
 
 class ConvexHullShape::CHSGetTrianglesContext
@@ -1129,6 +1300,7 @@ void ConvexHullShape::SaveBinaryState(StreamOut &inStream) const
 	inStream.Write(mFaces);
 	inStream.Write(mPlanes);
 	inStream.Write(mVertexIdx);
+	inStream.Write(mFaceIdx);
 	inStream.Write(mConvexRadius);
 	inStream.Write(mVolume);
 	inStream.Write(mInnerRadius);
@@ -1146,6 +1318,7 @@ void ConvexHullShape::RestoreBinaryState(StreamIn &inStream)
 	inStream.Read(mFaces);
 	inStream.Read(mPlanes);
 	inStream.Read(mVertexIdx);
+	inStream.Read(mFaceIdx);
 	inStream.Read(mConvexRadius);
 	inStream.Read(mVolume);
 	inStream.Read(mInnerRadius);
@@ -1159,11 +1332,12 @@ Shape::Stats ConvexHullShape::GetStats() const
 		triangle_count += f.mNumVertices - 2;
 
 	return Stats(
-		sizeof(*this) 
-			+ mPoints.size() * sizeof(Point) 
-			+ mFaces.size() * sizeof(Face) 
+		sizeof(*this)
+			+ mPoints.size() * sizeof(Point)
+			+ mFaces.size() * sizeof(Face)
 			+ mPlanes.size() * sizeof(Plane)
-			+ mVertexIdx.size() * sizeof(uint8),
+			+ mVertexIdx.size() * sizeof(uint8)
+			+ mFaceIdx.size() * sizeof(uint16),
 		triangle_count);
 }
 

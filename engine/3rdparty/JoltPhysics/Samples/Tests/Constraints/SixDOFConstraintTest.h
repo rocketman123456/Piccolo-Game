@@ -1,3 +1,4 @@
+// Jolt Physics Library (https://github.com/jrouwe/JoltPhysics)
 // SPDX-FileCopyrightText: 2021 Jorrit Rouwe
 // SPDX-License-Identifier: MIT
 
@@ -9,7 +10,7 @@
 class SixDOFConstraintTest : public Test
 {
 public:
-	JPH_DECLARE_RTTI_VIRTUAL(SixDOFConstraintTest)
+	JPH_DECLARE_RTTI_VIRTUAL(JPH_NO_EXPORT, SixDOFConstraintTest)
 
 	virtual void			Initialize() override;
 
@@ -26,6 +27,7 @@ private:
 	static float			sLimitMax[EAxis::Num];
 	static bool				sEnableLimits[EAxis::Num];
 	static SettingsRef		sSettings;
+	inline static float		sMaxMotorAcceleration = 250.0f;
 
 	Vec3					mTargetOrientationCS = Vec3::sZero();
 

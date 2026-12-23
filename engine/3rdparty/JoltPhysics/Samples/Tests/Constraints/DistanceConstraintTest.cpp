@@ -1,7 +1,8 @@
+// Jolt Physics Library (https://github.com/jrouwe/JoltPhysics)
 // SPDX-FileCopyrightText: 2021 Jorrit Rouwe
 // SPDX-License-Identifier: MIT
 
-#include <TestFramework.h>
+#include <Samples.h>
 
 #include <Tests/Constraints/DistanceConstraintTest.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
@@ -9,16 +10,16 @@
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Layers.h>
 
-JPH_IMPLEMENT_RTTI_VIRTUAL(DistanceConstraintTest) 
-{ 
-	JPH_ADD_BASE_CLASS(DistanceConstraintTest, Test) 
+JPH_IMPLEMENT_RTTI_VIRTUAL(DistanceConstraintTest)
+{
+	JPH_ADD_BASE_CLASS(DistanceConstraintTest, Test)
 }
 
 void DistanceConstraintTest::Initialize()
 {
 	// Floor
 	CreateFloor();
-		
+
 	float half_cylinder_height = 2.5f;
 
 	// Variation 0: Fixed distance
@@ -27,7 +28,7 @@ void DistanceConstraintTest::Initialize()
 	{
 		// Bodies attached through distance constraints
 		Quat rotation = Quat::sRotation(Vec3::sAxisZ(), 0.5f * JPH_PI);
-		Vec3 position(0, 75, 10.0f * variation);
+		RVec3 position(0, 75, 10.0f * variation);
 		Body &top = *mBodyInterface->CreateBody(BodyCreationSettings(new CapsuleShape(half_cylinder_height, 1), position, rotation, EMotionType::Static, Layers::NON_MOVING));
 		mBodyInterface->AddBody(top.GetID(), EActivation::DontActivate);
 

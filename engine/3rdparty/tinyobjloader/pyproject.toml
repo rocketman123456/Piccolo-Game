@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tinyobjloader"
+version = "2.0.1"
+description = "Tiny but powerful Wavefront OBJ loader (C11 core, numpy optional)"
+readme = { file = "python/README.md", content-type = "text/markdown" }
+requires-python = ">=3.11"
+license = "MIT AND ISC"
+license-files = ["LICENSE"]
+authors = [{ name = "Syoyo Fujita", email = "syoyo@lighttransport.com" }]
+keywords = ["obj", "wavefront", "3d", "mesh", "loader", "tessellation", "subdivision"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Topic :: Artistic Software",
+    "Topic :: Multimedia :: Graphics :: 3D Modeling",
+    "Topic :: Scientific/Engineering :: Visualization",
+    "Operating System :: OS Independent",
+    "Programming Language :: C",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: Implementation :: CPython",
+]
+dependencies = []
+
+[project.optional-dependencies]
+numpy = ["numpy>=1.26"]
+
+[project.urls]
+Homepage = "https://github.com/tinyobjloader/tinyobjloader"
+Source = "https://github.com/tinyobjloader/tinyobjloader"
+
+[tool.setuptools]
+package-dir = { "tinyobjloader" = "python/tinyobjloader" }
+packages = ["tinyobjloader"]
+
+[tool.setuptools.package-data]
+tinyobjloader = ["py.typed"]
+
+[tool.cibuildwheel]
+# Build one abi3 wheel on cp311 (covers 3.11+) and free-threaded wheels for
+# the recent no-GIL interpreters. setup.py turns off the limited API for the
+# free-threaded builds so they can declare Py_MOD_GIL_NOT_USED.
+build = ["cp311-*", "cp314t-*"]
+skip = ["*_i686", "*-win32"]
+# Every wheel is tested in its own build environment.
+test-requires = ["pytest", "numpy"]
+test-command = "python -m pytest {project}/tests/python -q"

@@ -8,9 +8,7 @@
 #include "runtime/function/physics/physics_config.h"
 
 #include "Jolt/Jolt.h"
-#include "Jolt/RegisterTypes.h"
 
-#include "Jolt/Core/Factory.h"
 #include "Jolt/Core/JobSystem.h"
 #include "Jolt/Core/JobSystemThreadPool.h"
 #include "Jolt/Core/TempAllocator.h"
@@ -35,8 +33,9 @@ namespace Piccolo
     {
         static_assert(s_invalid_rigidbody_id == JPH::BodyID::cInvalidBodyID);
 
-        JPH::Factory::sInstance = new JPH::Factory();
-        JPH::RegisterTypes();
+        // PhysicsSystem retains references to these stateless filters.
+        static const ObjectPairFilter object_filter;
+        static const BroadPhaseFilter broad_phase_filter;
 
         m_physics.m_jolt_physics_system              = new JPH::PhysicsSystem();
         m_physics.m_jolt_broad_phase_layer_interface = new BPLayerInterfaceImpl();
@@ -54,8 +53,8 @@ namespace Piccolo
                                               m_config.m_max_body_pairs,
                                               m_config.m_max_contact_constraints,
                                               *(m_physics.m_jolt_broad_phase_layer_interface),
-                                              BroadPhaseCanCollide,
-                                              ObjectCanCollide);
+                                              broad_phase_filter,
+                                              object_filter);
         // use the default setting
         m_physics.m_jolt_physics_system->SetPhysicsSettings(JPH::PhysicsSettings());
 
@@ -69,9 +68,6 @@ namespace Piccolo
         delete m_physics.m_jolt_job_system;
         delete m_physics.m_temp_allocator;
         delete m_physics.m_jolt_broad_phase_layer_interface;
-
-        delete JPH::Factory::sInstance;
-        JPH::Factory::sInstance = nullptr;
     }
 
     uint32_t PhysicsScene::createRigidBody(const Transform&             global_transform,
@@ -81,7 +77,7 @@ namespace Piccolo
 
         struct JPHShapeData
         {
-            JPH::Shape* shape {nullptr};
+            JPH::Ref<JPH::Shape> shape;
             Transform   local_transform;
             Vector3     global_position;
             Vector3     global_scale;
@@ -101,7 +97,7 @@ namespace Piccolo
 
             shape_global_transform.decomposition(global_position, global_scale, global_rotation);
 
-            JPH::Shape* jph_shape = toShape(shape, global_scale);
+            JPH::Ref<JPH::Shape> jph_shape = toShape(shape, global_scale);
 
             if (jph_shape)
             {
@@ -137,11 +133,6 @@ namespace Piccolo
         if (jph_body == nullptr)
         {
             LOG_ERROR("Create JPH Body Failed");
-            for (const JPHShapeData& shape_data : jph_shapes)
-            {
-                delete shape_data.shape;
-            }
-
             return JPH::BodyID::cInvalidBodyID;
         }
 
@@ -169,7 +160,6 @@ namespace Piccolo
 
         m_physics.m_jolt_physics_system->Update(time_step,
                                                 m_physics.m_collision_steps,
-                                                m_physics.m_integration_substeps,
                                                 m_physics.m_temp_allocator,
                                                 m_physics.m_jolt_job_system);
 
@@ -190,7 +180,7 @@ namespace Piccolo
     {
         const JPH::NarrowPhaseQuery& scene_query = m_physics.m_jolt_physics_system->GetNarrowPhaseQuery();
 
-        JPH::RayCast ray;
+        JPH::RRayCast ray;
         ray.mOrigin    = toVec3(ray_origin);
         ray.mDirection = toVec3(ray_directory.normalisedCopy() * ray_length);
 
@@ -247,21 +237,21 @@ namespace Piccolo
 
         shape_global_transform.decomposition(global_position, global_scale, global_rotation);
 
-        JPH::Shape* jph_shape = toShape(shape, global_scale);
+        JPH::Ref<JPH::Shape> jph_shape = toShape(shape, global_scale);
 
         if (jph_shape == nullptr)
         {
             return false;
         }
 
-        JPH::ShapeCast shape_cast =
-            JPH::ShapeCast::sFromWorldTransform(jph_shape,
+        JPH::RShapeCast shape_cast =
+            JPH::RShapeCast::sFromWorldTransform(jph_shape,
                                                 JPH::Vec3::sReplicate(1.f),
                                                 toMat44(shape_global_transform),
                                                 toVec3(sweep_direction.normalisedCopy() * sweep_length));
 
         JPH::AllHitCollisionCollector<JPH::CastShapeCollector> collector;
-        scene_query.CastShape(shape_cast, JPH::ShapeCastSettings(), collector);
+        scene_query.CastShape(shape_cast, JPH::ShapeCastSettings(), JPH::RVec3::sZero(), collector);
         if (!collector.HadHit())
         {
             return false;
@@ -299,7 +289,7 @@ namespace Piccolo
 
         shape_global_transform.decomposition(global_position, global_scale, global_rotation);
 
-        JPH::Shape* jph_shape = toShape(shape, global_scale);
+        JPH::Ref<JPH::Shape> jph_shape = toShape(shape, global_scale);
 
         if (jph_shape == nullptr)
         {
@@ -311,6 +301,7 @@ namespace Piccolo
                                  JPH::Vec3::sReplicate(1.0f),
                                  toMat44(shape_global_transform),
                                  JPH::CollideShapeSettings(),
+                                 JPH::RVec3::sZero(),
                                  collector);
 
         return collector.HadHit();

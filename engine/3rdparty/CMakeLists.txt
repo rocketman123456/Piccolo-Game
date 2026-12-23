@@ -30,6 +30,7 @@ if(NOT TARGET stb)
 endif()
 
 if(NOT TARGET tinyobjloader)
+    set(TINYOBJLOADER_BUILD_C_LIBRARY OFF)
     add_subdirectory(tinyobjloader)
     set_target_properties(tinyobjloader PROPERTIES FOLDER ${third_party_folder}/tinyobjloader)
     set_target_properties(uninstall PROPERTIES FOLDER ${third_party_folder}/tinyobjloader)
@@ -48,6 +49,20 @@ if(NOT TARGET Jolt)
         option(TARGET_TEST_FRAMEWORK "" OFF)
     endif()
 
+    # Piccolo uses CPU rigid bodies. Avoid requiring Jolt GPU shader toolchains.
+    option(PICCOLO_JOLT_METAL "Build Jolt Metal compute and Jolt.metallib on macOS" OFF)
+    if(PICCOLO_JOLT_METAL)
+        if(NOT APPLE)
+            message(FATAL_ERROR "PICCOLO_JOLT_METAL requires an Apple target")
+        endif()
+        find_program(DXC_COMPILER NAMES dxc REQUIRED)
+        find_program(SPIRV_CROSS_COMPILER NAMES spirv-cross REQUIRED)
+    endif()
+    set(JPH_USE_MTL ${PICCOLO_JOLT_METAL})
+    set(JPH_USE_DX12 OFF)
+    set(JPH_USE_VK OFF)
+    set(INTERPROCEDURAL_OPTIMIZATION OFF)
+    set(ENABLE_INSTALL OFF)
     add_subdirectory(JoltPhysics/Build)
 
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -78,7 +93,7 @@ if(NOT TARGET Jolt)
 endif()
 
 if(NOT TARGET sol2)
-    add_subdirectory(sol2-3.3.0)
+    add_subdirectory(sol2-3.5.0)
 endif()
 
 

@@ -1,3 +1,4 @@
+// Jolt Physics Library (https://github.com/jrouwe/JoltPhysics)
 // SPDX-FileCopyrightText: 2021 Jorrit Rouwe
 // SPDX-License-Identifier: MIT
 
@@ -19,15 +20,15 @@ TEST_SUITE("EPATests")
 	{
 		float dot = inV1.Dot(inV2);
 		float len = inV1.Length() * inV2.Length();
-		return RadiansToDegrees(acos(Clamp(dot / len, -1.0f, 1.0f)));
+		return RadiansToDegrees(ACos(dot / len));
 	}
 
 	/// Test box versus sphere and compare analytical solution with that of the EPA algorithm
 	/// @return If a collision was detected
 	static bool CollideBoxSphere(Mat44Arg inMatrix, const AABox &inBox, const Sphere &inSphere)
 	{
-		TransformedConvexObject<AABox> transformed_box(inMatrix, inBox);
-		TransformedConvexObject<Sphere> transformed_sphere(inMatrix, inSphere);
+		TransformedConvexObject transformed_box(inMatrix, inBox);
+		TransformedConvexObject transformed_sphere(inMatrix, inSphere);
 
 		// Use EPA algorithm. Don't use convex radius to avoid EPA being skipped because the inner hulls are not touching.
 		EPAPenetrationDepth epa;
@@ -53,17 +54,17 @@ TEST_SUITE("EPATests")
 			// Check angle between v1 and v2
 			float angle = AngleBetweenVectors(v1, v2);
 			CHECK(angle < 0.1f);
-			EPA_TESTS_TRACE("Angle = %.9g\n", angle);
+			EPA_TESTS_TRACE("Angle = %.9g\n", (double)angle);
 
 			// Check delta between contact on A
 			Vec3 dpa = pa2 - pa1;
-			CHECK(dpa.Length() < 8.0e-4f);
-			EPA_TESTS_TRACE("Delta A = %.9g\n", dpa.Length());
+			CHECK(dpa.Length() < 9.0e-4f);
+			EPA_TESTS_TRACE("Delta A = %.9g\n", (double)dpa.Length());
 
 			// Check delta between contact on B
 			Vec3 dpb = pb2 - pb1;
-			CHECK(dpb.Length() < 8.0e-4f);
-			EPA_TESTS_TRACE("Delta B = %.9g\n", dpb.Length());
+			CHECK(dpb.Length() < 9.0e-4f);
+			EPA_TESTS_TRACE("Delta B = %.9g\n", (double)dpb.Length());
 		}
 
 		return intersect1;
@@ -96,28 +97,28 @@ TEST_SUITE("EPATests")
 		{
 			// Sphere just missing box on edge
 			AABox box(Vec3(1, 1, -2), Vec3(2, 2, 2));
-			Sphere sphere(Vec3(4, 4, 0), sqrt(8.0f) - 0.01f);
+			Sphere sphere(Vec3(4, 4, 0), Sqrt(8.0f) - 0.01f);
 			CHECK(!CollideBoxSphere(inMatrix, box, sphere));
 		}
 
 		{
 			// Sphere just penetrating box on edge
 			AABox box(Vec3(1, 1, -2), Vec3(2, 2, 2));
-			Sphere sphere(Vec3(4, 4, 0), sqrt(8.0f) + 0.01f);
+			Sphere sphere(Vec3(4, 4, 0), Sqrt(8.0f) + 0.01f);
 			CHECK(CollideBoxSphere(inMatrix, box, sphere));
 		}
 
 		{
 			// Sphere just missing box on vertex
 			AABox box(Vec3(1, 1, 1), Vec3(2, 2, 2));
-			Sphere sphere(Vec3(4, 4, 4), sqrt(12.0f) - 0.01f);
+			Sphere sphere(Vec3(4, 4, 4), Sqrt(12.0f) - 0.01f);
 			CHECK(!CollideBoxSphere(inMatrix, box, sphere));
 		}
 
 		{
 			// Sphere just penetrating box on vertex
 			AABox box(Vec3(1, 1, 1), Vec3(2, 2, 2));
-			Sphere sphere(Vec3(4, 4, 4), sqrt(12.0f) + 0.01f);
+			Sphere sphere(Vec3(4, 4, 4), Sqrt(12.0f) + 0.01f);
 			CHECK(CollideBoxSphere(inMatrix, box, sphere));
 		}
 	}
@@ -148,7 +149,7 @@ TEST_SUITE("EPATests")
 		float delta_penetration = (pa - pb).Length() - 2.0f * sphere.GetRadius();
 		CHECK(abs(delta_penetration) < 0.14f);
 		float angle = AngleBetweenVectors(v, pa - pb);
-		CHECK(angle < 1.0e-3f);
+		CHECK(angle < 0.02f);
 	}
 
 	TEST_CASE("TestEPASphereSphereNearOverlapping")
@@ -167,6 +168,48 @@ TEST_SUITE("EPATests")
 		float delta_penetration = (pa - pb).Length() - (sphere1.GetRadius() + sphere2.GetRadius() - (sphere1.GetCenter() - sphere2.GetCenter()).Length());
 		CHECK(abs(delta_penetration) < 0.06f);
 		float angle = AngleBetweenVectors(v, pa - pb);
-		CHECK(angle < 1.0e-3f);
+		CHECK(angle < 0.02f);
+	}
+
+	TEST_CASE("TestEPACastSphereSphereMiss")
+	{
+		Sphere sphere(Vec3(0, 0, 0), 1.0f);
+		EPAPenetrationDepth epa;
+		float lambda = 1.0f + FLT_EPSILON;
+		const Vec3 invalid(-999, -999, -999);
+		Vec3 pa = invalid, pb = invalid, normal = invalid;
+		CHECK(!epa.CastShape(Mat44::sTranslation(Vec3(-10, 2.1f, 0)), Vec3(20, 0, 0), 1.0e-4f, 1.0e-4f, sphere, sphere, 0.0f, 0.0f, true, lambda, pa, pb, normal));
+		CHECK(lambda == 1.0f + FLT_EPSILON); // Check input values didn't change
+		CHECK(pa == invalid);
+		CHECK(pb == invalid);
+		CHECK(normal == invalid);
+	}
+
+	TEST_CASE("TestEPACastSphereSphereInitialOverlap")
+	{
+		Sphere sphere(Vec3(0, 0, 0), 1.0f);
+		EPAPenetrationDepth epa;
+		float lambda = 1.0f + FLT_EPSILON;
+		const Vec3 invalid(-999, -999, -999);
+		Vec3 pa = invalid, pb = invalid, normal = invalid;
+		CHECK(epa.CastShape(Mat44::sTranslation(Vec3(-1, 0, 0)), Vec3(10, 0, 0), 1.0e-4f, 1.0e-4f, sphere, sphere, 0.0f, 0.0f, true, lambda, pa, pb, normal));
+		CHECK(lambda == 0.0f);
+		CHECK_APPROX_EQUAL(pa, Vec3::sZero(), 5.0e-3f);
+		CHECK_APPROX_EQUAL(pb, Vec3(-1, 0, 0), 5.0e-3f);
+		CHECK_APPROX_EQUAL(normal.NormalizedOr(Vec3::sZero()), Vec3(1, 0, 0), 1.0e-2f);
+	}
+
+	TEST_CASE("TestEPACastSphereSphereHit")
+	{
+		Sphere sphere(Vec3(0, 0, 0), 1.0f);
+		EPAPenetrationDepth epa;
+		float lambda = 1.0f + FLT_EPSILON;
+		const Vec3 invalid(-999, -999, -999);
+		Vec3 pa = invalid, pb = invalid, normal = invalid;
+		CHECK(epa.CastShape(Mat44::sTranslation(Vec3(-10, 0, 0)), Vec3(20, 0, 0), 1.0e-4f, 1.0e-4f, sphere, sphere, 0.0f, 0.0f, true, lambda, pa, pb, normal));
+		CHECK_APPROX_EQUAL(lambda, 8.0f / 20.0f);
+		CHECK_APPROX_EQUAL(pa, Vec3(-1, 0, 0));
+		CHECK_APPROX_EQUAL(pb, Vec3(-1, 0, 0));
+		CHECK_APPROX_EQUAL(normal.NormalizedOr(Vec3::sZero()), Vec3(1, 0, 0));
 	}
 }

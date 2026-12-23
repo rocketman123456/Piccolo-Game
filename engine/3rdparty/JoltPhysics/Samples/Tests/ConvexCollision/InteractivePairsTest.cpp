@@ -1,7 +1,8 @@
+// Jolt Physics Library (https://github.com/jrouwe/JoltPhysics)
 // SPDX-FileCopyrightText: 2021 Jorrit Rouwe
 // SPDX-License-Identifier: MIT
 
-#include <TestFramework.h>
+#include <Samples.h>
 
 #include <Tests/ConvexCollision/InteractivePairsTest.h>
 #include <Input/Keyboard.h>
@@ -9,27 +10,27 @@
 #include <Jolt/Geometry/AABox.h>
 #include <Jolt/Geometry/ConvexSupport.h>
 #include <Jolt/Geometry/EPAPenetrationDepth.h>
-#include <Renderer/DebugRendererImp.h>
+#include <Utils/DebugRendererSP.h>
 
-JPH_IMPLEMENT_RTTI_VIRTUAL(InteractivePairsTest) 
-{ 
-	JPH_ADD_BASE_CLASS(InteractivePairsTest, Test) 
+JPH_IMPLEMENT_RTTI_VIRTUAL(InteractivePairsTest)
+{
+	JPH_ADD_BASE_CLASS(InteractivePairsTest, Test)
 }
 
-void InteractivePairsTest::PrePhysicsUpdate(const PreUpdateParams &inParams)
+void InteractivePairsTest::ProcessInput(const ProcessInputParams &inParams)
 {
 	// Keyboard controls
-	if (inParams.mKeyboard->IsKeyPressed(DIK_Z))
+	if (inParams.mKeyboard->IsKeyPressed(EKey::Z))
 	{
 		mKeyboardMode = true;
 		mDistance -= inParams.mDeltaTime;
 	}
-	else if (inParams.mKeyboard->IsKeyPressed(DIK_C))
+	else if (inParams.mKeyboard->IsKeyPressed(EKey::C))
 	{
 		mKeyboardMode = true;
 		mDistance += inParams.mDeltaTime;
 	}
-	else if (inParams.mKeyboard->IsKeyPressed(DIK_X))
+	else if (inParams.mKeyboard->IsKeyPressed(EKey::X))
 	{
 		mKeyboardMode = false;
 	}
@@ -43,11 +44,14 @@ void InteractivePairsTest::PrePhysicsUpdate(const PreUpdateParams &inParams)
 		mDistance = 4.0f;
 	if (mDistance > 4.0f)
 		mDistance = -4.0f;
+}
 
+void InteractivePairsTest::PrePhysicsUpdate(const PreUpdateParams &inParams)
+{
 	float z = 0.0f;
 
 	const float r1 = 0.25f * JPH_PI;
-	const float r2 = atan(1.0f / sqrt(2.0f)); // When rotating cube by 45 degrees the one axis becomes sqrt(2) long while the other stays at length 1
+	const float r2 = ATan(1.0f / Sqrt(2.0f)); // When rotating cube by 45 degrees the one axis becomes sqrt(2) long while the other stays at length 1
 
 	for (int i = 0; i < 2; ++i)
 	{
@@ -86,13 +90,13 @@ void InteractivePairsTest::PrePhysicsUpdate(const PreUpdateParams &inParams)
 		z += 4;
 		TestSphereVsBox(Vec3(0, 0, z), 1.0f, Vec3(mDistance, 0, z), Vec3(r1, 0, 0), cvx_radius, b);
 		z += 4;
-		
+
 		// Sphere vs edge
 		TestSphereVsBox(Vec3(0, 0, z), 1.0f, Vec3(mDistance, 0, z), Vec3(0, r1, 0), cvx_radius, b);
 		z += 4;
 		TestSphereVsBox(Vec3(0, 0, z), 1.0f, Vec3(mDistance, 0, z), Vec3(0, 0, r1), cvx_radius, b);
 		z += 4;
-		
+
 		// Sphere vs vertex
 		TestSphereVsBox(Vec3(0, 0, z), 1.0f, Vec3(mDistance, 0, z), Vec3(0, r2, r1), cvx_radius, b);
 		z += 4;
@@ -106,15 +110,15 @@ void InteractivePairsTest::PrePhysicsUpdate(const PreUpdateParams &inParams)
 void InteractivePairsTest::TestBoxVsBox(Vec3Arg inTranslationA, Vec3Arg inRotationA, float inConvexRadiusA, const AABox &inA, Vec3Arg inTranslationB, Vec3Arg inRotationB, float inConvexRadiusB, const AABox &inB)
 {
 	Mat44 mat_a = Mat44::sTranslation(inTranslationA) * Mat44::sRotationX(inRotationA.GetX()) * Mat44::sRotationY(inRotationA.GetY()) * Mat44::sRotationZ(inRotationA.GetZ());
-	TransformedConvexObject<AABox> a(mat_a, inA);
+	TransformedConvexObject a(mat_a, inA);
 
 	Mat44 mat_b = Mat44::sTranslation(inTranslationB) * Mat44::sRotationX(inRotationB.GetX()) * Mat44::sRotationY(inRotationB.GetY()) * Mat44::sRotationZ(inRotationB.GetZ());
-	TransformedConvexObject<AABox> b(mat_b, inB);
+	TransformedConvexObject b(mat_b, inB);
 
 	EPAPenetrationDepth pen_depth;
 	Vec3 v = Vec3::sAxisX(), pa, pb;
 
-	mDebugRenderer->DrawBox(mat_a, inA, Color::sWhite);
+	DrawBoxSP(mDebugRenderer, mat_a, inA, Color::sWhite);
 
 	AABox widened_a = inA;
 	widened_a.ExpandBy(Vec3::sReplicate(inConvexRadiusA));
@@ -122,35 +126,35 @@ void InteractivePairsTest::TestBoxVsBox(Vec3Arg inTranslationA, Vec3Arg inRotati
 	AABox widened_b = inB;
 	widened_b.ExpandBy(Vec3::sReplicate(inConvexRadiusB));
 
-	mDebugRenderer->DrawBox(mat_a, inA, Color::sWhite);
+	DrawBoxSP(mDebugRenderer, mat_a, inA, Color::sWhite);
 	if (inConvexRadiusA > 0.0f)
-		mDebugRenderer->DrawWireBox(mat_a, widened_a, Color::sWhite);
+		DrawWireBoxSP(mDebugRenderer, mat_a, widened_a, Color::sWhite);
 
-	AddConvexRadius<TransformedConvexObject<AABox>> a_inc(a, inConvexRadiusA);
-	AddConvexRadius<TransformedConvexObject<AABox>> b_inc(b, inConvexRadiusB);
+	AddConvexRadius a_inc(a, inConvexRadiusA);
+	AddConvexRadius b_inc(b, inConvexRadiusB);
 
 	if (pen_depth.GetPenetrationDepth(a, a_inc, inConvexRadiusA, b, b_inc, inConvexRadiusB, 1.0e-4f, FLT_EPSILON, v, pa, pb))
 	{
-		mDebugRenderer->DrawBox(mat_b, inB, Color::sRed);
+		DrawBoxSP(mDebugRenderer, mat_b, inB, Color::sRed);
 		if (inConvexRadiusB > 0.0f)
-			mDebugRenderer->DrawWireBox(mat_b, widened_b, Color::sRed);
-		mDebugRenderer->DrawMarker(pa, Color::sYellow, 2.0f);
-		mDebugRenderer->DrawMarker(pb, Color::sCyan, 2.0f);
+			DrawWireBoxSP(mDebugRenderer, mat_b, widened_b, Color::sRed);
+		DrawMarkerSP(mDebugRenderer, pa, Color::sYellow, 2.0f);
+		DrawMarkerSP(mDebugRenderer, pb, Color::sCyan, 2.0f);
 	}
 	else
 	{
-		mDebugRenderer->DrawBox(mat_b, inB, Color::sGreen);
+		DrawBoxSP(mDebugRenderer, mat_b, inB, Color::sGreen);
 		if (inConvexRadiusB > 0.0f)
-			mDebugRenderer->DrawWireBox(mat_b, widened_b, Color::sGreen);
+			DrawWireBoxSP(mDebugRenderer, mat_b, widened_b, Color::sGreen);
 	}
-	mDebugRenderer->DrawArrow(inTranslationB + Vec3(0, 2, 0), inTranslationB + v + Vec3(0, 2, 0), Color::sOrange, 0.05f);
+	DrawArrowSP(mDebugRenderer, inTranslationB + Vec3(0, 2, 0), inTranslationB + v + Vec3(0, 2, 0), Color::sOrange, 0.05f);
 }
 
 void InteractivePairsTest::TestSphereVsBox(Vec3Arg inTranslationA, float inRadiusA, Vec3Arg inTranslationB, Vec3Arg inRotationB, float inConvexRadiusB, const AABox &inB)
 {
 	Sphere s(inTranslationA, inRadiusA);
 	Mat44 mat_b = Mat44::sTranslation(inTranslationB) * Mat44::sRotationX(inRotationB.GetX()) * Mat44::sRotationY(inRotationB.GetY()) * Mat44::sRotationZ(inRotationB.GetZ());
-	TransformedConvexObject<AABox> b(mat_b, inB);
+	TransformedConvexObject b(mat_b, inB);
 
 	AABox widened_b = inB;
 	widened_b.ExpandBy(Vec3::sReplicate(inConvexRadiusB));
@@ -158,25 +162,25 @@ void InteractivePairsTest::TestSphereVsBox(Vec3Arg inTranslationA, float inRadiu
 	EPAPenetrationDepth pen_depth;
 	Vec3 v = Vec3::sAxisX(), pa, pb;
 
-	mDebugRenderer->DrawSphere(inTranslationA, inRadiusA, Color::sWhite);
+	DrawSphereSP(mDebugRenderer, inTranslationA, inRadiusA, Color::sWhite);
 
-	AddConvexRadius<TransformedConvexObject<AABox>> b_inc(b, inConvexRadiusB);
+	AddConvexRadius	b_inc(b, inConvexRadiusB);
 
 	if (pen_depth.GetPenetrationDepth(s, s, 0.0f, b, b_inc, inConvexRadiusB, 1.0e-4f, FLT_EPSILON, v, pa, pb))
 	{
-		mDebugRenderer->DrawBox(mat_b, inB, Color::sRed);
+		DrawBoxSP(mDebugRenderer, mat_b, inB, Color::sRed);
 		if (inConvexRadiusB > 0.0f)
-			mDebugRenderer->DrawWireBox(mat_b, widened_b, Color::sRed);
-		mDebugRenderer->DrawMarker(pa, Color::sYellow, 2.0f);
-		mDebugRenderer->DrawMarker(pb, Color::sCyan, 2.0f);
+			DrawWireBoxSP(mDebugRenderer, mat_b, widened_b, Color::sRed);
+		DrawMarkerSP(mDebugRenderer, pa, Color::sYellow, 2.0f);
+		DrawMarkerSP(mDebugRenderer, pb, Color::sCyan, 2.0f);
 	}
 	else
 	{
-		mDebugRenderer->DrawBox(mat_b, inB, Color::sGreen);
+		DrawBoxSP(mDebugRenderer, mat_b, inB, Color::sGreen);
 		if (inConvexRadiusB > 0.0f)
-			mDebugRenderer->DrawWireBox(mat_b, widened_b, Color::sGreen);
+			DrawWireBoxSP(mDebugRenderer, mat_b, widened_b, Color::sGreen);
 	}
-	mDebugRenderer->DrawArrow(inTranslationB + Vec3(0, 2, 0), inTranslationB + v + Vec3(0, 2, 0), Color::sOrange, 0.05f);
+	DrawArrowSP(mDebugRenderer, inTranslationB + Vec3(0, 2, 0), inTranslationB + v + Vec3(0, 2, 0), Color::sOrange, 0.05f);
 }
 
 void InteractivePairsTest::TestSphereVsSphere(Vec3Arg inTranslationA, float inRadiusA, Vec3Arg inTranslationB, float inRadiusB, bool inTreatSphereAsPointWithConvexRadius)
@@ -185,9 +189,9 @@ void InteractivePairsTest::TestSphereVsSphere(Vec3Arg inTranslationA, float inRa
 	Sphere s2(inTranslationB, inRadiusB);
 
 	if (inTreatSphereAsPointWithConvexRadius)
-		mDebugRenderer->DrawWireSphere(s1.GetCenter(), s1.GetRadius(), Color::sWhite);
+		DrawWireSphereSP(mDebugRenderer, s1.GetCenter(), s1.GetRadius(), Color::sWhite);
 	else
-		mDebugRenderer->DrawSphere(s1.GetCenter(), s1.GetRadius(), Color::sWhite);
+		DrawSphereSP(mDebugRenderer, s1.GetCenter(), s1.GetRadius(), Color::sWhite);
 
 	bool intersects;
 	EPAPenetrationDepth pen_depth;
@@ -200,18 +204,18 @@ void InteractivePairsTest::TestSphereVsSphere(Vec3Arg inTranslationA, float inRa
 	if (intersects)
 	{
 		if (inTreatSphereAsPointWithConvexRadius)
-			mDebugRenderer->DrawWireSphere(s2.GetCenter(), s2.GetRadius(), Color::sRed);
+			DrawWireSphereSP(mDebugRenderer, s2.GetCenter(), s2.GetRadius(), Color::sRed);
 		else
-			mDebugRenderer->DrawSphere(s2.GetCenter(), s2.GetRadius(), Color::sRed);
-		mDebugRenderer->DrawMarker(pa, Color::sYellow, 2.0f);
-		mDebugRenderer->DrawMarker(pb, Color::sCyan, 2.0f);
+			DrawSphereSP(mDebugRenderer, s2.GetCenter(), s2.GetRadius(), Color::sRed);
+		DrawMarkerSP(mDebugRenderer, pa, Color::sYellow, 2.0f);
+		DrawMarkerSP(mDebugRenderer, pb, Color::sCyan, 2.0f);
 	}
 	else
 	{
 		if (inTreatSphereAsPointWithConvexRadius)
-			mDebugRenderer->DrawWireSphere(s2.GetCenter(), s2.GetRadius(), Color::sGreen);
+			DrawWireSphereSP(mDebugRenderer, s2.GetCenter(), s2.GetRadius(), Color::sGreen);
 		else
-			mDebugRenderer->DrawSphere(s2.GetCenter(), s2.GetRadius(), Color::sGreen);
+			DrawSphereSP(mDebugRenderer, s2.GetCenter(), s2.GetRadius(), Color::sGreen);
 	}
-	mDebugRenderer->DrawArrow(inTranslationB + Vec3(0, 2, 0), inTranslationB + v + Vec3(0, 2, 0), Color::sOrange, 0.05f);
+	DrawArrowSP(mDebugRenderer, inTranslationB + Vec3(0, 2, 0), inTranslationB + v + Vec3(0, 2, 0), Color::sOrange, 0.05f);
 }

@@ -1,7 +1,8 @@
+// Jolt Physics Library (https://github.com/jrouwe/JoltPhysics)
 // SPDX-FileCopyrightText: 2021 Jorrit Rouwe
 // SPDX-License-Identifier: MIT
 
-#include <TestFramework.h>
+#include <Samples.h>
 
 #include <Tests/General/FrictionPerTriangleTest.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
@@ -10,12 +11,12 @@
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Layers.h>
 
-JPH_IMPLEMENT_RTTI_VIRTUAL(FrictionPerTriangleTest) 
-{ 
-	JPH_ADD_BASE_CLASS(FrictionPerTriangleTest, Test) 
+JPH_IMPLEMENT_RTTI_VIRTUAL(FrictionPerTriangleTest)
+{
+	JPH_ADD_BASE_CLASS(FrictionPerTriangleTest, Test)
 }
 
-void FrictionPerTriangleTest::Initialize() 
+void FrictionPerTriangleTest::Initialize()
 {
 	const int num_sections = 5;
 	const float section_size = 50.0f;
@@ -45,11 +46,11 @@ void FrictionPerTriangleTest::Initialize()
 	}
 
 	// A ramp
-	mBodyInterface->CreateAndAddBody(BodyCreationSettings(new MeshShapeSettings(triangles, materials), Vec3::sZero(), Quat::sRotation(Vec3::sAxisX(), 0.2f * JPH_PI), EMotionType::Static, Layers::NON_MOVING), EActivation::DontActivate);
+	mBodyInterface->CreateAndAddBody(BodyCreationSettings(new MeshShapeSettings(triangles, std::move(materials)), RVec3::sZero(), Quat::sRotation(Vec3::sAxisX(), 0.2f * JPH_PI), EMotionType::Static, Layers::NON_MOVING), EActivation::DontActivate);
 
 	// A box with friction 1 that slides down the ramp
 	Ref<BoxShape> box_shape = new BoxShape(Vec3(2.0f, 2.0f, 2.0f), cDefaultConvexRadius, new MyMaterial("Box Friction 1", Color::sYellow, 1.0f, 0.0f));
-	mBodyInterface->CreateAndAddBody(BodyCreationSettings(box_shape, Vec3(0, 60.0f, -75.0f), Quat::sRotation(Vec3::sAxisX(), 0.2f * JPH_PI), EMotionType::Dynamic, Layers::MOVING), EActivation::Activate);
+	mBodyInterface->CreateAndAddBody(BodyCreationSettings(box_shape, RVec3(0, 60.0f, -75.0f), Quat::sRotation(Vec3::sAxisX(), 0.2f * JPH_PI), EMotionType::Dynamic, Layers::MOVING), EActivation::Activate);
 }
 
 void FrictionPerTriangleTest::sGetFrictionAndRestitution(const Body &inBody, const SubShapeID &inSubShapeID, float &outFriction, float &outRestitution)
@@ -79,7 +80,7 @@ void FrictionPerTriangleTest::sOverrideContactSettings(const Body &inBody1, cons
 	sGetFrictionAndRestitution(inBody2, inManifold.mSubShapeID2, friction2, restitution2);
 
 	// Use the default formulas for combining friction and restitution
-	ioSettings.mCombinedFriction = sqrt(friction1 * friction2);
+	ioSettings.mCombinedFriction = Sqrt(friction1 * friction2);
 	ioSettings.mCombinedRestitution = max(restitution1, restitution2);
 }
 

@@ -29,7 +29,12 @@ elseif(CMAKE_HOST_APPLE)
 
     set(PRECOMPILE_PRE_EXE)
 	set(PRECOMPILE_PARSER ${PRECOMPILE_TOOLS_PATH}/PiccoloParser)
-    set(sys_include "${osx_sdk_platform_path_test}/../../Toolchains/XcodeDefault.xctoolchain/usr/include/c++/v1") 
+    set(sys_include "${osx_sdk_platform_path_test}/../../Toolchains/XcodeDefault.xctoolchain/usr/include/c++/v1")
+    if(NOT EXISTS "${sys_include}/vector")
+        execute_process(COMMAND ${XCRUN_EXECUTABLE} --sdk macosx --show-sdk-path
+                        OUTPUT_VARIABLE sdk_path OUTPUT_STRIP_TRAILING_WHITESPACE)
+        set(sys_include "${sdk_path}/usr/include/c++/v1")
+    endif()
 endif()
 
 set (PARSER_INPUT ${CMAKE_BINARY_DIR}/parser_header.h)

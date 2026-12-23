@@ -1,3 +1,4 @@
+// Jolt Physics Library (https://github.com/jrouwe/JoltPhysics)
 // SPDX-FileCopyrightText: 2021 Jorrit Rouwe
 // SPDX-License-Identifier: MIT
 
@@ -8,42 +9,61 @@
 JPH_NAMESPACE_BEGIN
 
 /// Layer that objects can be in, determines which other objects it can collide with
-using ObjectLayer = uint16;
+#if JPH_OBJECT_LAYER_BITS == 16
+	using ObjectLayer = uint16;
+#elif JPH_OBJECT_LAYER_BITS == 32
+	using ObjectLayer = uint32;
+#elif JPH_OBJECT_LAYER_BITS == 64
+	using ObjectLayer = uint64;
+#else
+	#error Invalid value for JPH_OBJECT_LAYER_BITS. Must be 16, 32 or 64.
+#endif
 
 /// Constant value used to indicate an invalid object layer
-static constexpr ObjectLayer cObjectLayerInvalid = 0xffff;
+static constexpr ObjectLayer cObjectLayerInvalid = ObjectLayer(~ObjectLayer(0U));
 
 /// Filter class for object layers
-class ObjectLayerFilter : public NonCopyable
+class JPH_EXPORT ObjectLayerFilter : public NonCopyable
 {
 public:
 	/// Destructor
 	virtual					~ObjectLayerFilter() = default;
 
 	/// Function to filter out object layers when doing collision query test (return true to allow testing against objects with this layer)
-	virtual bool			ShouldCollide(ObjectLayer inLayer) const
+	virtual bool			ShouldCollide([[maybe_unused]] ObjectLayer inLayer) const
 	{
 		return true;
 	}
 
 #ifdef JPH_TRACK_BROADPHASE_STATS
 	/// Get a string that describes this filter for stat tracking purposes
-	virtual string			GetDescription() const
+	virtual String			GetDescription() const
 	{
 		return "No Description";
 	}
 #endif // JPH_TRACK_BROADPHASE_STATS
 };
 
-/// Function to test if two objects can collide based on their object layer. Used while finding collision pairs.
-using ObjectLayerPairFilter = bool (*)(ObjectLayer inLayer1, ObjectLayer inLayer2);
+/// Filter class to test if two objects can collide based on their object layer. Used while finding collision pairs.
+class JPH_EXPORT ObjectLayerPairFilter : public NonCopyable
+{
+public:
+	/// Destructor
+	virtual					~ObjectLayerPairFilter() = default;
+
+	/// Returns true if two layers can collide
+	virtual bool			ShouldCollide([[maybe_unused]] ObjectLayer inLayer1, [[maybe_unused]] ObjectLayer inLayer2) const
+	{
+		return true;
+	}
+};
 
 /// Default filter class that uses the pair filter in combination with a specified layer to filter layers
-class DefaultObjectLayerFilter : public ObjectLayerFilter
+class JPH_EXPORT DefaultObjectLayerFilter : public ObjectLayerFilter
 {
 public:
 	/// Constructor
-							DefaultObjectLayerFilter(ObjectLayerPairFilter inObjectLayerPairFilter, ObjectLayer inLayer) :
+							DefaultObjectLayerFilter(const ObjectLayerPairFilter &inObjectLayerPairFilter, ObjectLayer inLayer) :
 		mObjectLayerPairFilter(inObjectLayerPairFilter),
 		mLayer(inLayer)
 	{
@@ -59,16 +79,16 @@ public:
 	// See ObjectLayerFilter::ShouldCollide
 	virtual bool			ShouldCollide(ObjectLayer inLayer) const override
 	{
-		return mObjectLayerPairFilter(mLayer, inLayer);
+		return mObjectLayerPairFilter.ShouldCollide(mLayer, inLayer);
 	}
 
 private:
-	ObjectLayerPairFilter	mObjectLayerPairFilter;
+	const ObjectLayerPairFilter & mObjectLayerPairFilter;
 	ObjectLayer				mLayer;
 };
 
 /// Allows objects from a specific layer only
-class SpecifiedObjectLayerFilter : public ObjectLayerFilter
+class JPH_EXPORT SpecifiedObjectLayerFilter : public ObjectLayerFilter
 {
 public:
 	/// Constructor

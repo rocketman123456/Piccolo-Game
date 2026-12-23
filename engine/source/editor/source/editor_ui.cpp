@@ -280,7 +280,7 @@ namespace Piccolo
         ImGuiWindowFlags   window_flags = ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_NoTitleBar |
                                         ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
                                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground |
-                                        ImGuiConfigFlags_NoMouseCursorChange | ImGuiWindowFlags_NoBringToFrontOnFocus;
+                                        ImGuiWindowFlags_NoBringToFrontOnFocus;
 
         const ImGuiViewport* main_viewport = ImGui::GetMainViewport();
         ImGui::SetNextWindowPos(main_viewport->WorkPos, ImGuiCond_Always);
@@ -619,8 +619,6 @@ namespace Piccolo
         ImGuiIO&         io           = ImGui::GetIO();
         ImGuiWindowFlags window_flags = ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_MenuBar;
 
-        const ImGuiViewport* main_viewport = ImGui::GetMainViewport();
-
         if (!*p_open)
             return;
 
@@ -744,21 +742,16 @@ namespace Piccolo
         render_target_window_size.x = ImGui::GetWindowSize().x;
         render_target_window_size.y = (ImGui::GetWindowSize().y + ImGui::GetWindowPos().y) - menu_bar_rect.Max.y; // coord of right bottom point of full window minus coord of right bottom point of menu bar window.
 
-        // if (new_window_pos != m_engine_window_pos || new_window_size != m_engine_window_size)
+        // ImGui and GLFW input use window coordinates. Vulkan uses framebuffer pixels.
+        // The framebuffer scale follows the current display, including Retina monitors.
+        const ImVec2 scale = io.DisplayFramebufferScale;
+        if (render_target_window_size.x > 0 && render_target_window_size.y > 0 && scale.x > 0 && scale.y > 0)
         {
-#if defined(__MACH__)
-            // The dpi_scale is not reactive to DPI changes or monitor switching, it might be a bug from ImGui.
-            // Return value from ImGui::GetMainViewport()->DpiScal is always the same as first frame.
-            // glfwGetMonitorContentScale and glfwSetWindowContentScaleCallback are more adaptive.
-            float dpi_scale = main_viewport->DpiScale;
-            g_runtime_global_context.m_render_system->updateEngineContentViewport(render_target_window_pos.x * dpi_scale,
-                render_target_window_pos.y * dpi_scale,
-                render_target_window_size.x * dpi_scale,
-                render_target_window_size.y * dpi_scale);
-#else
             g_runtime_global_context.m_render_system->updateEngineContentViewport(
-                render_target_window_pos.x, render_target_window_pos.y, render_target_window_size.x, render_target_window_size.y);
-#endif
+                render_target_window_pos.x * scale.x,
+                render_target_window_pos.y * scale.y,
+                render_target_window_size.x * scale.x,
+                render_target_window_size.y * scale.y);
             g_editor_global_context.m_input_manager->setEngineWindowPos(render_target_window_pos);
             g_editor_global_context.m_input_manager->setEngineWindowSize(render_target_window_size);
         }
@@ -852,7 +845,7 @@ namespace Piccolo
     {
 #if defined(__GNUC__) && defined(__MACH__)
         float font_scale               = fmaxf(1.0f, scale);
-        ImGui::GetIO().FontGlobalScale = 1.0f / font_scale;
+        ImGui::GetStyle().FontScaleMain = 1.0f / font_scale;
 #endif
         // TOOD: Reload fonts if DPI scale is larger than previous font loading DPI scale
     }
@@ -880,12 +873,11 @@ namespace Piccolo
 
         // load font for imgui
         ImGuiIO& io = ImGui::GetIO();
-        io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+        io.ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_NoMouseCursorChange;
         io.ConfigDockingAlwaysTabBar         = true;
         io.ConfigWindowsMoveFromTitleBarOnly = true;
         io.Fonts->AddFontFromFileTTF(
             config_manager->getEditorFontPath().generic_string().data(), content_scale * 16, nullptr, nullptr);
-        io.Fonts->Build();
 
         ImGuiStyle& style     = ImGui::GetStyle();
         style.WindowPadding   = ImVec2(1.0, 0);
@@ -953,9 +945,9 @@ namespace Piccolo
         colors[ImGuiCol_ResizeGripActive]      = ImVec4(0.26f, 0.59f, 0.98f, 0.95f);
         colors[ImGuiCol_Tab]                   = ImVec4(6.0f / 255.0f, 6.0f / 255.0f, 8.0f / 255.0f, 1.00f);
         colors[ImGuiCol_TabHovered]            = ImVec4(45.0f / 255.0f, 7.0f / 255.0f, 26.0f / 255.0f, 150.0f / 255.0f);
-        colors[ImGuiCol_TabActive]             = ImVec4(47.0f / 255.0f, 6.0f / 255.0f, 29.0f / 255.0f, 1.0f);
-        colors[ImGuiCol_TabUnfocused]          = ImVec4(45.0f / 255.0f, 7.0f / 255.0f, 26.0f / 255.0f, 25.0f / 255.0f);
-        colors[ImGuiCol_TabUnfocusedActive]    = ImVec4(6.0f / 255.0f, 6.0f / 255.0f, 8.0f / 255.0f, 200.0f / 255.0f);
+        colors[ImGuiCol_TabSelected]             = ImVec4(47.0f / 255.0f, 6.0f / 255.0f, 29.0f / 255.0f, 1.0f);
+        colors[ImGuiCol_TabDimmed]          = ImVec4(45.0f / 255.0f, 7.0f / 255.0f, 26.0f / 255.0f, 25.0f / 255.0f);
+        colors[ImGuiCol_TabDimmedSelected]    = ImVec4(6.0f / 255.0f, 6.0f / 255.0f, 8.0f / 255.0f, 200.0f / 255.0f);
         colors[ImGuiCol_DockingPreview]        = ImVec4(47.0f / 255.0f, 6.0f / 255.0f, 29.0f / 255.0f, 0.7f);
         colors[ImGuiCol_DockingEmptyBg]        = ImVec4(0.20f, 0.20f, 0.20f, 0.00f);
         colors[ImGuiCol_PlotLines]             = ImVec4(0.61f, 0.61f, 0.61f, 1.00f);
@@ -989,7 +981,7 @@ namespace Piccolo
         ImGui::PushMultiItemsWidths(3, ImGui::CalcItemWidth());
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2 {0, 0});
 
-        float  lineHeight = GImGui->Font->FontSize + GImGui->Style.FramePadding.y * 2.0f;
+        float  lineHeight = ImGui::GetFontSize() + GImGui->Style.FramePadding.y * 2.0f;
         ImVec2 buttonSize = {lineHeight + 3.0f, lineHeight};
 
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4 {0.8f, 0.1f, 0.15f, 1.0f});
@@ -1045,7 +1037,7 @@ namespace Piccolo
         ImGui::PushMultiItemsWidths(4, ImGui::CalcItemWidth());
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2 {0, 0});
 
-        float  lineHeight = GImGui->Font->FontSize + GImGui->Style.FramePadding.y * 2.0f;
+        float  lineHeight = ImGui::GetFontSize() + GImGui->Style.FramePadding.y * 2.0f;
         ImVec2 buttonSize = {lineHeight + 3.0f, lineHeight};
 
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4 {0.8f, 0.1f, 0.15f, 1.0f});

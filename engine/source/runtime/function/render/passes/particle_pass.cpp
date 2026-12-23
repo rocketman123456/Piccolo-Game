@@ -1128,7 +1128,8 @@ namespace Piccolo
             RHIPipelineInputAssemblyStateCreateInfo input_assembly_create_info {};
             input_assembly_create_info.sType    = RHI_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
             input_assembly_create_info.topology = RHI_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
-            input_assembly_create_info.primitiveRestartEnable = RHI_FALSE;
+            // Metal requires restart on strips. This non-indexed draw has no restart indices.
+            input_assembly_create_info.primitiveRestartEnable = RHI_TRUE;
 
             RHIPipelineViewportStateCreateInfo viewport_state_create_info {};
             viewport_state_create_info.sType         = RHI_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;

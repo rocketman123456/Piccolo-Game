@@ -19,9 +19,6 @@ namespace Piccolo
         void draw() override final;
 
     private:
-        void uploadFonts();
-
-    private:
-        WindowUI* m_window_ui;
+        WindowUI* m_window_ui {nullptr};
     };
 } // namespace Piccolo

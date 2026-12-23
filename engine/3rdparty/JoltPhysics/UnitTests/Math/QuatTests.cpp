@@ -1,13 +1,29 @@
+// Jolt Physics Library (https://github.com/jrouwe/JoltPhysics)
 // SPDX-FileCopyrightText: 2021 Jorrit Rouwe
 // SPDX-License-Identifier: MIT
 
 #include "UnitTestFramework.h"
 #include <Jolt/Math/Mat44.h>
 #include <Jolt/Math/Quat.h>
+#include <Jolt/Core/StringTools.h>
 #include <random>
 
 TEST_SUITE("QuatTests")
 {
+	TEST_CASE("TestQuatSetXYZW")
+	{
+		Quat q(0, 0, 0, 0);
+		CHECK(q == Quat(0, 0, 0, 0));
+		q.SetX(1);
+		q.SetY(2);
+		q.SetZ(3);
+		q.SetW(4);
+		CHECK(q == Quat(1, 2, 3, 4));
+
+		q.Set(4, 3, 2, 1);
+		CHECK(q == Quat(4, 3, 2, 1));
+	}
+
 	TEST_CASE("TestQuatEqual")
 	{
 		CHECK(Quat(1, 2, 3, 4) == Quat(1, 2, 3, 4));
@@ -40,7 +56,7 @@ TEST_SUITE("QuatTests")
 		CHECK(Quat(0, 0, numeric_limits<float>::quiet_NaN(), 0).IsNaN());
 		CHECK(Quat(0, 0, 0, numeric_limits<float>::quiet_NaN()).IsNaN());
 	}
-	
+
 	TEST_CASE("TestQuatOperators")
 	{
 		CHECK(-Quat(1, 2, 3, 4) == Quat(-1, -2, -3, -4));
@@ -49,6 +65,16 @@ TEST_SUITE("QuatTests")
 		CHECK(Quat(1, 2, 3, 4) * 5.0f == Quat(5, 10, 15, 20));
 		CHECK(5.0f * Quat(1, 2, 3, 4) == Quat(5, 10, 15, 20));
 		CHECK(Quat(2, 4, 6, 8) / 2.0f == Quat(1, 2, 3, 4));
+
+		Quat v(1, 2, 3, 4);
+		v += Quat(5, 6, 7, 8);
+		CHECK(v == Quat(6, 8, 10, 12));
+		v -= Quat(4, 3, 2, 1);
+		CHECK(v == Quat(2, 5, 8, 11));
+		v *= 2.0f;
+		CHECK(v == Quat(4, 10, 16, 22));
+		v /= 2.0f;
+		CHECK(v == Quat(2, 5, 8, 11));
 	}
 
 	TEST_CASE("TestQuatPerpendicular")
@@ -105,6 +131,9 @@ TEST_SUITE("QuatTests")
 			Vec3 r1 = m1 * rv;
 			Vec3 r2 = q1 * rv;
 			CHECK_APPROX_EQUAL(r1, r2, 1.0e-5f);
+
+			Vec3 r3 = q1.InverseRotate(r2);
+			CHECK_APPROX_EQUAL(r3, rv, 1.0e-5f);
 		}
 	}
 
@@ -269,6 +298,51 @@ TEST_SUITE("QuatTests")
 		}
 	}
 
+	TEST_CASE("TestQuatGetAngularVelocity")
+	{
+		constexpr float cDeltaTime = 1.0f / 60.0f;
+
+		UnitTestRandom random;
+		uniform_real_distribution<float> angle_range(-JPH_PI, JPH_PI);
+		for (int i = 0; i < 1000; ++i)
+		{
+			Vec3 axis = Vec3::sRandom(random);
+			float angle = angle_range(random);
+			Vec3 expected_angular_velocity = axis * angle / cDeltaTime;
+
+			Quat q = Quat::sRotation(axis, angle);
+
+			float max_error = 2.0e-4f * expected_angular_velocity.Length();
+
+			Vec3 angular_velocity = q.GetAngularVelocity(cDeltaTime);
+			CHECK_APPROX_EQUAL(angular_velocity, expected_angular_velocity, max_error);
+
+			angular_velocity = (-q).GetAngularVelocity(cDeltaTime);
+			CHECK_APPROX_EQUAL(angular_velocity, expected_angular_velocity, max_error);
+		}
+
+		constexpr float cSmallAngle = 1.0e-6f;
+
+		// Test very small angles
+		{
+			Quat q = Quat::sRotation(Vec3::sAxisX(), cSmallAngle);
+			Vec3 angular_velocity = q.GetAngularVelocity(cDeltaTime);
+			CHECK_APPROX_EQUAL(angular_velocity, Vec3(cSmallAngle / cDeltaTime, 0, 0), 1.0e-5f * cSmallAngle);
+		}
+
+		{
+			Quat q = Quat::sRotation(-Vec3::sAxisY(), cSmallAngle);
+			Vec3 angular_velocity = q.GetAngularVelocity(cDeltaTime);
+			CHECK_APPROX_EQUAL(angular_velocity, Vec3(0, -cSmallAngle / cDeltaTime, 0), 1.0e-5f * cSmallAngle);
+		}
+
+		{
+			Quat q = -Quat::sRotation(Vec3::sAxisZ(), -cSmallAngle);
+			Vec3 angular_velocity = q.GetAngularVelocity(cDeltaTime);
+			CHECK_APPROX_EQUAL(angular_velocity, Vec3(0, 0, -cSmallAngle / cDeltaTime), 1.0e-5f * cSmallAngle);
+		}
+	}
+
 	TEST_CASE("TestQuatInverse")
 	{
 		UnitTestRandom random;
@@ -327,6 +401,8 @@ TEST_SUITE("QuatTests")
 		CHECK_APPROX_EQUAL(twist2, q2);
 		Quat swing2 = twist2.Inversed() * swing1;
 		CHECK_APPROX_EQUAL(swing2, Quat::sIdentity());
+
+		CHECK(Quat::sZero().GetTwist(Vec3::sAxisX()) == Quat::sIdentity());
 	}
 
 	TEST_CASE("TestQuatGetRotationAngle")
@@ -351,25 +427,43 @@ TEST_SUITE("QuatTests")
 		CHECK_APPROX_EQUAL(a, DegreesToRadians(-10.0f), 1.0e-5f);
 	}
 
-	TEST_CASE("TestQuatGetEulerAngles")
+	TEST_CASE("TestQuatEulerAngles")
 	{
-		Vec3 input(DegreesToRadians(-10.0f), DegreesToRadians(20.0f), DegreesToRadians(-95.0f));
+		UnitTestRandom random;
 
-		Quat qx = Quat::sRotation(Vec3::sAxisX(), input.GetX());
-		Quat qy = Quat::sRotation(Vec3::sAxisY(), input.GetY());
-		Quat qz = Quat::sRotation(Vec3::sAxisZ(), input.GetZ());
-		Quat q = qz * qy * qx;
+		// Pitch clamped to +/- 85 degrees to avoid gimbal lock singularity near +/- 90 degrees
+		uniform_real_distribution<float> full_range(DegreesToRadians(-180.0f), DegreesToRadians(180.0f));
+		uniform_real_distribution<float> pitch_range(DegreesToRadians(-85.0f), DegreesToRadians(85.0f));
 
-		Quat q2 = Quat::sEulerAngles(input);
-		CHECK_APPROX_EQUAL(q, q2);
+		// i == -1 runs a fixed regression case before random cases
+		Vec3 fixed_input(DegreesToRadians(-10.0f), DegreesToRadians(20.0f), DegreesToRadians(-95.0f));
+		for (int i = -1; i < 1000; ++i)
+		{
+			Vec3 input = (i == -1)
+				? fixed_input
+				: Vec3(full_range(random), pitch_range(random), full_range(random));
 
-		Vec3 angles = q2.GetEulerAngles();
-		CHECK_APPROX_EQUAL(angles, input);
+			// Create ground truth by multiplying 3 separate axis rotations (ZYX order)
+			Quat qx = Quat::sRotation(Vec3::sAxisX(), input.GetX());
+			Quat qy = Quat::sRotation(Vec3::sAxisY(), input.GetY());
+			Quat qz = Quat::sRotation(Vec3::sAxisZ(), input.GetZ());
+			Quat q_expected = qz * qy * qx;
+
+			// Test sEulerAngles (Euler -> Quat)
+			Quat q_actual = Quat::sEulerAngles(input);
+			CHECK_APPROX_EQUAL(q_expected, q_actual, 1.0e-4f);
+
+			// Test GetEulerAngles (Quat -> Euler), tested against both q_actual and q_expected
+			// to catch cases where sEulerAngles and GetEulerAngles share a bug
+			CHECK_APPROX_EQUAL(q_actual.GetEulerAngles(), input, 1.0e-4f);
+			CHECK_APPROX_EQUAL(q_expected.GetEulerAngles(), input, 1.0e-4f);
+		}
 	}
 
 	TEST_CASE("TestQuatRotationFromTo")
 	{
 		{
+			// Parallel vectors
 			Vec3 v1(10, 0, 0);
 			Vec3 v2(20, 0, 0);
 			Quat q = Quat::sFromTo(v1, v2);
@@ -377,6 +471,7 @@ TEST_SUITE("QuatTests")
 		}
 
 		{
+			// Perpendicular vectors
 			Vec3 v1(10, 0, 0);
 			Vec3 v2(0, 20, 0);
 			Quat q = Quat::sFromTo(v1, v2);
@@ -384,8 +479,33 @@ TEST_SUITE("QuatTests")
 		}
 
 		{
+			// Vectors with 180 degree angle
 			Vec3 v1(10, 0, 0);
 			Vec3 v2(-20, 0, 0);
+			Quat q = Quat::sFromTo(v1, v2);
+			CHECK_APPROX_EQUAL(v2.Normalized(), (q * v1).Normalized());
+		}
+
+		{
+			// Test v1 zero
+			Vec3 v1 = Vec3::sZero();
+			Vec3 v2(10, 0, 0);
+			Quat q = Quat::sFromTo(v1, v2);
+			CHECK(q == Quat::sIdentity());
+		}
+
+		{
+			// Test v2 zero
+			Vec3 v1(10, 0, 0);
+			Vec3 v2 = Vec3::sZero();
+			Quat q = Quat::sFromTo(v1, v2);
+			CHECK(q == Quat::sIdentity());
+		}
+
+		{
+			// Length of a vector is squared inside the function: try with sqrt(FLT_MIN) to see if that still returns a valid rotation
+			Vec3 v1(0, Sqrt(FLT_MIN), 0);
+			Vec3 v2(1, 0, 0);
 			Quat q = Quat::sFromTo(v1, v2);
 			CHECK_APPROX_EQUAL(v2.Normalized(), (q * v1).Normalized());
 		}
@@ -404,7 +524,60 @@ TEST_SUITE("QuatTests")
 
 			Vec3 v1t = (q * v1).Normalized();
 			Vec3 v2t = v2.Normalized();
-			CHECK_APPROX_EQUAL(v2t, v1t, 1.0e-5f);
+			CHECK_APPROX_EQUAL(v2t, v1t, 0.5e-4f);
+		}
+	}
+
+	TEST_CASE("TestQuatConvertToString")
+	{
+		Quat v(1, 2, 3, 4);
+		CHECK(ConvertToString(v) == "1, 2, 3, 4");
+	}
+
+	TEST_CASE("TestQuatLERP")
+	{
+		Quat v1(1, 2, 3, 4);
+		Quat v2(5, 6, 7, 8);
+		CHECK(v1.LERP(v2, 0.25f) == Quat(2, 3, 4, 5));
+	}
+
+	TEST_CASE("TestQuatSLERP")
+	{
+		Quat v1 = Quat::sIdentity();
+		Quat v2 = Quat::sRotation(Vec3::sAxisX(), 0.99f * JPH_PI);
+		CHECK_APPROX_EQUAL(v1.SLERP(v2, 0.25f), Quat::sRotation(Vec3::sAxisX(), 0.25f * 0.99f * JPH_PI));
+
+		// Check that we ignore the sign
+		Quat v3 = Quat(1, 2, 3, 4).Normalized();
+		CHECK_APPROX_EQUAL(v3.SLERP(-v3, 0.5f), v3);
+	}
+
+	TEST_CASE("TestQuatMultiplyImaginary")
+	{
+		UnitTestRandom random;
+		for (int i = 0; i < 1000; ++i)
+		{
+			Vec3 imaginary = Vec3::sRandom(random);
+			Quat quat = Quat::sRandom(random);
+
+			Quat r1 = Quat::sMultiplyImaginary(imaginary, quat);
+			Quat r2 = Quat(Vec4(imaginary, 0)) * quat;
+			CHECK_APPROX_EQUAL(r1, r2);
+		}
+	}
+
+	TEST_CASE("TestQuatCompressUnitQuat")
+	{
+		UnitTestRandom random;
+		for (int i = 0; i < 1000; ++i)
+		{
+			Quat quat = Quat::sRandom(random);
+			uint32 compressed = quat.CompressUnitQuat();
+			Quat decompressed = Quat::sDecompressUnitQuat(compressed);
+			Vec3 axis;
+			float angle;
+			(quat * decompressed.Conjugated()).GetAxisAngle(axis, angle);
+			CHECK(abs(angle) < 0.009f);
 		}
 	}
 }

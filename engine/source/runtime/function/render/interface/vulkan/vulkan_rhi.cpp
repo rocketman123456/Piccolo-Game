@@ -643,7 +643,12 @@ namespace Piccolo
         instance_create_info.sType            = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
         instance_create_info.pApplicationInfo = &appInfo; // the appInfo is stored here
 
-        auto extensions                              = getRequiredExtensions();
+        auto extensions = getRequiredExtensions();
+#ifdef PICCOLO_VK_PORTABILITY
+        extensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
+        instance_create_info.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+        m_device_extensions.push_back("VK_KHR_portability_subset");
+#endif
         instance_create_info.enabledExtensionCount   = static_cast<uint32_t>(extensions.size());
         instance_create_info.ppEnabledExtensionNames = extensions.data();
 
@@ -1527,7 +1532,7 @@ namespace Piccolo
             totalAttachmentRefenrence += rhi_desc.colorAttachmentCount; // pColorAttachments
             if (rhi_desc.pDepthStencilAttachment != nullptr)
             {
-                totalAttachmentRefenrence += rhi_desc.colorAttachmentCount; // pDepthStencilAttachment
+                totalAttachmentRefenrence += 1; // A subpass has at most one depth/stencil attachment.
             }
             if (rhi_desc.pResolveAttachments != nullptr)
             {
@@ -1590,17 +1595,10 @@ namespace Piccolo
 
             if (rhi_desc.pDepthStencilAttachment != nullptr)
             {
-                vk_desc.pDepthStencilAttachment = &vk_attachment_reference[currentAttachmentRefence];
-                for (int i = 0; i < (rhi_desc).colorAttachmentCount; ++i)
-                {
-                    const auto& rhi_attachment_refence_depth = (rhi_desc).pDepthStencilAttachment[i];
-                    auto& vk_attachment_refence_depth = vk_attachment_reference[currentAttachmentRefence];
-
-                    vk_attachment_refence_depth.attachment = rhi_attachment_refence_depth.attachment;
-                    vk_attachment_refence_depth.layout = (VkImageLayout)(rhi_attachment_refence_depth.layout);
-
-                    currentAttachmentRefence += 1;
-                };
+                auto& depth = vk_attachment_reference[currentAttachmentRefence++];
+                depth.attachment = rhi_desc.pDepthStencilAttachment->attachment;
+                depth.layout = static_cast<VkImageLayout>(rhi_desc.pDepthStencilAttachment->layout);
+                vk_desc.pDepthStencilAttachment = &depth;
             };
         };
         if (currentAttachmentRefence != totalAttachmentRefenrence)

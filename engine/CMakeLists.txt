@@ -33,10 +33,25 @@ if(WIN32)
     add_compile_definitions("PICCOLO_VK_LAYER_PATH=${THIRD_PARTY_DIR}/VulkanSDK/bin/Win32")
 elseif(UNIX)
     if(APPLE)
-      set(vulkan_lib ${THIRD_PARTY_DIR}/VulkanSDK/lib/MacOS/libvulkan.1.dylib)
-      set(glslangValidator_executable ${THIRD_PARTY_DIR}/VulkanSDK/bin/MacOS/glslangValidator)
-      add_compile_definitions("PICCOLO_VK_LAYER_PATH=${THIRD_PARTY_DIR}/VulkanSDK/bin/MacOS")
-      add_compile_definitions("PICCOLO_VK_ICD_FILENAMES=${THIRD_PARTY_DIR}/VulkanSDK/bin/MacOS/MoltenVK_icd.json")
+      find_path(PICCOLO_VULKAN_SDK include/vulkan/vulkan.h
+                HINTS "$ENV{VULKAN_SDK}" /usr/local)
+      if(EXISTS "${PICCOLO_VULKAN_SDK}/share/vulkan/icd.d/MoltenVK_icd.json" AND
+         EXISTS "${PICCOLO_VULKAN_SDK}/lib/libvulkan.1.dylib" AND
+         EXISTS "${PICCOLO_VULKAN_SDK}/bin/glslangValidator" AND
+         EXISTS "${PICCOLO_VULKAN_SDK}/share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json")
+          message(STATUS "Using macOS Vulkan SDK at ${PICCOLO_VULKAN_SDK}")
+          set(vulkan_include ${PICCOLO_VULKAN_SDK}/include)
+          set(vulkan_lib ${PICCOLO_VULKAN_SDK}/lib/libvulkan.1.dylib)
+          set(glslangValidator_executable ${PICCOLO_VULKAN_SDK}/bin/glslangValidator)
+          add_compile_definitions(PICCOLO_VK_PORTABILITY
+              "PICCOLO_VK_LAYER_PATH=${PICCOLO_VULKAN_SDK}/share/vulkan/explicit_layer.d"
+              "PICCOLO_VK_ICD_FILENAMES=${PICCOLO_VULKAN_SDK}/share/vulkan/icd.d/MoltenVK_icd.json")
+      else()
+          set(vulkan_lib ${THIRD_PARTY_DIR}/VulkanSDK/lib/MacOS/libvulkan.1.dylib)
+          set(glslangValidator_executable ${THIRD_PARTY_DIR}/VulkanSDK/bin/MacOS/glslangValidator)
+          add_compile_definitions("PICCOLO_VK_LAYER_PATH=${THIRD_PARTY_DIR}/VulkanSDK/bin/MacOS")
+          add_compile_definitions("PICCOLO_VK_ICD_FILENAMES=${THIRD_PARTY_DIR}/VulkanSDK/bin/MacOS/MoltenVK_icd.json")
+      endif()
     else()
       set(vulkan_lib ${THIRD_PARTY_DIR}/VulkanSDK/lib/Linux/libvulkan.so.1)
       set(glslangValidator_executable ${THIRD_PARTY_DIR}/VulkanSDK/bin/Linux/glslangValidator)
