@@ -1,148 +1,117 @@
 #include "runtime/function/framework/component/lua/lua_component.h"
+
 #include "runtime/core/base/macro.h"
 #include "runtime/function/framework/object/object.h"
+
+#include "runtime/function/framework/component/audio/audio_source_component.h"
+#include "runtime/resource/asset_manager/asset_manager.h"
+#include <string_view>
+
 namespace Piccolo
 {
-
-    bool find_component_field(std::weak_ptr<GObject>     game_object,
-                              const char*                field_name,
-                              Reflection::FieldAccessor& field_accessor,
-                              void*&                     target_instance)
+    namespace
     {
-        auto components = game_object.lock()->getComponents();
-
-        std::istringstream iss(field_name);
-        std::string        current_name;
-        std::getline(iss, current_name, '.');
-        auto component_iter = std::find_if(
-            components.begin(), components.end(), [current_name](auto c) { return c.getTypeName() == current_name; });
-        if (component_iter != components.end())
+        struct Member
         {
-            auto  meta           = Reflection::TypeMeta::newMetaFromName(current_name);
-            void* field_instance = component_iter->getPtr();
+            Reflection::TypeMeta owner_type;
+            void*                owner {nullptr};
+            std::string          name;
+        };
 
-            // find target field
-            while (std::getline(iss, current_name, '.'))
+        // Resolve only the owner. The last segment may name either a field or a method.
+        Member resolveMember(const std::shared_ptr<GObject>& object, const char* path)
+        {
+            if (!object || !path)
+                return {};
+
+            std::string_view remaining(path);
+            size_t dot = remaining.find('.');
+            if (dot == 0 || dot == std::string_view::npos)
+                return {};
+
+            const std::string type(remaining.substr(0, dot));
+            auto* component = object->findComponent(type);
+            if (!component)
+                return {};
+
+            void* owner = dynamic_cast<void*>(component);
+            auto  meta  = Reflection::TypeMeta::newMetaFromName(type);
+            for (;;)
             {
-                Reflection::FieldAccessor* fields;
-                int                        fields_count = meta.getFieldsList(fields);
-                auto                       field_iter   = std::find_if(
-                    fields, fields + fields_count, [current_name](auto f) { return f.getFieldName() == current_name; });
-                if (field_iter == fields + fields_count) // not found
+                remaining.remove_prefix(dot + 1);
+                dot = remaining.find('.');
+                std::string name(remaining.substr(0, dot));
+                if (name.empty())
+                    return {};
+                if (dot == std::string_view::npos)
+                    return {std::move(meta), owner, std::move(name)};
+
+                const auto field = meta.getFieldByName(name.c_str());
+                if (field.isReflectionPtr())
                 {
-                    delete[] fields;
-                    return false;
+                    auto target = field.getPointee(owner);
+                    if (!target.m_instance || !target.m_meta.isValid())
+                        return {};
+                    owner = target.m_instance;
+                    meta = std::move(target.m_meta);
                 }
-
-                field_accessor = *field_iter;
-                delete[] fields;
-
-                target_instance = field_instance;
-
-                // for next iteration
-                field_instance = field_accessor.get(target_instance);
-                field_accessor.getTypeMeta(meta);
+                else
+                {
+                    owner = field.get(owner);
+                    if (!owner || !field.getTypeMeta(meta))
+                        return {};
+                }
             }
-            return true;
         }
-        return false;
-    }
+
+        template<typename T>
+        T* resolveField(const std::shared_ptr<GObject>& object, const char* path)
+        {
+            static_assert(std::is_same_v<T, float> || std::is_same_v<T, bool>);
+            constexpr std::string_view expected = std::is_same_v<T, float> ? "float" : "bool";
+            auto member = resolveMember(object, path);
+            const auto field = member.owner_type.getFieldByName(member.name.c_str());
+            if (expected != field.getFieldTypeName())
+                return nullptr;
+            return static_cast<T*>(field.get(member.owner));
+        }
+
+        void reportInvalidMember(const char* path)
+        {
+            if (g_runtime_global_context.m_logger_system)
+                LOG_WARN("Unknown or incompatible Lua member '{}'", path ? path : "");
+        }
+    } // namespace
 
     template<typename T>
     void LuaComponent::set(std::weak_ptr<GObject> game_object, const char* name, T value)
     {
-        LOG_INFO(name);
-        Reflection::FieldAccessor field_accessor;
-        void*                     target_instance;
-        if (find_component_field(game_object, name, field_accessor, target_instance))
-        {
-            field_accessor.set(target_instance, &value);
-        }
+        auto object = game_object.lock();
+        if (auto* target = resolveField<T>(object, name))
+            object->setScriptField(*target, value);
         else
-        {
-            LOG_ERROR("Can't find target field.");
-        }
+            reportInvalidMember(name);
     }
 
     template<typename T>
     T LuaComponent::get(std::weak_ptr<GObject> game_object, const char* name)
     {
-
-        LOG_INFO(name);
-
-        Reflection::FieldAccessor field_accessor;
-        void*                     target_instance;
-        if (find_component_field(game_object, name, field_accessor, target_instance))
-        {
-            return *(T*)field_accessor.get(target_instance);
-        }
-        else
-        {
-            LOG_ERROR("Can't find target field.");
-        }
+        auto object = game_object.lock();
+        if (const auto* target = resolveField<T>(object, name))
+            return *target;
+        reportInvalidMember(name);
+        return T {};
     }
 
     void LuaComponent::invoke(std::weak_ptr<GObject> game_object, const char* name)
     {
-        LOG_INFO(name);
-
-        Reflection::TypeMeta meta;
-        void*                target_instance = nullptr;
-        std::string          method_name;
-
-        // get target instance and meta
-        std::string target_name(name);
-        size_t      pos = target_name.find_last_of('.');
-        method_name     = target_name.substr(pos + 1, target_name.size());
-        target_name     = target_name.substr(0, pos);
-
-        if (target_name.find_first_of('.') == target_name.npos)
-        {
-            // target is a component
-            auto components = game_object.lock()->getComponents();
-
-            auto component_iter = std::find_if(
-                components.begin(), components.end(), [target_name](auto c) { return c.getTypeName() == target_name; });
-            if (component_iter != components.end())
-            {
-                meta            = Reflection::TypeMeta::newMetaFromName(target_name);
-                target_instance = component_iter->getPtr();
-            }
-            else
-            {
-                LOG_ERROR("Cand find component");
-                return;
-            }
-        }
+        auto object = game_object.lock();
+        auto member = resolveMember(object, name);
+        const auto method = member.owner_type.getMethodByName(member.name.c_str());
+        if (method.isValid())
+            method.invoke(member.owner);
         else
-        {
-            Reflection::FieldAccessor field_accessor;
-            if (find_component_field(game_object, name, field_accessor, target_instance))
-            {
-                target_instance = field_accessor.get(target_instance);
-                field_accessor.getTypeMeta(meta);
-            }
-            else
-            {
-                LOG_ERROR("Can't find target field.");
-                return;
-            }
-        }
-
-        // invoke function
-        Reflection::MethodAccessor* methods;
-        size_t                      method_count = meta.getMethodsList(methods);
-        auto                        method_iter  = std::find_if(
-            methods, methods + method_count, [method_name](auto m) { return m.getMethodName() == method_name; });
-        if (method_iter != methods + method_count)
-        {
-            method_iter->invoke(target_instance);
-        }
-        else
-        {
-            LOG_ERROR("Cand find method");
-        }
-        delete[] methods;
+            reportInvalidMember(name);
     }
 
     void LuaComponent::postLoadResource(std::weak_ptr<GObject> parent_object)
@@ -150,15 +119,64 @@ namespace Piccolo
         m_parent_object = parent_object;
         m_lua_state.open_libraries(sol::lib::base);
         m_lua_state.set_function("set_float", &LuaComponent::set<float>);
+        m_lua_state.set_function("get_float", &LuaComponent::get<float>);
+        m_lua_state.set_function("set_bool", &LuaComponent::set<bool>);
         m_lua_state.set_function("get_bool", &LuaComponent::get<bool>);
         m_lua_state.set_function("invoke", &LuaComponent::invoke);
         m_lua_state["GameObject"] = m_parent_object;
+        if (m_script_file.empty())
+            return;
+        m_lua_state.open_libraries(sol::lib::math);
+        m_lua_state.set_function("play_clip", [parent_object](const std::string& path) {
+            const auto object = parent_object.lock();
+            auto* source = object ? object->tryGetComponent(AudioSourceComponent) : nullptr;
+            return source && source->playClip(path);
+        });
+        const auto file = g_runtime_global_context.m_asset_manager->getFullPath(m_script_file);
+        auto result = m_lua_state.safe_script_file(file.string(), sol::script_pass_on_error);
+        if (!result.valid())
+        {
+            sol::error error = result;
+            LOG_ERROR("Cannot load {} ({})", m_script_file, error.what());
+            return;
+        }
+        if (m_lua_state["on_interact"].get_type() == sol::type::function)
+            m_interact = m_lua_state["on_interact"];
+        if (m_lua_state["on_footstep"].get_type() == sol::type::function)
+            m_footstep = m_lua_state["on_footstep"];
+        if (!m_interact.valid() && !m_footstep.valid())
+            LOG_ERROR("Missing on_interact or on_footstep in {}", m_script_file);
     }
 
-    void LuaComponent::tick(float delta_time)
+    void LuaComponent::footstep(const char* side, float gait, bool landed)
     {
-        // LOG_INFO(m_lua_script);
-        m_lua_state.script(m_lua_script);
+        if (!m_footstep.valid())
+            return;
+        auto result = m_footstep(side, gait, landed);
+        if (!result.valid())
+        {
+            sol::error error = result;
+            LOG_ERROR("Footstep failed in {} ({})", m_script_file, error.what());
+        }
     }
 
+    bool LuaComponent::interact(const std::string& id, bool open)
+    {
+        if (!m_interact.valid())
+            return open;
+        auto result = m_interact(id, open);
+        if (!result.valid())
+        {
+            sol::error error = result;
+            LOG_ERROR("Interaction failed in {} ({})", m_script_file, error.what());
+            return open;
+        }
+        return result.get_type() == sol::type::boolean ? result.get<bool>() : open;
+    }
+
+    void LuaComponent::tick(float)
+    {
+        if (!m_lua_script.empty())
+            m_lua_state.script(m_lua_script);
+    }
 } // namespace Piccolo

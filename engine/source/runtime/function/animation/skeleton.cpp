@@ -2,144 +2,146 @@
 
 #include "runtime/core/math/math.h"
 
-#include "runtime/function/animation/utilities.h"
+#include "runtime/function/animation/animation_system.h"
+
+#include <algorithm>
+#include <cmath>
+#include <type_traits>
 
 namespace Piccolo
 {
-    Skeleton::~Skeleton() { delete[] m_bones; }
-
     void Skeleton::resetSkeleton()
     {
-        for (size_t i = 0; i < m_bone_count; i++)
-            m_bones[i].resetToInitialPose();
-    }
-
-    void Skeleton::buildSkeleton(const SkeletonData& skeleton_definition)
-    {
-        m_is_flat = skeleton_definition.is_flat;
-        if (m_bones != nullptr)
+        for (auto& bone : m_bones)
         {
-            delete[] m_bones;
-        }
-        if (!m_is_flat || !skeleton_definition.in_topological_order)
-        {
-            // LOG_ERROR
-            return;
-        }
-        m_bone_count = skeleton_definition.bones_map.size();
-        m_bones      = new Bone[m_bone_count];
-        for (size_t i = 0; i < m_bone_count; i++)
-        {
-            const RawBone bone_definition = skeleton_definition.bones_map[i];
-            Bone*         parent_bone     = find_by_index(m_bones, bone_definition.parent_index, i, m_is_flat);
-            m_bones[i].initialize(std::make_shared<RawBone>(bone_definition), parent_bone);
+            bone.resetToInitialPose();
+            bone.update();
         }
     }
 
-    void Skeleton::applyAnimation(const BlendStateWithClipData& blend_state)
+    void Skeleton::buildSkeleton(const SkeletonData& definition)
     {
-        if (!m_bones)
-        {
+        m_bones.clear();
+        m_poses.clear();
+        if (!definition.is_flat || !definition.in_topological_order)
             return;
-        }
-        resetSkeleton();
-        struct Pose
+
+        // Parent pointers stay stable until the next rebuild.
+        m_bones.resize(definition.bones_map.size());
+        m_poses.resize(m_bones.size());
+        for (size_t i = 0; i < m_bones.size(); ++i)
         {
-            Vector3 position {Vector3::ZERO};
-            Vector3 scale {Vector3::UNIT_SCALE};
-            Quaternion rotation {Quaternion::IDENTITY};
-            float weight {0.f};
+            const auto& bone = definition.bones_map[i];
+            const auto parent = static_cast<size_t>(bone.parent_index);
+            m_bones[i].initialize(bone, parent < i ? &m_bones[parent] : nullptr);
+        }
+    }
+
+    void Skeleton::applyAnimation(const BlendStateWithClipData& state)
+    {
+        for (int i = 0; i < state.clip_count && i < state.blend_clip.size() && i < state.blend_anim_skel_map.size() &&
+                        i < state.blend_weight.size() && i < state.blend_ratio.size(); ++i)
+            blendClip(state.blend_clip[i], state.blend_anim_skel_map[i], state.blend_weight[i].blend_weight,
+                      state.blend_ratio[i], 1.f);
+        applyPose();
+    }
+
+    void Skeleton::applyAnimation(const std::vector<AnimationLayer>& layers)
+    {
+        for (const auto& layer : layers)
+            if (layer.gain > 0.f)
+                blendClip(*layer.clip, *layer.map, layer.mask->enabled, layer.phase, layer.gain);
+        applyPose();
+    }
+
+    template<typename Weight>
+    void Skeleton::blendClip(const AnimationClip& clip, const AnimSkelMap& map, const std::vector<Weight>& weights,
+                             float phase, float gain)
+    {
+        if (clip.total_frame < 1 || !std::isfinite(phase))
+            return;
+        const float frame = std::clamp(phase, 0.f, 1.f) * (clip.total_frame - 1);
+        const size_t lo = static_cast<size_t>(std::floor(frame));
+        const float t = frame - lo;
+        const auto sample = [lo, t](const auto& keys, const Vector3& fallback) {
+            if (keys.empty())
+                return fallback;
+            if (lo >= keys.size() - 1)
+                return keys.back();
+            return Vector3::lerp(keys[lo], keys[lo + 1], t);
         };
-        std::vector<Pose> poses(m_bone_count);
-        for (int i = 0; i < blend_state.clip_count && i < blend_state.blend_clip.size() &&
-                        i < blend_state.blend_anim_skel_map.size() && i < blend_state.blend_weight.size() &&
-                        i < blend_state.blend_ratio.size(); ++i)
+        for (size_t j = 0; j < clip.node_channels.size() && j < map.convert.size(); ++j)
         {
-            const auto& clip = blend_state.blend_clip[i];
-            const auto& map = blend_state.blend_anim_skel_map[i].convert;
-            if (clip.total_frame < 1)
+            const size_t id = map.convert[j];
+            if (id >= m_poses.size() || id >= weights.size())
                 continue;
-            float frame = blend_state.blend_ratio[i] * (clip.total_frame - 1);
-            size_t lo = static_cast<size_t>(floor(frame));
-            float t = frame - lo;
-            for (size_t j = 0; j < clip.node_channels.size() && j < map.size(); ++j)
+            // Integer masks are switches. Float weights belong to the pre-expanded blend format.
+            const float weight = gain * (std::is_same_v<Weight, int> ? float(weights[id] != 0) : weights[id]);
+            const auto& c = clip.node_channels[j];
+            const auto& r = c.rotation_keys;
+            if (!(weight > 0.f) || (c.position_keys.empty() && r.empty() && c.scaling_keys.empty()))
+                continue;
+            const auto rotation = r.empty() ? Quaternion::IDENTITY : lo >= r.size() - 1 ? r.back() :
+                                  Quaternion::nLerp(t, r[lo], r[lo + 1], true);
+            const auto position = sample(c.position_keys, Vector3::ZERO);
+            const auto scale = sample(c.scaling_keys, Vector3::UNIT_SCALE);
+            auto& pose = m_poses[id];
+            if (pose.weight == 0.f)
             {
-                size_t id = map[j];
-                if (id >= poses.size() || id >= blend_state.blend_weight[i].blend_weight.size())
-                    continue;
-                float weight = blend_state.blend_weight[i].blend_weight[id];
-                const auto& c = clip.node_channels[j];
-                if (!(weight > 0.f) || c.position_keys.empty() || c.rotation_keys.empty() || c.scaling_keys.empty())
-                    continue;
-                auto sample = [lo, t](const auto& keys) {
-                    return Vector3::lerp(keys[std::min(lo, keys.size()-1)], keys[std::min(lo+1, keys.size()-1)], t);
-                };
-                const auto& r = c.rotation_keys;
-                auto rotation = Quaternion::nLerp(t, r[std::min(lo, r.size()-1)], r[std::min(lo+1, r.size()-1)], true);
-                auto& pose = poses[id];
-                pose.weight += weight;
-                float ratio = weight / pose.weight;
-                pose.rotation = Quaternion::nLerp(ratio, pose.rotation, rotation, true);
-                pose.position = Vector3::lerp(pose.position, sample(c.position_keys), ratio);
-                pose.scale = Vector3::lerp(pose.scale, sample(c.scaling_keys), ratio);
+                pose.rotation = rotation;
+                pose.position = position;
+                pose.scale = scale;
+                pose.weight = weight;
+                continue;
             }
+            pose.weight += weight;
+            const float ratio = weight / pose.weight;
+            pose.rotation = Quaternion::nLerp(ratio, pose.rotation, rotation, true);
+            pose.position = Vector3::lerp(pose.position, position, ratio);
+            pose.scale = Vector3::lerp(pose.scale, scale, ratio);
         }
-        for (int i = 0; i < m_bone_count; ++i)
+    }
+
+    void Skeleton::applyPose()
+    {
+        for (size_t i = 0; i < m_bones.size(); ++i)
         {
-            const auto& pose = poses[i];
-            m_bones[i].rotate(pose.rotation);
-            m_bones[i].scale(pose.scale);
-            m_bones[i].translate(pose.position);
-            m_bones[i].update();
+            auto& bone = m_bones[i];
+            auto& pose = m_poses[i];
+            bone.resetToInitialPose();
+            if (pose.weight > 0.f)
+            {
+                bone.rotate(pose.rotation);
+                bone.scale(pose.scale);
+                bone.translate(pose.position);
+                pose.weight = 0.f;
+            }
+            bone.update();
         }
     }
 
-    AnimationResult Skeleton::outputAnimationResult()
+    void Skeleton::outputAnimationResult(AnimationResult& result) const
     {
-        AnimationResult animation_result;
-        for (size_t i = 0; i < m_bone_count; i++)
+        result.node.resize(m_bones.size());
+        for (size_t i = 0; i < m_bones.size(); ++i)
         {
-            std::shared_ptr<AnimationResultElement> animation_result_element =
-                std::make_shared<AnimationResultElement>();
-            Bone* bone                      = &m_bones[i];
-            animation_result_element->index = bone->getID() + 1;
-            Vector3 temp_translation        = bone->_getDerivedPosition();
-
-            // TODO: the unit of the joint matrices is wrong
-            Vector3 temp_scale = bone->_getDerivedScale();
-
-            Quaternion temp_rotation = bone->_getDerivedOrientation();
-
-            // auto scale = bone->_getDerivedTScale();
-            // scale.x = 1.f / scale.x;
-            // scale.y = 1.f / scale.y;
-            // scale.z = 1.f / scale.z;
-
-            // auto revTmat = getMatrix(
-            //	-bone->_getDerivedTPosition(),
-            //	scale,
-            //	conjugate( bone->_getDerivedTOrientation())
-            //);
-            auto objMat =
-                Transform(bone->_getDerivedPosition(), bone->_getDerivedOrientation(), bone->_getDerivedScale())
-                    .getMatrix();
-
-            auto resMat = objMat * bone->_getInverseTpose();
-
-            animation_result_element->transform = resMat.toMatrix4x4_();
-
-            animation_result.node.push_back(*animation_result_element);
+            const auto& bone = m_bones[i];
+            auto& node = result.node[i];
+            node.index = bone.getID() + 1;
+            const auto matrix = Transform(bone._getDerivedPosition(), bone._getDerivedOrientation(),
+                                          bone._getDerivedScale()).getMatrix();
+            node.transform = (matrix * bone._getInverseTpose()).toMatrix4x4_();
         }
-        return animation_result;
     }
 
-    const Bone* Skeleton::getBones() const
+    AnimationResult Skeleton::outputAnimationResult() const
     {
-        return m_bones;
+        AnimationResult result;
+        outputAnimationResult(result);
+        return result;
     }
 
-    int32_t Skeleton::getBonesCount() const
-    {
-        return m_bone_count;
-    }
+    const Bone* Skeleton::getBones() const { return m_bones.empty() ? nullptr : m_bones.data(); }
+
+    int32_t Skeleton::getBonesCount() const { return static_cast<int32_t>(m_bones.size()); }
 } // namespace Piccolo

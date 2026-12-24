@@ -2,101 +2,64 @@
 #include "runtime/function/animation/animation_loader.h"
 
 #include "runtime/resource/asset_manager/asset_manager.h"
-#include "runtime/resource/res_type/data/animation_clip.h"
-#include "runtime/resource/res_type/data/skeleton_mask.h"
 
-#include "runtime/function/animation/utilities.h"
-#include "runtime/function/global/global_context.h"
-
-#include "_generated/serializer/all_serializer.h"
+#include <limits>
+#include <utility>
 
 namespace Piccolo
 {
     namespace
     {
-
-        // Serial
-        std::shared_ptr<RawBone> createBone(SkeletonData* skeleton_data, int parent_index)
+        template<typename T>
+        std::shared_ptr<T> loadData(const std::string& path)
         {
-            RawBone raw_bone;
-            raw_bone.index                    = skeleton_data->bones_map.size();
-            raw_bone.parent_index             = parent_index;
-            std::shared_ptr<RawBone> bone_ptr = std::make_shared<Piccolo::RawBone>();
-            *bone_ptr                         = raw_bone;
-            skeleton_data->bones_map.push_back(*bone_ptr);
-            return bone_ptr;
-        }
-
-        AnimSkelMap buildAnimSkelMap(const AnimNodeMap& anim, const SkeletonData& skeleton)
-        {
-            AnimSkelMap anim_skel_map;
-            for (std::string iter : anim.convert)
-            {
-                anim_skel_map.convert.push_back(find_index_by_name(skeleton, iter));
-            }
-            return anim_skel_map;
-        }
-
-        void addBoneBind(MeshData& mesh_bind, size_t bone_index, size_t vertex_index, float weight)
-        {
-            bone_index++;
-            // 			if (!mesh_bind.bind[vertex_index])
-            // 				mesh_bind.bind[vertex_index] = std::make_shared<SkeletonBinding>();
-            SkeletonBinding& vertex_binding = mesh_bind.bind[vertex_index];
-            if (vertex_binding.index0 == 0)
-            {
-                vertex_binding.index0  = bone_index;
-                vertex_binding.weight0 = weight;
-                return;
-            }
-            if (vertex_binding.index1 == 0)
-            {
-                vertex_binding.index1  = bone_index;
-                vertex_binding.weight1 = weight;
-                return;
-            }
-            if (vertex_binding.index2 == 0)
-            {
-                vertex_binding.index2  = bone_index;
-                vertex_binding.weight2 = weight;
-                return;
-            }
-            if (vertex_binding.index3 == 0)
-            {
-                vertex_binding.index3  = bone_index;
-                vertex_binding.weight3 = weight;
-                return;
-            }
-            // LOG_ERROR
+            auto data = std::make_shared<T>();
+            if (!g_runtime_global_context.m_asset_manager->loadAsset(path, *data))
+                return nullptr;
+            return data;
         }
     } // namespace
 
-    std::shared_ptr<Piccolo::AnimationClip> AnimationLoader::loadAnimationClipData(std::string animation_clip_url)
+    std::shared_ptr<AnimationClip> AnimationLoader::loadAnimationClipData(const std::string& path)
     {
-        AnimationAsset animation_clip;
-        g_runtime_global_context.m_asset_manager->loadAsset(animation_clip_url, animation_clip);
-        return std::make_shared<Piccolo::AnimationClip>(animation_clip.clip_data);
+        AnimationAsset asset;
+        if (!g_runtime_global_context.m_asset_manager->loadAsset(path, asset) || asset.clip_data.total_frame < 1 ||
+            asset.clip_data.node_channels.empty() ||
+            (asset.clip_data.node_count != 0 && asset.clip_data.node_count != asset.clip_data.node_channels.size()))
+            return nullptr;
+        return std::make_shared<AnimationClip>(std::move(asset.clip_data));
     }
 
-    std::shared_ptr<Piccolo::SkeletonData> AnimationLoader::loadSkeletonData(std::string skeleton_data_url)
+    std::shared_ptr<SkeletonData> AnimationLoader::loadSkeletonData(const std::string& path)
     {
-        SkeletonData data;
-        g_runtime_global_context.m_asset_manager->loadAsset(skeleton_data_url, data);
-        return std::make_shared<Piccolo::SkeletonData>(data);
+        auto data = loadData<SkeletonData>(path);
+        if (!data || !data->is_flat || !data->in_topological_order || data->bones_map.empty())
+            return nullptr;
+        // Mesh joints address the flat array directly; a forward parent would silently become a root.
+        for (size_t i = 0; i < data->bones_map.size(); ++i)
+        {
+            const auto& bone = data->bones_map[i];
+            const int parent = bone.parent_index;
+            const bool root = parent == -1 || parent == std::numeric_limits<int>::max() || (i == 0 && parent == 0);
+            if (bone.index != i || (!root && (parent < 0 || static_cast<size_t>(parent) >= i)))
+                return nullptr;
+        }
+        return data;
     }
 
-    std::shared_ptr<Piccolo::AnimSkelMap> AnimationLoader::loadAnimSkelMap(std::string anim_skel_map_url)
+    std::shared_ptr<AnimSkelMap> AnimationLoader::loadAnimSkelMap(const std::string& path)
     {
-        AnimSkelMap data;
-        g_runtime_global_context.m_asset_manager->loadAsset(anim_skel_map_url, data);
-        return std::make_shared<Piccolo::AnimSkelMap>(data);
+        auto data = loadData<AnimSkelMap>(path);
+        if (!data || data->convert.empty())
+            return nullptr;
+        return data;
     }
 
-    std::shared_ptr<Piccolo::BoneBlendMask> AnimationLoader::loadSkeletonMask(std::string skeleton_mask_file_url)
+    std::shared_ptr<BoneBlendMask> AnimationLoader::loadSkeletonMask(const std::string& path)
     {
-        BoneBlendMask data;
-        g_runtime_global_context.m_asset_manager->loadAsset(skeleton_mask_file_url, data);
-        return std::make_shared<Piccolo::BoneBlendMask>(data);
+        auto data = loadData<BoneBlendMask>(path);
+        if (!data || data->skeleton_file_path.empty())
+            return nullptr;
+        return data;
     }
-
 } // namespace Piccolo

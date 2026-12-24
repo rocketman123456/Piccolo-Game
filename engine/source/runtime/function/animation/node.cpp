@@ -217,29 +217,17 @@ namespace Piccolo
     //---------------------------------------------------------------------
     Bone::Bone() : Node(std::string()) {}
 
-    void Bone::initialize(std::shared_ptr<RawBone> definition, Bone* parent_bone)
+    void Bone::initialize(const RawBone& definition, Bone* parent_bone)
     {
-        m_definition = definition;
-
-        if (definition)
-        {
-            m_name = definition->name;
-            setOrientation(definition->binding_pose.m_rotation);
-            setPosition(definition->binding_pose.m_position);
-            setScale(definition->binding_pose.m_scale);
-            m_inverse_Tpose = definition->tpose_matrix;
-            setAsInitialPose();
-        }
+        m_id = definition.index;
+        m_name = definition.name;
+        setOrientation(definition.binding_pose.m_rotation);
+        setPosition(definition.binding_pose.m_position);
+        setScale(definition.binding_pose.m_scale);
+        m_inverse_Tpose = definition.tpose_matrix;
+        setAsInitialPose();
         m_parent = parent_bone;
     }
 
-    //---------------------------------------------------------------------
-    size_t Bone::getID(void) const
-    {
-        if (m_definition)
-        {
-            return m_definition->index;
-        }
-        return std::numeric_limits<size_t>().max();
-    }
+    size_t Bone::getID(void) const { return m_id; }
 } // namespace Piccolo

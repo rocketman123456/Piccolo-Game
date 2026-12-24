@@ -35,7 +35,7 @@ namespace Piccolo
         REFLECTION_BODY(BlendState);
 
     public:
-        int                      clip_count;
+        int                      clip_count {0};
         std::vector<std::string> blend_clip_file_path;
         std::vector<float>       blend_clip_file_length;
         std::vector<std::string> blend_anim_skel_map_path;

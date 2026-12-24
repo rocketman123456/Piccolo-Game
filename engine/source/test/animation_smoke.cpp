@@ -1,11 +1,198 @@
+#include "runtime/function/animation/animation_system.h"
 #include "runtime/function/animation/skeleton.h"
-#include "runtime/resource/res_type/data/skeleton_data.h"
+#include "runtime/function/animation/utilities.h"
+#include "runtime/function/framework/component/animation/animation_component.h"
+#include "runtime/engine.h"
+#include "runtime/function/framework/component/lua/lua_component.h"
+#include "runtime/function/framework/object/object.h"
+#include "runtime/resource/asset_manager/asset_manager.h"
+#include "runtime/resource/config_manager/config_manager.h"
 
+#include <chrono>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <limits>
 #include <stdexcept>
 
 using namespace Piccolo;
+
+static void checkContacts(const AnimationComponentRes& res, const std::string& path)
+{
+    std::ofstream(path) << R"lua(
+        contacts = ''
+        function on_footstep(side, gait, landed)
+            assert(gait > 0 and not landed)
+            contacts = contacts .. side
+        end
+        function on_interact(id, open)
+            return contacts == id
+        end
+    )lua";
+    auto registry = std::make_shared<entt::registry>();
+    const auto entity = registry->create();
+    auto object = std::make_shared<GObject>(registry, entity);
+    auto& animation = registry->emplace<AnimationComponent>(entity);
+    Serializer::read(Json::object {{"animation_res", Serializer::write(res)}}, animation);
+    animation.postLoadResource(object);
+    auto& lua = registry->emplace<LuaComponent>(entity);
+    Serializer::read(Json::object {{"script_file", path}}, lua);
+    lua.postLoadResource(object);
+    std::filesystem::remove(path);
+    g_is_editor_mode = true;
+    animation.setLocomotionRatio(1.f);
+    animation.seek(.25f);
+    animation.tick(.25f);
+    g_is_editor_mode = false;
+    animation.seek(.25f);
+    animation.tick(.25f);
+    animation.tick(.5f);
+    animation.seek(1.f);
+    animation.tick(.125f);
+    animation.tick(1.5f);
+    if (!lua.interact("rightleftright", false))
+        throw std::runtime_error("Incorrect step order, repeated wrap, preview sound or stale steps after a hitch");
+}
+
+static void checkPlayback(const SkeletonData& rig, const AnimationClip& clip)
+{
+    auto& assets = *g_runtime_global_context.m_asset_manager;
+    const auto base = (std::filesystem::temp_directory_path() /
+                       ("piccolo-pose-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))).string();
+    AnimationComponentRes res;
+    res.skeleton_file_path = base + ".skeleton.json";
+    res.frame_position = .125f;
+    AnimationAsset asset;
+    asset.clip_data = clip;
+    auto& channel = asset.clip_data.node_channels.front();
+    channel.rotation_keys.clear();
+    channel.scaling_keys.clear();
+    AnimSkelMap map;
+    map.convert = {0};
+    BoneBlendMask mask;
+    mask.skeleton_file_path = res.skeleton_file_path;
+    mask.enabled = {1};
+    auto& state = res.blend_state;
+    state.clip_count = 2;
+    state.blend_clip_file_path.assign(3, base + ".animation_clip.json");
+    state.blend_clip_file_length = {2.f, 1.f, .5f};
+    state.blend_weight = {1.f, 1.f, 1.f};
+    state.blend_ratio = {0.f, .25f, 0.f};
+    state.blend_anim_skel_map_path.assign(3, base + ".skeleton_map.json");
+    state.blend_mask_file_path.assign(3, base + ".skeleton_mask.json");
+    if (!assets.saveAsset(rig, res.skeleton_file_path) || !assets.saveAsset(asset, state.blend_clip_file_path[0]) ||
+        !assets.saveAsset(map, state.blend_anim_skel_map_path[0]) || !assets.saveAsset(mask, state.blend_mask_file_path[0]))
+        throw std::runtime_error("Could not write playback fixtures");
+    auto invalidRig = rig;
+    invalidRig.bones_map[0].parent_index = 1;
+    const auto invalidPath = base + ".invalid.skeleton.json";
+    if (!assets.saveAsset(invalidRig, invalidPath) || AnimationManager::tryLoadSkeleton(invalidPath))
+        throw std::runtime_error("Forward bone parent accepted");
+    std::filesystem::remove(invalidPath);
+    AnimationComponent animation;
+    Serializer::read(Json::object {{"animation_res", Serializer::write(res)}}, animation);
+    if (!animation.validateResource())
+        throw std::runtime_error("Valid layers rejected");
+    animation.postLoadResource({});
+    std::filesystem::remove(res.skeleton_file_path);
+    std::filesystem::remove(state.blend_clip_file_path[0]);
+    std::filesystem::remove(state.blend_anim_skel_map_path[0]);
+    std::filesystem::remove(state.blend_mask_file_path[0]);
+    const auto saved = Serializer::write(animation);
+    auto expect = [&](float x) {
+        const auto& nodes = animation.getResult().node;
+        if (nodes.size() != 1 || !(std::abs(Matrix4x4(nodes[0].transform).m_mat[0][3] - x) < .0001f))
+            throw std::runtime_error("Incorrect sampled translation, expected " + std::to_string(x));
+    };
+    expect(.5f);
+    animation.tick(.25f);
+    expect(.875f); // Two independent phases: .25 and .625, translated by 2 units per cycle.
+    animation.setPaused(true);
+    animation.seek(1.f);
+    const auto revision = animation.poseRevision();
+    animation.tick(.5f);
+    expect(2.f);
+    if (revision != animation.poseRevision())
+        throw std::runtime_error("Paused pose marked dirty");
+    animation.soloLayer(1);
+    animation.setPlaybackSpeed(-2.f);
+    animation.setPaused(false);
+    animation.tick(.625f);
+    expect(1.5f);
+    if (saved != Serializer::write(animation))
+        throw std::runtime_error("Preview changed the authored animation");
+    std::string error;
+    state.blend_clip_file_length[0] = 0.f;
+    if (animation.setBlend(state, false, error) || error.empty() || saved != Serializer::write(animation))
+        throw std::runtime_error("Failed edit replaced the live blend");
+    expect(1.5f);
+    state.blend_clip_file_length[0] = 2.f;
+    if (!animation.setBlend(state, false, error) || !error.empty())
+        throw std::runtime_error("Could not recover after invalid duration");
+    expect(1.5f);
+    mask.enabled.clear();
+    auto incomplete = state;
+    incomplete.blend_mask_file_path[1] = base + ".short.skeleton_mask.json";
+    if (!assets.saveAsset(mask, incomplete.blend_mask_file_path[1]) || animation.setBlend(incomplete, false, error))
+        throw std::runtime_error("Incomplete mask replaced a valid pose");
+    std::filesystem::remove(incomplete.blend_mask_file_path[1]);
+    expect(1.5f);
+    auto truncated = state;
+    truncated.blend_ratio.resize(1);
+    if (animation.setBlend(truncated, false, error))
+        throw std::runtime_error("Incomplete layer arrays accepted");
+    if (animation.setBlend(state, true, error))
+        throw std::runtime_error("Two-layer locomotion accepted");
+    state.clip_count = 3;
+    if (!animation.setBlend(state, true, error))
+        throw std::runtime_error(error);
+    checkContacts(animation.resource(), base + ".lua");
+    animation.resetPlayback();
+    animation.previewGait(1.5f);
+    animation.seek(0.f);
+    animation.tick(.25f);
+    expect(.75f);
+    if (animation.layers()[1].phase != animation.layers()[2].phase)
+        throw std::runtime_error("Walk and run lost synchronization");
+    animation.setPaused(true);
+    animation.previewGait(.5f);
+    expect(.5f);
+    animation.setLayerTiming(0, 2.f, 0.f, 0.f);
+    expect(.75f);
+    animation.setStartPosition(.25f);
+    expect(1.f);
+    AnimationComponent restored;
+    Serializer::read(Serializer::write(animation), restored);
+    restored.postLoadResource({});
+    if (restored.paused() || restored.gait() != 0.f || restored.resource().blend_state.blend_weight[0] != 0.f ||
+        restored.resource().frame_position != .25f || restored.layers()[1].phase != .5f)
+        throw std::runtime_error("Animation settings failed to round trip independently of preview");
+}
+
+static void checkClipReload(const AnimationClip& clip)
+{
+    auto& context = g_runtime_global_context;
+    const auto path = (std::filesystem::temp_directory_path() /
+                       ("piccolo-clip-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
+                        ".animation_clip.json")).string();
+    if (AnimationManager::tryLoadAnimation(path))
+        throw std::runtime_error("Missing clip was loaded");
+    AnimationAsset asset;
+    asset.clip_data = clip;
+    if (!context.m_asset_manager->saveAsset(asset, path))
+        throw std::runtime_error("Cannot create animation fixture");
+    const auto old = AnimationManager::tryLoadAnimation(path);
+    if (!old)
+        throw std::runtime_error("Failed animation load poisoned the cache");
+    ++asset.clip_data.total_frame;
+    if (!context.m_asset_manager->saveAsset(asset, path))
+        throw std::runtime_error("Cannot replace animation fixture");
+    AnimationManager::clearCache();
+    const auto fresh = AnimationManager::tryLoadAnimation(path);
+    std::filesystem::remove(path);
+    if (!fresh || fresh->total_frame != asset.clip_data.total_frame || old->total_frame != clip.total_frame)
+        throw std::runtime_error("Reload missed the change or modified the active clip");
+}
 
 int main()
 {
@@ -39,4 +226,35 @@ int main()
     if (std::abs(first.getBones()[0]._getDerivedPosition().x - 1.5f) > 0.001f ||
         std::abs(second.getBones()[0]._getDerivedPosition().x - 2.f) > 0.001f)
         throw std::runtime_error("Independent poses or interpolation failed");
+
+    AnimationResult output;
+    first.outputAnimationResult(output);
+    if (output.node.size() != 1 || output.node[0].index != 1 ||
+        std::abs(Matrix4x4(output.node[0].transform).m_mat[0][3] - 1.5f) > 0.001f)
+        throw std::runtime_error("Wrong skinned joint or transform");
+    first.resetSkeleton();
+    if (first.getBones()[0]._getDerivedPosition() != Vector3::ZERO)
+        throw std::runtime_error("Reset retained a previous derived pose");
+    Bone bones[1];
+    std::vector<std::shared_ptr<RawBone>> raw {std::make_shared<RawBone>()};
+    if (find_by_index(bones, -1, 1, true) || find_by_index(raw, -1, true) || find_by_index(raw, 1, true) ||
+        find_by_index(raw, 0, true) != raw.front())
+        throw std::runtime_error("Invalid flat bone lookup");
+    first.applyAnimation(state);
+    state.blend_weight[2].blend_weight[0] = 0.f;
+    first.applyAnimation(state);
+    first.outputAnimationResult(output);
+    if (output.node.size() != 1 || std::abs(Matrix4x4(output.node[0].transform).m_mat[0][3]) > 0.001f)
+        throw std::runtime_error("Masked pose retained a previous frame");
+    first.buildSkeleton({});
+    first.outputAnimationResult(output);
+    if (!output.node.empty() || first.getBonesCount() != 0)
+        throw std::runtime_error("Failed rebuild retained stale joints");
+    auto& context = g_runtime_global_context;
+    context.m_logger_system = std::make_shared<LogSystem>();
+    context.m_config_manager = std::make_shared<ConfigManager>();
+    context.m_asset_manager = std::make_shared<AssetManager>();
+    checkPlayback(rig, state.blend_clip[1]);
+    checkClipReload(state.blend_clip[1]);
+    context.m_logger_system.reset();
 }

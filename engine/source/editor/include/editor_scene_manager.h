@@ -55,6 +55,8 @@ namespace Piccolo
         GObjectID getSelectedObjectID() { return m_selected_gobject_id; };
         Matrix4x4 getSelectedObjectMatrix() { return m_selected_object_matrix; }
         EditorAxisMode getEditorAxisMode() { return m_axis_mode; }
+        void setAxisHidden(bool hidden);
+        bool axisHidden() const { return m_axis_hidden; }
 
         void setSelectedObjectID(GObjectID selected_gobject_id) { m_selected_gobject_id = selected_gobject_id; };
         void setSelectedObjectMatrix(Matrix4x4 new_object_matrix) { m_selected_object_matrix = new_object_matrix; }
@@ -73,5 +75,6 @@ namespace Piccolo
         size_t m_selected_axis{ 3 };
 
         bool   m_is_show_axis = true;
+        bool   m_axis_hidden {false};
     };
 }

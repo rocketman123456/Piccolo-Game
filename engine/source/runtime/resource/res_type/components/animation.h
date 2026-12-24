@@ -38,11 +38,7 @@ namespace Piccolo
         BlendState  blend_state;
         // Optional idle, walk and run slots in that order.
         bool locomotion {false};
-        // animation to skeleton map
-        float       frame_position; // 0-1
-
-        META(Disable)
-        AnimationResult animation_result;
+        float frame_position {0.f}; // Normalized start offset shared by all layers.
     };
 
 } // namespace Piccolo

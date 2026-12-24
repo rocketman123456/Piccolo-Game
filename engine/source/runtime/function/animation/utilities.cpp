@@ -6,15 +6,10 @@ namespace Piccolo
 {
     Bone* find_by_index(Bone* bones, int key, int size, bool is_flat)
     {
-        if (key == std::numeric_limits<int>::max())
+        if (key < 0 || key == std::numeric_limits<int>::max())
             return nullptr;
         if (is_flat)
-        {
-            if (key >= size)
-                return nullptr;
-            else
-                return &bones[key];
-        }
+            return key < size ? &bones[key] : nullptr;
         else
         {
             for (int i = 0; i < size; i++)
@@ -28,12 +23,10 @@ namespace Piccolo
 
     std::shared_ptr<RawBone> find_by_index(std::vector<std::shared_ptr<RawBone>>& bones, int key, bool is_flat)
     {
-        if (key == std::numeric_limits<int>::max())
+        if (key < 0 || key == std::numeric_limits<int>::max())
             return nullptr;
         if (is_flat)
-        {
-            return bones[key];
-        }
+            return static_cast<size_t>(key) < bones.size() ? bones[key] : nullptr;
         else
         {
             const auto it = std::find_if(bones.begin(), bones.end(), [&](const auto& i) { return i->index == key; });

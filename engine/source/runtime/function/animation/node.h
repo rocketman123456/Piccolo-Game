@@ -5,6 +5,8 @@
 
 #include "runtime/resource/res_type/data/skeleton_data.h"
 
+#include <limits>
+
 namespace Piccolo
 {
     class Node
@@ -104,12 +106,11 @@ namespace Piccolo
         friend class LoDSkeleton;
 
     protected:
-        std::shared_ptr<RawBone> m_definition {};
-        // physics simulation and actor status
+        size_t m_id {std::numeric_limits<size_t>::max()};
 
     public:
         Bone();
-        void initialize(std::shared_ptr<RawBone> definition, Bone* parent_bone);
+        void initialize(const RawBone& definition, Bone* parent_bone);
 
         size_t getID(void) const;
     };

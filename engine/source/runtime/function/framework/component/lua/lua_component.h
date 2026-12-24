@@ -15,6 +15,10 @@ namespace Piccolo
         void postLoadResource(std::weak_ptr<GObject> parent_object) override;
 
         void tick(float delta_time) override;
+        bool hasScriptFile() const { return !m_script_file.empty(); }
+        bool hasInteraction() const { return m_interact.valid(); }
+        void footstep(const char* side, float gait, bool landed);
+        bool interact(const std::string& id, bool open);
 
         template<typename T>
         static void set(std::weak_ptr<GObject> game_object, const char* name, T value);
@@ -27,5 +31,9 @@ namespace Piccolo
         sol::state m_lua_state;
         META(Enable)
         std::string m_lua_script;
+        META(Enable)
+        std::string m_script_file;
+        sol::protected_function m_interact;
+        sol::protected_function m_footstep;
     };
 } // namespace Piccolo

@@ -18,6 +18,7 @@ namespace Piccolo
     class PiccoloEditor;
     class WindowSystem;
     class RenderSystem;
+    class AnimationComponent;
 
     class EditorUI : public WindowUI
     {
@@ -38,12 +39,14 @@ namespace Piccolo
         void showEditorFileContentWindow(bool* p_open);
         void showEditorGameWindow(bool* p_open);
         void showEditorDetailWindow(bool* p_open);
+        void drawAnimation(AnimationComponent& animation);
 
         void setUIColorStyle();
 
     public:
         virtual void initialize(WindowUIInitInfo init_info) override final;
         virtual void preRender() override final;
+        bool              m_animated_only {};
 
     private:
         std::unordered_map<std::string, std::function<void(std::string, void*)>> m_editor_ui_creator;

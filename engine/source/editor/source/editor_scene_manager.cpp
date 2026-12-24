@@ -8,6 +8,7 @@
 #include "runtime/core/base/macro.h"
 
 #include "runtime/engine.h"
+#include "runtime/function/framework/component/animation/animation_component.h"
 #include "runtime/function/framework/component/transform/transform_component.h"
 #include "runtime/function/framework/level/level.h"
 #include "runtime/function/framework/world/world_manager.h"
@@ -204,6 +205,14 @@ namespace Piccolo
                 break;
         }
         return axis_mesh;
+    }
+
+    void EditorSceneManager::setAxisHidden(bool hidden)
+    {
+        m_axis_hidden = hidden;
+        m_selected_axis = 3;
+        g_editor_global_context.m_render_system->setSelectedAxis(m_selected_axis);
+        drawSelectedEntityAxis();
     }
 
     void EditorSceneManager::drawSelectedEntityAxis()

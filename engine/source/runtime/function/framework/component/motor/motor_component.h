@@ -39,6 +39,8 @@ namespace Piccolo
 
         float getSpeedRatio() const { return m_move_speed_ratio; }
         bool  getIsMoving() const { return m_is_moving; }
+        bool  isGrounded() const { return m_jump_state == JumpState::idle; }
+        bool  justLanded() const { return m_just_landed; }
 
         META(Enable)
         void getOffStuckDead();
@@ -64,6 +66,7 @@ namespace Piccolo
 
         MotorState m_motor_state {MotorState::moving};
         JumpState  m_jump_state {JumpState::idle};
+        bool       m_just_landed {false};
 
         ControllerType m_controller_type {ControllerType::none};
         Controller*    m_controller {nullptr};

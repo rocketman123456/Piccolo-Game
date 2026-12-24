@@ -1,9 +1,9 @@
 #include "runtime/function/animation/animation_system.h"
 
-#include "resource/res_type/data/skeleton_mask.h"
-
 #include "runtime/function/animation/animation_loader.h"
-#include "runtime/function/animation/skeleton.h"
+
+#include <cmath>
+#include <filesystem>
 
 namespace Piccolo
 {
@@ -12,141 +12,102 @@ namespace Piccolo
     std::map<std::string, std::shared_ptr<AnimSkelMap>>   AnimationManager::m_animation_skeleton_map_cache;
     std::map<std::string, std::shared_ptr<BoneBlendMask>> AnimationManager::m_skeleton_mask_cache;
 
-    std::shared_ptr<SkeletonData> AnimationManager::tryLoadSkeleton(std::string file_path)
+    namespace
     {
-        std::shared_ptr<SkeletonData> res;
-        AnimationLoader               loader;
-        auto                          found = m_skeleton_definition_cache.find(file_path);
-        if (found == m_skeleton_definition_cache.end())
+        template<typename T>
+        std::shared_ptr<T> loadCached(std::map<std::string, std::shared_ptr<T>>& cache,
+                                      const std::string& path,
+                                      std::shared_ptr<T> (*load)(const std::string&))
         {
-            res = loader.loadSkeletonData(file_path);
-            m_skeleton_definition_cache.emplace(file_path, res);
+            const auto found = cache.find(path);
+            if (found != cache.end())
+                return found->second;
+            auto data = load(path);
+            if (data)
+                cache.emplace(path, data);
+            return data;
         }
-        else
-        {
-            res = found->second;
-        }
-        return res;
+    } // namespace
+
+    void AnimationManager::clearCache()
+    {
+        m_skeleton_definition_cache.clear();
+        m_animation_data_cache.clear();
+        m_animation_skeleton_map_cache.clear();
+        m_skeleton_mask_cache.clear();
     }
 
-    std::shared_ptr<AnimationClip> AnimationManager::tryLoadAnimation(std::string file_path)
+    std::shared_ptr<SkeletonData> AnimationManager::tryLoadSkeleton(const std::string& path)
     {
-        std::shared_ptr<AnimationClip> res;
-        AnimationLoader                loader;
-        auto                           found = m_animation_data_cache.find(file_path);
-        if (found == m_animation_data_cache.end())
-        {
-            res = loader.loadAnimationClipData(file_path);
-            m_animation_data_cache.emplace(file_path, res);
-        }
-        else
-        {
-            res = found->second;
-        }
-        return res;
+        return loadCached(m_skeleton_definition_cache, path, &AnimationLoader::loadSkeletonData);
     }
 
-    std::shared_ptr<AnimSkelMap> AnimationManager::tryLoadAnimationSkeletonMap(std::string file_path)
+    std::shared_ptr<AnimationClip> AnimationManager::tryLoadAnimation(const std::string& path)
     {
-        std::shared_ptr<AnimSkelMap> res;
-        AnimationLoader              loader;
-        auto                         found = m_animation_skeleton_map_cache.find(file_path);
-        if (found == m_animation_skeleton_map_cache.end())
-        {
-            res = loader.loadAnimSkelMap(file_path);
-            m_animation_skeleton_map_cache.emplace(file_path, res);
-        }
-        else
-        {
-            res = found->second;
-        }
-        return res;
+        return loadCached(m_animation_data_cache, path, &AnimationLoader::loadAnimationClipData);
     }
 
-    std::shared_ptr<BoneBlendMask> AnimationManager::tryLoadSkeletonMask(std::string file_path)
+    std::shared_ptr<AnimSkelMap> AnimationManager::tryLoadAnimationSkeletonMap(const std::string& path)
     {
-        std::shared_ptr<BoneBlendMask> res;
-        AnimationLoader                loader;
-        auto                           found = m_skeleton_mask_cache.find(file_path);
-        if (found == m_skeleton_mask_cache.end())
-        {
-            res = loader.loadSkeletonMask(file_path);
-            m_skeleton_mask_cache.emplace(file_path, res);
-        }
-        else
-        {
-            res = found->second;
-        }
-        return res;
+        return loadCached(m_animation_skeleton_map_cache, path, &AnimationLoader::loadAnimSkelMap);
     }
 
-    BlendStateWithClipData AnimationManager::getBlendStateWithClipData(const BlendState& blend_state)
+    std::shared_ptr<BoneBlendMask> AnimationManager::tryLoadSkeletonMask(const std::string& path)
     {
+        return loadCached(m_skeleton_mask_cache, path, &AnimationLoader::loadSkeletonMask);
+    }
 
-        for (auto animation_file_path : blend_state.blend_clip_file_path)
-        {
-            tryLoadAnimation(animation_file_path);
-        }
-        for (auto anim_skel_map_path : blend_state.blend_anim_skel_map_path)
-        {
-            tryLoadAnimationSkeletonMap(anim_skel_map_path);
-        }
-        for (auto skeleton_mask_path : blend_state.blend_mask_file_path)
-        {
-            tryLoadSkeletonMask(skeleton_mask_path);
-        }
+    bool AnimationManager::loadBlendLayers(const BlendState& state, const std::string& skeleton_path, bool locomotion,
+                                           std::string& error, std::vector<AnimationLayer>* layers)
+    {
+        error.clear();
+        const int count = state.clip_count;
+        auto reject = [&](std::string message) {
+            error = std::move(message);
+            return false;
+        };
+        if (count <= 0 || state.blend_clip_file_path.size() < count || state.blend_mask_file_path.size() < count ||
+            state.blend_anim_skel_map_path.size() < count || state.blend_weight.size() < count ||
+            state.blend_ratio.size() < count || state.blend_clip_file_length.size() < count)
+            return reject("Incomplete animation layers");
+        if (locomotion && count != 3)
+            return reject("Locomotion requires idle, walk and run layers");
+        const auto skeleton = tryLoadSkeleton(skeleton_path);
+        if (!skeleton)
+            return reject("Cannot load skeleton: " + skeleton_path);
 
-        BlendStateWithClipData blend_state_with_clip_data;
-        blend_state_with_clip_data.clip_count  = blend_state.clip_count;
-        blend_state_with_clip_data.blend_ratio = blend_state.blend_ratio;
-        for (const auto& iter : blend_state.blend_clip_file_path)
+        std::vector<AnimationLayer> resolved;
+        if (layers)
+            resolved.reserve(count);
+        for (int i = 0; i < count; ++i)
         {
-            blend_state_with_clip_data.blend_clip.push_back(*m_animation_data_cache[iter]);
+            const auto& path = state.blend_clip_file_path[i];
+            if (!std::isfinite(state.blend_clip_file_length[i]) || state.blend_clip_file_length[i] <= 0.f ||
+                !std::isfinite(state.blend_weight[i]) || state.blend_weight[i] < 0.f ||
+                !std::isfinite(state.blend_ratio[i]) || state.blend_ratio[i] < 0.f || state.blend_ratio[i] > 1.f)
+                return reject("Invalid duration, weight or start phase: " + path);
+            AnimationLayer layer;
+            layer.clip = tryLoadAnimation(path);
+            layer.map  = tryLoadAnimationSkeletonMap(state.blend_anim_skel_map_path[i]);
+            layer.mask = tryLoadSkeletonMask(state.blend_mask_file_path[i]);
+            if (!layer.clip || !layer.map || !layer.mask)
+                return reject("Cannot load clip, map or mask: " + path);
+            if (layer.mask->skeleton_file_path != skeleton_path &&
+                std::filesystem::path(layer.mask->skeleton_file_path).lexically_normal() !=
+                    std::filesystem::path(skeleton_path).lexically_normal())
+                return reject("Mask belongs to a different skeleton: " + state.blend_mask_file_path[i]);
+            if (layer.mask->enabled.size() < skeleton->bones_map.size())
+                return reject("Incomplete bone mask: " + state.blend_mask_file_path[i]);
+            if (layer.clip->node_channels.size() != layer.map->convert.size())
+                return reject("Clip does not match the channel map: " + path);
+            for (int bone : layer.map->convert)
+                if (bone >= 0 && static_cast<size_t>(bone) >= skeleton->bones_map.size())
+                    return reject("Channel map references an unknown bone: " + state.blend_anim_skel_map_path[i]);
+            if (layers)
+                resolved.emplace_back(std::move(layer));
         }
-        for (const auto& iter : blend_state.blend_anim_skel_map_path)
-        {
-            blend_state_with_clip_data.blend_anim_skel_map.push_back(*m_animation_skeleton_map_cache[iter]);
-        }
-        std::vector<std::shared_ptr<BoneBlendMask>> blend_masks;
-        for (auto& iter : blend_state.blend_mask_file_path)
-        {
-            blend_masks.push_back(m_skeleton_mask_cache[iter]);
-            tryLoadSkeleton(m_skeleton_mask_cache[iter]->skeleton_file_path);
-        }
-        size_t skeleton_bone_count = m_skeleton_definition_cache[blend_masks[0]->skeleton_file_path]->bones_map.size();
-        blend_state_with_clip_data.blend_weight.resize(blend_state.clip_count);
-        for (size_t clip_index = 0; clip_index < blend_state.clip_count; clip_index++)
-        {
-            blend_state_with_clip_data.blend_weight[clip_index].blend_weight.resize(skeleton_bone_count);
-        }
-        for (size_t bone_index = 0; bone_index < skeleton_bone_count; bone_index++)
-        {
-            float sum_weight = 0;
-            for (size_t clip_index = 0; clip_index < blend_state.clip_count; clip_index++)
-            {
-                if (bone_index < blend_masks[clip_index]->enabled.size() && blend_masks[clip_index]->enabled[bone_index])
-                {
-                    sum_weight += blend_state.blend_weight[clip_index];
-                }
-            }
-            if (fabs(sum_weight) < 0.0001f)
-            {
-                continue;
-            }
-            for (size_t clip_index = 0; clip_index < blend_state.clip_count; clip_index++)
-            {
-                if (bone_index < blend_masks[clip_index]->enabled.size() && blend_masks[clip_index]->enabled[bone_index])
-                {
-
-                    blend_state_with_clip_data.blend_weight[clip_index].blend_weight[bone_index] =
-                        blend_state.blend_weight[clip_index] / sum_weight;
-                }
-                else
-                {
-                    blend_state_with_clip_data.blend_weight[clip_index].blend_weight[bone_index] = 0;
-                }
-            }
-        }
-        return blend_state_with_clip_data;
+        if (layers)
+            *layers = std::move(resolved);
+        return true;
     }
 } // namespace Piccolo

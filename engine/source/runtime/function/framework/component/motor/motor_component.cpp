@@ -4,7 +4,6 @@
 
 #include "runtime/function/character/character.h"
 #include "runtime/function/controller/character_controller.h"
-#include "runtime/function/framework/component/animation/animation_component.h"
 #include "runtime/function/framework/component/camera/camera_component.h"
 #include "runtime/function/framework/component/transform/transform_component.h"
 #include "runtime/function/framework/level/level.h"
@@ -44,7 +43,7 @@ namespace Piccolo
         m_move_speed_ratio = m_vertical_move_speed = m_jump_horizontal_speed_ratio = 0.f;
         m_desired_displacement = m_desired_horizontal_move_direction = m_jump_initial_velocity = Vector3::ZERO;
         m_jump_state = JumpState::idle;
-        m_is_moving = false;
+        m_just_landed = m_is_moving = false;
     }
 
     void MotorComponent::getOffStuckDead() { LOG_INFO("Some get off stuck dead logic"); }
@@ -61,26 +60,25 @@ namespace Piccolo
 
     void MotorComponent::tickPlayerMotor(float delta_time)
     {
-        if (!m_parent_object.lock())
+        m_just_landed = false;
+        const auto parent = m_parent_object.lock();
+        if (!parent)
             return;
 
         std::shared_ptr<Level> current_level = g_runtime_global_context.m_world_manager->getCurrentActiveLevel().lock();
         std::shared_ptr<Character> current_character = current_level->getCurrentActiveCharacter().lock();
-        if (current_character == nullptr)
+        if (!current_character || current_character->getObjectID() != parent->getID())
             return;
 
-        if (current_character->getObjectID() != m_parent_object.lock()->getID())
-            return;
-
-        TransformComponent* transform_component =
-            m_parent_object.lock()->tryGetComponent<TransformComponent>("TransformComponent");
-
-        Radian turn_angle_yaw = g_runtime_global_context.m_input_system->m_cursor_delta_yaw;
+        auto* transform_component = parent->tryGetComponent(TransformComponent);
 
         unsigned int command = g_runtime_global_context.m_input_system->getGameCommand();
 
         if (command >= (unsigned int)GameCommand::invalid)
+        {
+            m_is_moving = false;
             return;
+        }
 
         calculatedDesiredHorizontalMoveSpeed(command, delta_time);
         calculatedDesiredVerticalMoveSpeed(command, delta_time);
@@ -222,11 +220,12 @@ namespace Piccolo
                 break;
         }
 
-        // Piccolo-hack: motor level simulating jump, character always above z-plane
-        if (m_jump_state == JumpState::falling && final_position.z + m_desired_displacement.z <= 0.f)
+        // The controller has already applied the displacement. Test the resolved height only once.
+        if (m_jump_state == JumpState::falling && final_position.z <= 0.f)
         {
             final_position.z = 0.f;
-            m_jump_state     = JumpState::idle;
+            m_jump_state = JumpState::idle;
+            m_just_landed = true;
         }
 
         m_is_moving       = (final_position - current_position).squaredLength() > 0.f;

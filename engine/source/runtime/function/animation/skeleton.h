@@ -7,21 +7,37 @@
 namespace Piccolo
 {
     class SkeletonData;
-    class BlendStateWithClipData;
+    struct AnimationLayer;
 
     class Skeleton
     {
     private:
-        bool  m_is_flat {false};
-        int   m_bone_count {0};
-        Bone* m_bones {nullptr};
+        struct Pose
+        {
+            Vector3    position {Vector3::ZERO};
+            Vector3    scale {Vector3::UNIT_SCALE};
+            Quaternion rotation {Quaternion::IDENTITY};
+            float      weight {0.f};
+        };
+
+        std::vector<Bone> m_bones;
+        std::vector<Pose> m_poses;
+
+        template<typename Weight>
+        void blendClip(const AnimationClip& clip, const AnimSkelMap& map, const std::vector<Weight>& weights,
+                       float phase, float gain);
+        void applyPose();
 
     public:
-        ~Skeleton();
+        Skeleton() = default;
+        Skeleton(const Skeleton&) = delete;
+        Skeleton& operator=(const Skeleton&) = delete;
 
         void            buildSkeleton(const SkeletonData& skeleton_definition);
         void            applyAnimation(const BlendStateWithClipData& blend_state);
-        AnimationResult outputAnimationResult();
+        void            applyAnimation(const std::vector<AnimationLayer>& layers);
+        void            outputAnimationResult(AnimationResult& result) const;
+        AnimationResult outputAnimationResult() const;
         void            resetSkeleton();
         const Bone*     getBones() const;
         int32_t         getBonesCount() const;

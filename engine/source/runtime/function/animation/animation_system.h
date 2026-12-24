@@ -9,9 +9,19 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace Piccolo
 {
+    struct AnimationLayer
+    {
+        std::shared_ptr<const AnimationClip> clip;
+        std::shared_ptr<const AnimSkelMap>   map;
+        std::shared_ptr<const BoneBlendMask> mask;
+        float                               phase {0.f};
+        float                               gain {1.f};
+    };
+
     class AnimationManager
     {
     private:
@@ -21,13 +31,13 @@ namespace Piccolo
         static std::map<std::string, std::shared_ptr<BoneBlendMask>> m_skeleton_mask_cache;
 
     public:
-        static std::shared_ptr<SkeletonData>  tryLoadSkeleton(std::string file_path);
-        static std::shared_ptr<AnimationClip> tryLoadAnimation(std::string file_path);
-        static std::shared_ptr<AnimSkelMap>   tryLoadAnimationSkeletonMap(std::string file_path);
-        static std::shared_ptr<BoneBlendMask> tryLoadSkeletonMask(std::string file_path);
-        static BlendStateWithClipData         getBlendStateWithClipData(const BlendState& blend_state);
-
-        AnimationManager() = default;
+        static void                           clearCache();
+        static std::shared_ptr<SkeletonData>  tryLoadSkeleton(const std::string& file_path);
+        static std::shared_ptr<AnimationClip> tryLoadAnimation(const std::string& file_path);
+        static std::shared_ptr<AnimSkelMap>   tryLoadAnimationSkeletonMap(const std::string& file_path);
+        static std::shared_ptr<BoneBlendMask> tryLoadSkeletonMask(const std::string& file_path);
+        static bool loadBlendLayers(const BlendState& state, const std::string& skeleton_path, bool locomotion,
+                                    std::string& error, std::vector<AnimationLayer>* layers = nullptr);
     };
 
 } // namespace Piccolo
