@@ -4,6 +4,8 @@
 #include "runtime/core/math/math_headers.h"
 
 #include "runtime/function/character/character.h"
+#include "runtime/function/framework/component/mesh/mesh_component.h"
+#include "runtime/function/framework/component/rigidbody/rigidbody_component.h"
 #include "runtime/function/framework/component/transform/transform_component.h"
 #include "runtime/function/framework/level/level.h"
 #include "runtime/function/framework/object/object.h"
@@ -15,9 +17,31 @@
 #include "runtime/function/render/render_camera.h"
 #include "runtime/function/render/render_swap_context.h"
 #include "runtime/function/render/render_system.h"
+#include <algorithm>
+#include <unordered_set>
 
 namespace Piccolo
 {
+    bool CameraComponent::validateResource() const
+    {
+        const auto& parameter = m_camera_res.m_parameter;
+        const auto type = parameter.getTypeName();
+        return parameter && parameter->m_fov > 0.f && parameter->m_fov < 180.f &&
+               (type == "FirstPersonCameraParameter" || type == "ThirdPersonCameraParameter" ||
+                type == "FreeCameraParameter");
+    }
+
+    void CameraComponent::resetMotion()
+    {
+        m_boom_length = -1.f;
+        m_position = Vector3::ZERO;
+        m_forward = Vector3::NEGATIVE_UNIT_Y;
+        m_up = Vector3::UNIT_Z;
+        m_left = Vector3::UNIT_X;
+        if (m_camera_res.m_parameter.getTypeName() == "ThirdPersonCameraParameter")
+            static_cast<ThirdPersonCameraParameter*>(m_camera_res.m_parameter)->m_cursor_pitch = Quaternion::IDENTITY;
+    }
+
     void CameraComponent::postLoadResource(std::weak_ptr<GObject> parent_object)
     {
         m_parent_object = parent_object;
@@ -30,6 +54,9 @@ namespace Piccolo
         else if (camera_type_name == "ThirdPersonCameraParameter")
         {
             m_camera_mode = CameraMode::third_person;
+            m_camera_probe.m_geometry = PICCOLO_REFLECTION_NEW(Sphere);
+            m_camera_probe.m_type = RigidBodyShapeType::sphere;
+            static_cast<Sphere*>(m_camera_probe.m_geometry)->m_radius = 0.16f;
         }
         else if (camera_type_name == "FreeCameraParameter")
         {
@@ -40,10 +67,7 @@ namespace Piccolo
             LOG_ERROR("invalid camera type");
         }
 
-        RenderSwapContext& swap_context = g_runtime_global_context.m_render_system->getSwapContext();
-        CameraSwapData     camera_swap_data;
-        camera_swap_data.m_fov_x                           = m_camera_res.m_parameter->m_fov;
-        swap_context.getLogicSwapData().m_camera_swap_data = camera_swap_data;
+        resetMotion();
     }
 
     void CameraComponent::tick(float delta_time)
@@ -98,6 +122,7 @@ namespace Piccolo
 
         RenderSwapContext& swap_context = g_runtime_global_context.m_render_system->getSwapContext();
         CameraSwapData     camera_swap_data;
+        camera_swap_data.m_fov_x                           = m_camera_res.m_parameter->m_fov;
         camera_swap_data.m_camera_type                     = RenderCameraType::Motor;
         camera_swap_data.m_view_matrix                     = desired_mat;
         swap_context.getLogicSwapData().m_camera_swap_data = camera_swap_data;
@@ -124,6 +149,7 @@ namespace Piccolo
         q_pitch.fromAngleAxis(g_runtime_global_context.m_input_system->m_cursor_delta_pitch, Vector3::UNIT_X);
 
         param->m_cursor_pitch = q_pitch * param->m_cursor_pitch;
+        param->m_cursor_pitch.normalise();
 
         const float vertical_offset   = param->m_vertical_offset;
         const float horizontal_offset = param->m_horizontal_offset;
@@ -133,28 +159,64 @@ namespace Piccolo
         m_position =
             current_character->getRotation() * param->m_cursor_pitch * offset + current_character->getPosition();
 
-        // Keep the third-person camera on the character side of solid walls.
-        if (auto scene = current_level->getPhysicsScene().lock())
+        CameraSwapData camera_swap_data;
+        auto& occlusion = camera_swap_data.m_occlusion;
+        occlusion.radius = std::max(0.f, param->m_occlusion_fade_radius);
+        std::unordered_set<uint32_t> soft_bodies;
+        if (occlusion.radius > 0.f)
         {
-            Vector3 boom = m_position - center_pos;
-            const float distance = boom.length();
-            std::vector<PhysicsHitInfo> hits;
-            if (distance > 0.01f && scene->raycast(center_pos, boom / distance, distance, hits) && !hits.empty())
-                m_position = center_pos + boom * (std::max(0.15f, hits.front().hit_distance - 0.18f) / distance);
+            const auto& registry = current_level->registry();
+            registry.view<MeshComponent>().each([&](entt::entity entity, const MeshComponent& mesh) {
+                const auto id = entt::to_integral(entity);
+                if (!mesh.isVisible() || !mesh.fadesWhenObstructing() || id == current_character->getObjectID())
+                    return;
+                occlusion.objects.insert(id);
+                if (const auto* body = registry.try_get<RigidBodyComponent>(entity))
+                    soft_bodies.insert(body->getBodyID());
+            });
+        }
+
+        // A center ray can miss a wall touching the edge of the near plane.
+        // Retract immediately, but rate-limit extension across gaps and corners.
+        const Vector3 boom = m_position - center_pos;
+        const float distance = boom.length();
+        if (distance > 0.01f)
+        {
+            float limit = distance;
+            if (auto scene = current_level->getPhysicsScene().lock())
+            {
+                const Transform pivot(center_pos, Quaternion::IDENTITY, Vector3::UNIT_SCALE);
+                std::vector<PhysicsHitInfo> hits;
+                scene->sweep(m_camera_probe, pivot.getMatrix(), boom / distance, distance, hits);
+                // Sweeps are sorted. Even behind foliage, a solid wall still limits the boom.
+                for (const auto& hit : hits)
+                    if (!soft_bodies.count(hit.body_id))
+                    {
+                        limit = std::clamp(hit.hit_distance - 0.02f, 0.01f, distance);
+                        break;
+                    }
+            }
+            if (m_boom_length < 0.f)
+                m_boom_length = limit;
+            m_boom_length = std::min(limit, m_boom_length + 6.f * std::max(0.f, delta_time));
+            m_position = center_pos + boom * (m_boom_length / distance);
         }
         m_forward = center_pos - m_position;
+        occlusion.distance = m_forward.length();
         m_up = current_character->getRotation() * param->m_cursor_pitch * Vector3::UNIT_Z;
         m_left = m_up.crossProduct(m_forward);
 
-        current_character->setRotation(q_yaw * current_character->getRotation());
+        Quaternion rotation = q_yaw * current_character->getRotation();
+        rotation.normalise();
+        current_character->setRotation(rotation);
 
         Matrix4x4 desired_mat = Math::makeLookAtMatrix(m_position, m_position + m_forward, m_up);
 
         RenderSwapContext& swap_context = g_runtime_global_context.m_render_system->getSwapContext();
-        CameraSwapData     camera_swap_data;
+        camera_swap_data.m_fov_x                           = m_camera_res.m_parameter->m_fov;
         camera_swap_data.m_camera_type                     = RenderCameraType::Motor;
         camera_swap_data.m_view_matrix                     = desired_mat;
-        swap_context.getLogicSwapData().m_camera_swap_data = camera_swap_data;
+        swap_context.getLogicSwapData().m_camera_swap_data = std::move(camera_swap_data);
     }
 
     void CameraComponent::tickFreeCamera(float delta_time)
@@ -209,6 +271,7 @@ namespace Piccolo
 
         RenderSwapContext& swap_context = g_runtime_global_context.m_render_system->getSwapContext();
         CameraSwapData     camera_swap_data;
+        camera_swap_data.m_fov_x       = m_camera_res.m_parameter->m_fov;
         camera_swap_data.m_camera_type = RenderCameraType::Motor;
         camera_swap_data.m_view_matrix = desired_mat;
         swap_context.getLogicSwapData().m_camera_swap_data = camera_swap_data;

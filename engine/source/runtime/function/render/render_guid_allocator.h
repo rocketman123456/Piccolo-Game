@@ -1,6 +1,10 @@
 #pragma once
 
+#include <cstddef>
+#include <functional>
+#include <queue>
 #include <unordered_map>
+#include <vector>
 
 namespace Piccolo
 {
@@ -20,21 +24,17 @@ namespace Piccolo
                 return find_it->second;
             }
 
-            for (size_t i = 0; i < m_guid_elements_map.size() + 1; i++)
-            {
-                size_t guid = i + 1;
-                if (m_guid_elements_map.find(guid) == m_guid_elements_map.end())
-                {
-                    m_guid_elements_map.insert(std::make_pair(guid, t));
-                    m_elements_guid_map.insert(std::make_pair(t, guid));
-                    return guid;
-                }
-            }
-
-            return s_invalid_guid;
+            // With no holes the live range is exactly [1, size]. Reuse the
+            // lowest hole first to preserve the editor's picking IDs.
+            const size_t guid = m_free.empty() ? m_guid_elements_map.size() + 1 : m_free.top();
+            if (!m_free.empty())
+                m_free.pop();
+            m_guid_elements_map.emplace(guid, t);
+            m_elements_guid_map.emplace(t, guid);
+            return guid;
         }
 
-        bool getGuidRelatedElement(size_t guid, T& t)
+        bool getGuidRelatedElement(size_t guid, T& t) const
         {
             auto find_it = m_guid_elements_map.find(guid);
             if (find_it != m_guid_elements_map.end())
@@ -45,7 +45,7 @@ namespace Piccolo
             return false;
         }
 
-        bool getElementGuid(const T& t, size_t& guid)
+        bool getElementGuid(const T& t, size_t& guid) const
         {
             auto find_it = m_elements_guid_map.find(t);
             if (find_it != m_elements_guid_map.end())
@@ -56,16 +56,16 @@ namespace Piccolo
             return false;
         }
 
-        bool hasElement(const T& t) { return m_elements_guid_map.find(t) != m_elements_guid_map.end(); }
+        bool hasElement(const T& t) const { return m_elements_guid_map.find(t) != m_elements_guid_map.end(); }
 
         void freeGuid(size_t guid)
         {
             auto find_it = m_guid_elements_map.find(guid);
             if (find_it != m_guid_elements_map.end())
             {
-                const auto& ele = find_it->second;
-                m_elements_guid_map.erase(ele);
-                m_guid_elements_map.erase(guid);
+                m_free.push(guid);
+                m_elements_guid_map.erase(find_it->second);
+                m_guid_elements_map.erase(find_it);
             }
         }
 
@@ -73,16 +73,13 @@ namespace Piccolo
         {
             auto find_it = m_elements_guid_map.find(t);
             if (find_it != m_elements_guid_map.end())
-            {
-                const auto& guid = find_it->second;
-                m_elements_guid_map.erase(t);
-                m_guid_elements_map.erase(guid);
-            }
+                freeGuid(find_it->second);
         }
 
         std::vector<size_t> getAllocatedGuids() const
         {
             std::vector<size_t> allocated_guids;
+            allocated_guids.reserve(m_guid_elements_map.size());
             for (const auto& ele : m_guid_elements_map)
             {
                 allocated_guids.push_back(ele.first);
@@ -94,11 +91,13 @@ namespace Piccolo
         {
             m_elements_guid_map.clear();
             m_guid_elements_map.clear();
+            m_free = {};
         }
 
     private:
-        std::unordered_map<T, size_t> m_elements_guid_map;
-        std::unordered_map<size_t, T> m_guid_elements_map;
+        std::unordered_map<T, size_t>                                          m_elements_guid_map;
+        std::unordered_map<size_t, T>                                          m_guid_elements_map;
+        std::priority_queue<size_t, std::vector<size_t>, std::greater<size_t>> m_free;
     };
 
 } // namespace Piccolo

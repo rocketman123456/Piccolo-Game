@@ -17,6 +17,7 @@ namespace Piccolo
     public:
         void initialize(const RenderPassInitInfo* init_info) override final;
         void initializeUIRenderBackend(WindowUI* window_ui) override final;
+        void beginFrame();
         void draw() override final;
         void renderPlatformWindows();
         void releaseSceneTexture();

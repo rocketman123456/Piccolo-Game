@@ -70,6 +70,83 @@ layout(std140, binding = 9) buffer _unsed_name_render_particle { Particle render
 layout(set = 1, binding = 0, rgba8) uniform readonly image2D in_normal;
 layout(set = 1, binding = 1) uniform sampler2D in_scene_depth;
 
+const float collisionThickness = 0.5;
+
+bool surfaceAt(ivec2 pixel, out vec3 position)
+{
+    ivec2 local = pixel - ivec2(ubo.viewport.xy);
+    if (any(lessThan(local, ivec2(0))) || any(greaterThanEqual(local, ivec2(ubo.viewport.zw))) ||
+        any(greaterThanEqual(pixel, textureSize(in_scene_depth, 0))))
+        return false;
+
+    float depth = texelFetch(in_scene_depth, pixel, 0).r;
+    if (!(depth >= 0.0 && depth < 1.0))
+        return false;
+    vec2 ndc = (vec2(local) + 0.5) * 2.0 / vec2(ubo.viewport.zw) - 1.0;
+    vec4 view = proj_inv_matrix * vec4(ndc, depth, 1.0);
+    if (!(view.w > 0.0))
+        return false;
+    position = view.xyz / view.w;
+    return true;
+}
+
+// Use the more continuous side at silhouettes. An isolated pixel has no reliable tangent.
+vec3 depthTangent(ivec2 pixel, ivec2 axis, vec3 center)
+{
+    vec3 tangent = vec3(0.0);
+    vec3 neighbor;
+    float closest = collisionThickness;
+    for (int side = -1; side <= 1; side += 2)
+    {
+        if (surfaceAt(pixel + side * axis, neighbor) && abs(neighbor.z - center.z) < closest)
+        {
+            tangent = float(side) * (neighbor - center);
+            closest = abs(tangent.z);
+        }
+    }
+    return tangent;
+}
+
+void collide(inout Particle particle, float dt)
+{
+    vec4 clip = proj_view_matrix * vec4(particle.pos, 1.0);
+    if (clip.w <= 0.0 || clip.z < 0.0 || clip.z >= clip.w || any(greaterThanEqual(abs(clip.xy), vec2(clip.w))))
+        return;
+
+    vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+    ivec2 pixel = ivec2(ubo.viewport.xy) + ivec2(uv * vec2(ubo.viewport.zw));
+    vec3 surface;
+    if (!surfaceAt(pixel, surface))
+        return;
+    vec3 position = (view_matrix * vec4(particle.pos, 1.0)).xyz;
+    float penetration = surface.z - position.z;
+    if (penetration <= 0.0 || penetration >= collisionThickness)
+        return;
+
+    mat3 viewToWorld = transpose(mat3(view_matrix));
+    vec3 encoded = imageLoad(in_normal, pixel).rgb;
+    vec3 normal = encoded * 2.0 - 1.0;
+    if (encoded == vec3(0.0))
+    {
+        // Forward rendering leaves the normal attachment clear. Face the camera in view space.
+        vec3 dx = depthTangent(pixel, ivec2(1, 0), surface);
+        vec3 dy = depthTangent(pixel, ivec2(0, 1), surface);
+        vec3 n = cross(dy, dx);
+        if (dot(n, n) <= 1e-8 * dot(dx, dx) * dot(dy, dy))
+            return;
+        normal = viewToWorld * (dot(n, surface) > 0.0 ? -n : n);
+    }
+
+    // Particle velocities, reflection and the push out of the surface are all in world space.
+    if (dot(particle.vel, normal) >= 0.0)
+        return;
+    vec3 direction = normalize(particle.vel);
+    vec3 toSurface = viewToWorld * (surface - position);
+    vec3 reflected = 0.4 * reflect(particle.vel, normalize(normal));
+    particle.vel = length(reflected) < 0.3 ? vec3(0.0) : reflected;
+    particle.pos += -abs(dot(direction, toSurface)) * direction + particle.vel * dt;
+}
+
 layout(local_size_x = 256) in;
 void main()
 {
@@ -84,61 +161,7 @@ void main()
         {
             particle.vel += particle.acc * dt;
             particle.pos += particle.vel * dt;
-
-            // transfrom position to view space
-            vec3 viewSpaceParticlePosition = (view_matrix * vec4(particle.pos, 1)).xyz;
-
-            vec4 screenSpaceParticlePosition = proj_view_matrix * vec4(particle.pos, 1);
-            screenSpaceParticlePosition.xyz /= screenSpaceParticlePosition.w;
-
-            // on screen collision
-            if (screenSpaceParticlePosition.x > -1 && screenSpaceParticlePosition.x < 1 &&
-                screenSpaceParticlePosition.y > -1 && screenSpaceParticlePosition.y < 1)
-            {
-                vec2  uv = screenSpaceParticlePosition.xy * vec2(0.5f, 0.5f) + 0.5f;
-                float px = (ubo.viewport.x + uv.x * ubo.viewport.z);
-                float py = (ubo.viewport.y + uv.y * ubo.viewport.w);
-
-                // Fetch the depth value at this point
-                float depth = texture(in_scene_depth, vec2(px / ubo.extent.x, py / ubo.extent.y)).r;
-
-                vec4 viewSpacePosOfDepthBuffer;
-                viewSpacePosOfDepthBuffer.xy = screenSpaceParticlePosition.xy;
-                viewSpacePosOfDepthBuffer.z  = depth;
-                viewSpacePosOfDepthBuffer.w  = 1;
-
-                // Transform into view space using the inverse projection matrix
-                viewSpacePosOfDepthBuffer = proj_inv_matrix * viewSpacePosOfDepthBuffer;
-                viewSpacePosOfDepthBuffer.xyz /= viewSpacePosOfDepthBuffer.w;
-                float colliderthickness = 0.5f;
-
-                if ((viewSpaceParticlePosition.z < viewSpacePosOfDepthBuffer.z) &&
-                    viewSpaceParticlePosition.z + colliderthickness > viewSpacePosOfDepthBuffer.z)
-                {
-                    vec3 worldnormal = (imageLoad(in_normal, ivec2(px, py)).rgb) * 2 - 1;
-                    if (dot(particle.vel, worldnormal) < 0)
-                    {
-                        vec3  prevd = normalize(particle.vel);
-                        float distance =
-                            abs(dot(prevd, (viewSpacePosOfDepthBuffer.xyz - viewSpaceParticlePosition.xyz)));
-
-                        vec3 newv = 0.4f * reflect(particle.vel, worldnormal);
-
-                        // stabilize
-                        if (length(newv) < 0.3f)
-                        {
-                            particle.vel = vec3(0, 0, 0);
-                        }
-                        else
-                        {
-                            particle.vel = newv;
-                        }
-
-                        // push to surface, avoid multiple collision
-                        particle.pos += -distance * prevd + particle.vel * dt;
-                    }
-                }
-            }
+            collide(particle, dt);
         }
 
         if (particle.life < 0)

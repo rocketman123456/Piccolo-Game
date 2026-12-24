@@ -1,20 +1,11 @@
 #pragma once
 
-#include <atomic>
+#include <cstddef>
 #include <limits>
 
 namespace Piccolo
 {
+    // Level-local, versioned EnTT entity value at the render/editor boundary.
     using GObjectID = std::size_t;
-
-    constexpr GObjectID k_invalid_gobject_id = std::numeric_limits<std::size_t>::max();
-
-    class ObjectIDAllocator
-    {
-    public:
-        static GObjectID alloc();
-
-    private:
-        static std::atomic<GObjectID> m_next_id;
-    };
+    constexpr GObjectID k_invalid_gobject_id = std::numeric_limits<GObjectID>::max();
 } // namespace Piccolo

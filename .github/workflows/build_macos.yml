@@ -11,11 +11,15 @@ jobs:
     runs-on: macos-latest
     strategy:
       matrix:
-        configuration: [debug, release]
+        configuration: [Debug, Release]
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
         with:
           submodules: 'true'
 
+      - name: Configure
+        run: cmake -S . -B build -G Xcode -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DPICCOLO_BUILD_TESTS=ON
       - name: Build
-        run: ./build_macos.sh ${{matrix.configuration}}
+        run: cmake --build build --config ${{ matrix.configuration }} --parallel 4
+      - name: Test
+        run: ctest --test-dir build -C ${{ matrix.configuration }} --output-on-failure --no-tests=error

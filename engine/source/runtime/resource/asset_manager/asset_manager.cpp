@@ -8,6 +8,28 @@
 
 namespace Piccolo
 {
+    bool AssetManager::loadJson(const std::string& asset_url, Json& asset_json) const
+    {
+        const auto path = getFullPath(asset_url);
+        std::ifstream file(path);
+        if (!file)
+        {
+            LOG_ERROR("Cannot open {}", path.generic_string());
+            return false;
+        }
+
+        std::ostringstream buffer;
+        buffer << file.rdbuf();
+        std::string error;
+        asset_json = Json::parse(buffer.str(), error);
+        if (!error.empty())
+        {
+            LOG_ERROR("Cannot parse {} ({})", asset_url, error);
+            return false;
+        }
+        return true;
+    }
+
     bool AssetManager::writeJson(const std::filesystem::path& path, const std::string& contents)
     {
         auto staging = path;

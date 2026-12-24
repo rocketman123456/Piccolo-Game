@@ -98,12 +98,6 @@ namespace Piccolo
         m_enable_debug_utils_label  = false;
 #endif
 
-#if defined(__GNUC__) && defined(__MACH__)
-        m_enable_point_light_shadow = false;
-#else
-        m_enable_point_light_shadow = true;
-#endif
-
 #if defined(__GNUC__)
         // https://gcc.gnu.org/onlinedocs/cpp/Common-Predefined-Macros.html
 #if defined(__linux__)
@@ -115,6 +109,10 @@ namespace Piccolo
         char const* vk_icd_filenames = PICCOLO_XSTR(PICCOLO_VK_ICD_FILENAMES);
         setenv("VK_LAYER_PATH", vk_layer_path, 1);
         setenv("VK_ICD_FILENAMES", vk_icd_filenames, 1);
+        // On Apple GPUs indirect argument buffers can leave subpass inputs one
+        // frame behind (empty G-buffer or UI after a resize). Bind directly
+        // unless the host has selected a MoltenVK configuration explicitly.
+        setenv("MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", "0", 0);
 #else
 #error Unknown Platform
 #endif
@@ -162,6 +160,11 @@ namespace Piccolo
 
     void VulkanRHI::clear()
     {
+        if (!m_image_finished_for_presentation_semaphores.empty())
+        {
+            vkDeviceWaitIdle(m_device);
+            clearSwapchain();
+        }
         if (m_enable_validation_Layers)
         {
             destroyDebugUtilsMessengerEXT(m_instance, m_debug_messenger, nullptr);
@@ -366,61 +369,50 @@ namespace Piccolo
 
     bool VulkanRHI::prepareBeforePass(std::function<void()> passUpdateAfterRecreateSwapchain)
     {
-        VkResult acquire_image_result =
-            vkAcquireNextImageKHR(m_device,
-                                  m_swapchain,
-                                  UINT64_MAX,
-                                  m_image_available_for_render_semaphores[m_current_frame_index],
-                                  VK_NULL_HANDLE,
-                                  &m_current_swapchain_image_index);
+        // GLFW updates ImGui's display size immediately. Some surfaces still
+        // acquire an image of the previous size with VK_SUBOPTIMAL_KHR.
+        int width, height;
+        glfwGetFramebufferSize(m_window, &width, &height);
+        if (width != m_framebuffer_width || height != m_framebuffer_height)
+            m_swapchain_rebuild_pending = true;
 
-        if (VK_ERROR_OUT_OF_DATE_KHR == acquire_image_result)
+        bool rebuilt = false;
+        for (;;)
         {
-            recreateSwapchain();
-            passUpdateAfterRecreateSwapchain();
-            return RHI_SUCCESS;
-        }
-        else if (VK_SUBOPTIMAL_KHR == acquire_image_result)
-        {
-            recreateSwapchain();
-            passUpdateAfterRecreateSwapchain();
-
-            // NULL submit to wait semaphore
-            VkPipelineStageFlags wait_stages[] = {VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT};
-            VkSubmitInfo         submit_info   = {};
-            submit_info.sType                  = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-            submit_info.waitSemaphoreCount     = 1;
-            submit_info.pWaitSemaphores        = &m_image_available_for_render_semaphores[m_current_frame_index];
-            submit_info.pWaitDstStageMask      = wait_stages;
-            submit_info.commandBufferCount     = 0;
-            submit_info.pCommandBuffers        = NULL;
-            submit_info.signalSemaphoreCount   = 0;
-            submit_info.pSignalSemaphores      = NULL;
-
-            VkResult res_reset_fences = _vkResetFences(m_device, 1, &m_is_frame_in_flight_fences[m_current_frame_index]);
-            if (VK_SUCCESS != res_reset_fences)
+            if (m_swapchain_rebuild_pending)
             {
-                LOG_ERROR("_vkResetFences failed!");
-                return false;
+                recreateSwapchain();
+                if (m_swapchain_rebuild_pending) // Closed while minimized or failed to wait for fences.
+                    return true;
+                passUpdateAfterRecreateSwapchain();
+                rebuilt = true;
             }
 
-            VkResult res_queue_submit =
-                vkQueueSubmit(((VulkanQueue*)m_graphics_queue)->getResource(), 1, &submit_info, m_is_frame_in_flight_fences[m_current_frame_index]);
-            if (VK_SUCCESS != res_queue_submit)
+            const VkResult result = vkAcquireNextImageKHR(m_device,
+                                                         m_swapchain,
+                                                         UINT64_MAX,
+                                                         m_image_available_for_render_semaphores[m_current_frame_index],
+                                                         VK_NULL_HANDLE,
+                                                         &m_current_swapchain_image_index);
+            if (result == VK_ERROR_OUT_OF_DATE_KHR)
             {
-                LOG_ERROR("vkQueueSubmit failed!");
-                return false;
+                // No image was acquired or semaphore signaled. Retry at most once during live resize.
+                m_swapchain_rebuild_pending = true;
+                if (rebuilt)
+                    return true;
+                continue;
             }
-            m_current_frame_index = (m_current_frame_index + 1) % k_max_frames_in_flight;
-            return RHI_SUCCESS;
-        }
-        else
-        {
-            if (VK_SUCCESS != acquire_image_result)
+            if (result == VK_SUBOPTIMAL_KHR)
             {
-                LOG_ERROR("vkAcquireNextImageKHR failed!");
-                return false;
+                // This image is valid. The normal submission consumes the acquire semaphore.
+                m_swapchain_rebuild_pending = true;
             }
+            else if (result != VK_SUCCESS)
+            {
+                LOG_ERROR("vkAcquireNextImageKHR failed ({})", static_cast<int>(result));
+                return true;
+            }
+            break;
         }
 
         // begin command buffer
@@ -434,24 +426,23 @@ namespace Piccolo
 
         if (VK_SUCCESS != res_begin_command_buffer)
         {
-            LOG_ERROR("_vkBeginCommandBuffer failed!");
-            return false;
+            LOG_FATAL("vkBeginCommandBuffer failed after acquiring a swapchain image");
+            return true;
         }
         return false;
     }
 
-    void VulkanRHI::submitRendering(std::function<void()> passUpdateAfterRecreateSwapchain)
+    void VulkanRHI::submitRendering()
     {
-        // end command buffer
+        // The caller will wait on the texture-copy semaphore. A failed submission cannot be skipped.
         VkResult res_end_command_buffer = _vkEndCommandBuffer(m_vk_command_buffers[m_current_frame_index]);
         if (VK_SUCCESS != res_end_command_buffer)
         {
-            LOG_ERROR("_vkEndCommandBuffer failed!");
-            return;
+            LOG_FATAL("vkEndCommandBuffer failed ({})", static_cast<int>(res_end_command_buffer));
         }
 
         VkSemaphore semaphores[2] = { ((VulkanSemaphore*)m_image_available_for_texturescopy_semaphores[m_current_frame_index])->getResource(),
-                                     m_image_finished_for_presentation_semaphores[m_current_frame_index] };
+                                     m_image_finished_for_presentation_semaphores[m_current_swapchain_image_index] };
 
         // submit command buffer
         VkPipelineStageFlags wait_stages[] = {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
@@ -469,40 +460,44 @@ namespace Piccolo
 
         if (VK_SUCCESS != res_reset_fences)
         {
-            LOG_ERROR("_vkResetFences failed!");
-            return;
+            LOG_FATAL("vkResetFences failed ({})", static_cast<int>(res_reset_fences));
         }
         VkResult res_queue_submit =
             vkQueueSubmit(((VulkanQueue*)m_graphics_queue)->getResource(), 1, &submit_info, m_is_frame_in_flight_fences[m_current_frame_index]);
         
         if (VK_SUCCESS != res_queue_submit)
         {
-            LOG_ERROR("vkQueueSubmit failed!");
-            return;
+            LOG_FATAL("vkQueueSubmit failed ({})", static_cast<int>(res_queue_submit));
         }
 
         // present swapchain
         VkPresentInfoKHR present_info   = {};
         present_info.sType              = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
         present_info.waitSemaphoreCount = 1;
-        present_info.pWaitSemaphores    = &m_image_finished_for_presentation_semaphores[m_current_frame_index];
+        present_info.pWaitSemaphores    = &m_image_finished_for_presentation_semaphores[m_current_swapchain_image_index];
         present_info.swapchainCount     = 1;
         present_info.pSwapchains        = &m_swapchain;
         present_info.pImageIndices      = &m_current_swapchain_image_index;
 
         VkResult present_result = vkQueuePresentKHR(m_present_queue, &present_info);
+#ifdef __APPLE__
+        // Allow the initial dock layout to settle before showing the window.
+        if ((present_result == VK_SUCCESS || present_result == VK_SUBOPTIMAL_KHR) &&
+            m_startup_presents < 2 && ++m_startup_presents == 2)
+        {
+            vkQueueWaitIdle(m_present_queue);
+            glfwShowWindow(m_window);
+        }
+#endif
         if (VK_ERROR_OUT_OF_DATE_KHR == present_result || VK_SUBOPTIMAL_KHR == present_result)
         {
-            recreateSwapchain();
-            passUpdateAfterRecreateSwapchain();
+            // Platform windows sample the scene and particles copy its depth and normals after present.
+            // Keep those images and their descriptors alive until the next frame's acquisition.
+            m_swapchain_rebuild_pending = true;
         }
-        else
+        else if (VK_SUCCESS != present_result)
         {
-            if (VK_SUCCESS != present_result)
-            {
-                LOG_ERROR("vkQueuePresentKHR failed!");
-                return;
-            }
+            LOG_FATAL("vkQueuePresentKHR failed ({})", static_cast<int>(present_result));
         }
 
         m_current_frame_index = (m_current_frame_index + 1) % k_max_frames_in_flight;
@@ -510,41 +505,45 @@ namespace Piccolo
 
     RHICommandBuffer* VulkanRHI::beginSingleTimeCommands()
     {
+        auto commands = std::make_unique<VulkanCommandBuffer>();
         VkCommandBufferAllocateInfo allocInfo {};
         allocInfo.sType              = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
         allocInfo.level              = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-        allocInfo.commandPool        = ((VulkanCommandPool*)m_rhi_command_pool)->getResource();
+        allocInfo.commandPool        = static_cast<VulkanCommandPool*>(m_rhi_command_pool)->getResource();
         allocInfo.commandBufferCount = 1;
 
         VkCommandBuffer command_buffer;
-        vkAllocateCommandBuffers(m_device, &allocInfo, &command_buffer);
+        if (vkAllocateCommandBuffers(m_device, &allocInfo, &command_buffer) != VK_SUCCESS)
+            throw std::runtime_error("Allocate upload command buffer");
 
         VkCommandBufferBeginInfo beginInfo {};
         beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
         beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-
-        _vkBeginCommandBuffer(command_buffer, &beginInfo);
-
-        RHICommandBuffer* rhi_command_buffer = new VulkanCommandBuffer();
-        ((VulkanCommandBuffer*)rhi_command_buffer)->setResource(command_buffer);
-        return rhi_command_buffer;
+        if (_vkBeginCommandBuffer(command_buffer, &beginInfo) != VK_SUCCESS)
+        {
+            vkFreeCommandBuffers(m_device, allocInfo.commandPool, 1, &command_buffer);
+            throw std::runtime_error("Begin upload command buffer");
+        }
+        commands->setResource(command_buffer);
+        return commands.release();
     }
 
     void VulkanRHI::endSingleTimeCommands(RHICommandBuffer* command_buffer)
     {
-        VkCommandBuffer vk_command_buffer = ((VulkanCommandBuffer*)command_buffer)->getResource();
-        _vkEndCommandBuffer(vk_command_buffer);
-
+        std::unique_ptr<VulkanCommandBuffer> commands(static_cast<VulkanCommandBuffer*>(command_buffer));
+        const auto buffer = commands->getResource();
+        const auto queue = static_cast<VulkanQueue*>(m_graphics_queue)->getResource();
         VkSubmitInfo submitInfo {};
         submitInfo.sType              = VK_STRUCTURE_TYPE_SUBMIT_INFO;
         submitInfo.commandBufferCount = 1;
-        submitInfo.pCommandBuffers    = &vk_command_buffer;
+        submitInfo.pCommandBuffers    = &buffer;
 
-        vkQueueSubmit(((VulkanQueue*)m_graphics_queue)->getResource(), 1, &submitInfo, VK_NULL_HANDLE);
-        vkQueueWaitIdle(((VulkanQueue*)m_graphics_queue)->getResource());
-
-        vkFreeCommandBuffers(m_device, ((VulkanCommandPool*)m_rhi_command_pool)->getResource(), 1, &vk_command_buffer);
-        delete(command_buffer);
+        const bool complete = _vkEndCommandBuffer(buffer) == VK_SUCCESS &&
+                              vkQueueSubmit(queue, 1, &submitInfo, VK_NULL_HANDLE) == VK_SUCCESS &&
+                              vkQueueWaitIdle(queue) == VK_SUCCESS;
+        vkFreeCommandBuffers(m_device, static_cast<VulkanCommandPool*>(m_rhi_command_pool)->getResource(), 1, &buffer);
+        if (!complete)
+            throw std::runtime_error("Submit upload command buffer");
     }
 
     // validation layers
@@ -709,7 +708,7 @@ namespace Piccolo
         vkEnumeratePhysicalDevices(m_instance, &physical_device_count, nullptr);
         if (physical_device_count == 0)
         {
-            LOG_ERROR("enumerate physical devices failed!");
+            LOG_FATAL("No Vulkan physical devices found");
         }
         else
         {
@@ -754,7 +753,7 @@ namespace Piccolo
 
             if (m_physical_device == VK_NULL_HANDLE)
             {
-                LOG_ERROR("failed to find suitable physical device");
+                LOG_FATAL("No suitable Vulkan device with a graphics+compute queue and presentation support");
             }
         }
     }
@@ -792,12 +791,6 @@ namespace Piccolo
 
         // support independent blending
         physical_device_features.independentBlend = VK_TRUE;
-
-        // support geometry shader
-        if (m_enable_point_light_shadow)
-        {
-            physical_device_features.geometryShader = VK_TRUE;
-        }
 
         // device create info
         VkDeviceCreateInfo device_create_info {};
@@ -1085,6 +1078,11 @@ namespace Piccolo
 
     bool VulkanRHI::createGraphicsPipelines(RHIPipelineCache* pipelineCache, uint32_t createInfoCount, const RHIGraphicsPipelineCreateInfo* pCreateInfo, RHIPipeline* &pPipelines)
     {
+        if (createInfoCount != 1)
+        {
+            LOG_ERROR("createGraphicsPipelines requires exactly one graphics pipeline");
+            return false;
+        }
         //pipeline_shader_stage_create_info
         int pipeline_shader_stage_create_info_size = pCreateInfo->stageCount;
         std::vector<VkPipelineShaderStageCreateInfo> vk_pipeline_shader_stage_create_info_list(pipeline_shader_stage_create_info_size);
@@ -1390,7 +1388,6 @@ namespace Piccolo
         }
         create_info.basePipelineIndex = pCreateInfo->basePipelineIndex;
 
-        pPipelines = new VulkanPipeline();
         VkPipeline vk_pipelines;
         VkPipelineCache vk_pipeline_cache = VK_NULL_HANDLE;
         if (pipelineCache != nullptr)
@@ -1398,10 +1395,11 @@ namespace Piccolo
             vk_pipeline_cache = ((VulkanPipelineCache*)pipelineCache)->getResource();
         }
         VkResult result = vkCreateGraphicsPipelines(m_device, vk_pipeline_cache, createInfoCount, &create_info, nullptr, &vk_pipelines);
-        ((VulkanPipeline*)pPipelines)->setResource(vk_pipelines);
-
         if (result == VK_SUCCESS)
         {
+            auto* pipeline = new VulkanPipeline();
+            pipeline->setResource(vk_pipelines);
+            pPipelines = pipeline;
             return RHI_SUCCESS;
         }
         else
@@ -1413,6 +1411,11 @@ namespace Piccolo
 
     bool VulkanRHI::createComputePipelines(RHIPipelineCache* pipelineCache, uint32_t createInfoCount, const RHIComputePipelineCreateInfo* pCreateInfos, RHIPipeline*& pPipelines)
     {
+        if (createInfoCount != 1)
+        {
+            LOG_ERROR("createComputePipelines requires exactly one compute pipeline");
+            return false;
+        }
         VkPipelineShaderStageCreateInfo shader_stage_create_info{};
         if (pCreateInfos->pStages->pSpecializationInfo != nullptr)
         {
@@ -1446,7 +1449,6 @@ namespace Piccolo
         }
         create_info.basePipelineIndex = pCreateInfos->basePipelineIndex;
 
-        pPipelines = new VulkanPipeline();
         VkPipeline vk_pipelines;
         VkPipelineCache vk_pipeline_cache = VK_NULL_HANDLE;
         if (pipelineCache != nullptr)
@@ -1454,10 +1456,11 @@ namespace Piccolo
             vk_pipeline_cache = ((VulkanPipelineCache*)pipelineCache)->getResource();
         }
         VkResult result = vkCreateComputePipelines(m_device, vk_pipeline_cache, createInfoCount, &create_info, nullptr, &vk_pipelines);
-        ((VulkanPipeline*)pPipelines)->setResource(vk_pipelines);
-
         if (result == VK_SUCCESS)
         {
+            auto* pipeline = new VulkanPipeline();
+            pipeline->setResource(vk_pipelines);
+            pPipelines = pipeline;
             return RHI_SUCCESS;
         }
         else
@@ -1671,13 +1674,13 @@ namespace Piccolo
         create_info.borderColor = (VkBorderColor)pCreateInfo->borderColor;
         create_info.unnormalizedCoordinates = (VkBool32)pCreateInfo->unnormalizedCoordinates;
 
-        pSampler = new VulkanSampler();
+        auto sampler = std::make_unique<VulkanSampler>();
         VkSampler vk_sampler;
         VkResult result = vkCreateSampler(m_device, &create_info, nullptr, &vk_sampler);
-        ((VulkanSampler*)pSampler)->setResource(vk_sampler);
-
         if (result == VK_SUCCESS)
         {
+            sampler->setResource(vk_sampler);
+            pSampler = sampler.release();
             return RHI_SUCCESS;
         }
         else
@@ -2046,26 +2049,10 @@ namespace Piccolo
             const auto& rhi_clear_attachment_element = pAttachments[i];
             auto& vk_clear_attachment_element = vk_clear_attachment_list[i];
 
-            VkClearColorValue vk_clear_color_value;
-            vk_clear_color_value.float32[0] = rhi_clear_attachment_element.clearValue.color.float32[0];
-            vk_clear_color_value.float32[1] = rhi_clear_attachment_element.clearValue.color.float32[1];
-            vk_clear_color_value.float32[2] = rhi_clear_attachment_element.clearValue.color.float32[2];
-            vk_clear_color_value.float32[3] = rhi_clear_attachment_element.clearValue.color.float32[3];
-            vk_clear_color_value.int32[0] = rhi_clear_attachment_element.clearValue.color.int32[0];
-            vk_clear_color_value.int32[1] = rhi_clear_attachment_element.clearValue.color.int32[1];
-            vk_clear_color_value.int32[2] = rhi_clear_attachment_element.clearValue.color.int32[2];
-            vk_clear_color_value.int32[3] = rhi_clear_attachment_element.clearValue.color.int32[3];
-            vk_clear_color_value.uint32[0] = rhi_clear_attachment_element.clearValue.color.uint32[0];
-            vk_clear_color_value.uint32[1] = rhi_clear_attachment_element.clearValue.color.uint32[1];
-            vk_clear_color_value.uint32[2] = rhi_clear_attachment_element.clearValue.color.uint32[2];
-            vk_clear_color_value.uint32[3] = rhi_clear_attachment_element.clearValue.color.uint32[3];
-
-            VkClearDepthStencilValue vk_clear_depth_stencil_value;
-            vk_clear_depth_stencil_value.depth = rhi_clear_attachment_element.clearValue.depthStencil.depth;
-            vk_clear_depth_stencil_value.stencil = rhi_clear_attachment_element.clearValue.depthStencil.stencil;
-
-            vk_clear_attachment_element.clearValue.color = vk_clear_color_value;
-            vk_clear_attachment_element.clearValue.depthStencil = vk_clear_depth_stencil_value;
+            // Clear values are unions. Preserve the exact bits of the active member.
+            static_assert(sizeof(VkClearValue) == sizeof(RHIClearValue));
+            std::memcpy(&vk_clear_attachment_element.clearValue,
+                        &rhi_clear_attachment_element.clearValue, sizeof(VkClearValue));
             vk_clear_attachment_element.aspectMask = rhi_clear_attachment_element.aspectMask;
             vk_clear_attachment_element.colorAttachment = rhi_clear_attachment_element.colorAttachment;
         };
@@ -2515,45 +2502,19 @@ namespace Piccolo
         uint32_t regionCount,
         const RHIBufferImageCopy* pRegions)
     {
-        //buffer_image_copy
-        int buffer_image_copy_size = regionCount;
-        std::vector<VkBufferImageCopy> vk_buffer_image_copy_list(buffer_image_copy_size);
-        for (int i = 0; i < buffer_image_copy_size; ++i)
+        std::vector<VkBufferImageCopy> regions(regionCount);
+        for (uint32_t i = 0; i < regionCount; ++i)
         {
-            const auto& rhi_buffer_image_copy_element = pRegions[i];
-            auto& vk_buffer_image_copy_element = vk_buffer_image_copy_list[i];
-
-            VkImageSubresourceLayers image_subresource_layers{};
-            image_subresource_layers.aspectMask = (VkImageAspectFlags)rhi_buffer_image_copy_element.imageSubresource.aspectMask;
-            image_subresource_layers.mipLevel = rhi_buffer_image_copy_element.imageSubresource.mipLevel;
-            image_subresource_layers.baseArrayLayer = rhi_buffer_image_copy_element.imageSubresource.baseArrayLayer;
-            image_subresource_layers.layerCount = rhi_buffer_image_copy_element.imageSubresource.layerCount;
-
-            VkOffset3D offset_3d{};
-            offset_3d.x = rhi_buffer_image_copy_element.imageOffset.x;
-            offset_3d.y = rhi_buffer_image_copy_element.imageOffset.y;
-            offset_3d.z = rhi_buffer_image_copy_element.imageOffset.z;
-
-            VkExtent3D extent_3d{};
-            extent_3d.width = rhi_buffer_image_copy_element.imageExtent.width;
-            extent_3d.height = rhi_buffer_image_copy_element.imageExtent.height;
-            extent_3d.depth = rhi_buffer_image_copy_element.imageExtent.depth;
-
-            VkBufferImageCopy buffer_image_copy{};
-            buffer_image_copy.bufferOffset = (VkDeviceSize)rhi_buffer_image_copy_element.bufferOffset;
-            buffer_image_copy.bufferRowLength = rhi_buffer_image_copy_element.bufferRowLength;
-            buffer_image_copy.bufferImageHeight = rhi_buffer_image_copy_element.bufferImageHeight;
-            buffer_image_copy.imageSubresource = image_subresource_layers;
-            buffer_image_copy.imageOffset = offset_3d;
-            buffer_image_copy.imageExtent = extent_3d;
-
-            vk_buffer_image_copy_element.bufferOffset = (VkDeviceSize)rhi_buffer_image_copy_element.bufferOffset;
-            vk_buffer_image_copy_element.bufferRowLength = rhi_buffer_image_copy_element.bufferRowLength;
-            vk_buffer_image_copy_element.bufferImageHeight = rhi_buffer_image_copy_element.bufferImageHeight;
-            vk_buffer_image_copy_element.imageSubresource = image_subresource_layers;
-            vk_buffer_image_copy_element.imageOffset = offset_3d;
-            vk_buffer_image_copy_element.imageExtent = extent_3d;
-        };
+            const auto& src    = pRegions[i];
+            const auto& layers = src.imageSubresource;
+            auto&       dst    = regions[i];
+            dst.bufferOffset      = src.bufferOffset;
+            dst.bufferRowLength   = src.bufferRowLength;
+            dst.bufferImageHeight = src.bufferImageHeight;
+            dst.imageSubresource  = {layers.aspectMask, layers.mipLevel, layers.baseArrayLayer, layers.layerCount};
+            dst.imageOffset       = {src.imageOffset.x, src.imageOffset.y, src.imageOffset.z};
+            dst.imageExtent       = {src.imageExtent.width, src.imageExtent.height, src.imageExtent.depth};
+        }
 
         vkCmdCopyImageToBuffer(
             ((VulkanCommandBuffer*)commandBuffer)->getResource(),
@@ -2561,7 +2522,7 @@ namespace Piccolo
             (VkImageLayout)srcImageLayout,
             ((VulkanBuffer*)dstBuffer)->getResource(),
             regionCount,
-            vk_buffer_image_copy_list.data());
+            regions.data());
     }
 
     void VulkanRHI::cmdCopyImageToImage(RHICommandBuffer* commandBuffer, RHIImage* srcImage, RHIImageAspectFlagBits srcFlag, RHIImage* dstImage, RHIImageAspectFlagBits dstFlag, uint32_t width, uint32_t height)
@@ -2584,16 +2545,15 @@ namespace Piccolo
 
     void VulkanRHI::cmdCopyBuffer(RHICommandBuffer* commandBuffer, RHIBuffer* srcBuffer, RHIBuffer* dstBuffer, uint32_t regionCount, RHIBufferCopy* pRegions)
     {
-        VkBufferCopy copyRegion{};
-        copyRegion.srcOffset = pRegions->srcOffset;
-        copyRegion.dstOffset = pRegions->dstOffset;
-        copyRegion.size = pRegions->size;
+        std::vector<VkBufferCopy> regions(regionCount);
+        for (uint32_t i = 0; i < regionCount; ++i)
+            regions[i] = {pRegions[i].srcOffset, pRegions[i].dstOffset, pRegions[i].size};
 
         vkCmdCopyBuffer(((VulkanCommandBuffer*)commandBuffer)->getResource(),
             ((VulkanBuffer*)srcBuffer)->getResource(),
             ((VulkanBuffer*)dstBuffer)->getResource(),
             regionCount,
-            &copyRegion);
+            regions.data());
     }
 
     void VulkanRHI::createCommandBuffers()
@@ -2625,7 +2585,7 @@ namespace Piccolo
 
         VkDescriptorPoolSize pool_sizes[7];
         pool_sizes[0].type            = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
-        pool_sizes[0].descriptorCount = 3 + 2 + 2 + 2 + 1 + 1 + 3 + 3;
+        pool_sizes[0].descriptorCount = 3 + 2 + 2 + 2 + 1 + 2 + 3 + 3; // Axis and camera use separate dynamic offsets.
         pool_sizes[1].type            = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         pool_sizes[1].descriptorCount = 1 + 1 + 1 * m_max_vertex_blending_mesh_count;
         pool_sizes[2].type            = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
@@ -2672,9 +2632,6 @@ namespace Piccolo
             m_image_available_for_texturescopy_semaphores[i] = new VulkanSemaphore();
             if (vkCreateSemaphore(
                     m_device, &semaphore_create_info, nullptr, &m_image_available_for_render_semaphores[i]) !=
-                    VK_SUCCESS ||
-                vkCreateSemaphore(
-                    m_device, &semaphore_create_info, nullptr, &m_image_finished_for_presentation_semaphores[i]) !=
                     VK_SUCCESS ||
                 vkCreateSemaphore(
                     m_device, &semaphore_create_info, nullptr, &(((VulkanSemaphore*)m_image_available_for_texturescopy_semaphores[i])->getResource())) !=
@@ -2816,7 +2773,7 @@ namespace Piccolo
         buffer_create_info.queueFamilyIndexCount = pBufferCreateInfo->queueFamilyIndexCount;
         buffer_create_info.pQueueFamilyIndices = (const uint32_t*)pBufferCreateInfo->pQueueFamilyIndices;
 
-        pBuffer = new VulkanBuffer();
+        auto buffer = std::make_unique<VulkanBuffer>();
         VkResult result = vmaCreateBuffer(allocator,
             &buffer_create_info,
             pAllocationCreateInfo,
@@ -2824,53 +2781,19 @@ namespace Piccolo
             pAllocation,
             pAllocationInfo);
 
-        ((VulkanBuffer*)pBuffer)->setResource(vk_buffer);
-
-        if (result == VK_SUCCESS)
-        {
-            return true;
-        }
-        else
-        {
+        if (result != VK_SUCCESS)
             return false;
-        }
+        buffer->setResource(vk_buffer);
+        pBuffer = buffer.release();
+        return true;
     }
 
     bool VulkanRHI::createBufferWithAlignmentVMA(VmaAllocator allocator, const RHIBufferCreateInfo* pBufferCreateInfo, const VmaAllocationCreateInfo* pAllocationCreateInfo, RHIDeviceSize minAlignment, RHIBuffer* &pBuffer, VmaAllocation* pAllocation, VmaAllocationInfo* pAllocationInfo)
     {
-        VkBuffer vk_buffer;
-        VkBufferCreateInfo buffer_create_info{};
-        buffer_create_info.sType = (VkStructureType)pBufferCreateInfo->sType;
-        buffer_create_info.pNext = (const void*)pBufferCreateInfo->pNext;
-        buffer_create_info.flags = (VkBufferCreateFlags)pBufferCreateInfo->flags;
-        buffer_create_info.size = (VkDeviceSize)pBufferCreateInfo->size;
-        buffer_create_info.usage = (VkBufferUsageFlags)pBufferCreateInfo->usage;
-        buffer_create_info.sharingMode = (VkSharingMode)pBufferCreateInfo->sharingMode;
-        buffer_create_info.queueFamilyIndexCount = pBufferCreateInfo->queueFamilyIndexCount;
-        buffer_create_info.pQueueFamilyIndices = (const uint32_t*)pBufferCreateInfo->pQueueFamilyIndices;
-
-        pBuffer = new VulkanBuffer();
-        VkResult result = vmaCreateBufferWithAlignment(allocator,
-            &buffer_create_info,
-            pAllocationCreateInfo,
-            minAlignment,
-            &vk_buffer,
-            pAllocation,
-            pAllocationInfo);
-
-        ((VulkanBuffer*)pBuffer)->setResource(vk_buffer);
-
-        if (result == VK_SUCCESS)
-        {
-            return true;
-        }
-        else
-        {
-            LOG_ERROR("vmaCreateBufferWithAlignment failed!");
-            return false;
-        }
+        auto aligned = *pAllocationCreateInfo;
+        aligned.minAlignment = std::max(aligned.minAlignment, static_cast<VkDeviceSize>(minAlignment));
+        return createBufferVMA(allocator, pBufferCreateInfo, &aligned, pBuffer, pAllocation, pAllocationInfo);
     }
-
 
     void VulkanRHI::copyBuffer(RHIBuffer* srcBuffer, RHIBuffer* dstBuffer, RHIDeviceSize srcOffset, RHIDeviceSize dstOffset, RHIDeviceSize size)
     {
@@ -2917,28 +2840,28 @@ namespace Piccolo
 
     void VulkanRHI::createGlobalImage(RHIImage* &image, RHIImageView* &image_view, VmaAllocation& image_allocation, uint32_t texture_image_width, uint32_t texture_image_height, void* texture_image_pixels, RHIFormat texture_image_format, uint32_t miplevels)
     {
-        VkImage vk_image;
-        VkImageView vk_image_view;
-        
-        VulkanUtil::createGlobalImage(this, vk_image, vk_image_view,image_allocation,texture_image_width,texture_image_height,texture_image_pixels,texture_image_format,miplevels);
-        
-        image = new VulkanImage();
-        image_view = new VulkanImageView();
-        ((VulkanImage*)image)->setResource(vk_image);
-        ((VulkanImageView*)image_view)->setResource(vk_image_view);
+        auto texture = std::make_unique<VulkanImage>();
+        auto view = std::make_unique<VulkanImageView>();
+        VkImageView vk_view {};
+        VulkanUtil::createGlobalImage(this, texture->getResource(), vk_view, image_allocation,
+                                    texture_image_width, texture_image_height, texture_image_pixels,
+                                    texture_image_format, miplevels);
+        view->setResource(vk_view);
+        image = texture.release();
+        image_view = view.release();
     }
 
     void VulkanRHI::createCubeMap(RHIImage* &image, RHIImageView* &image_view, VmaAllocation& image_allocation, uint32_t texture_image_width, uint32_t texture_image_height, std::array<void*, 6> texture_image_pixels, RHIFormat texture_image_format, uint32_t miplevels)
     {
-        VkImage vk_image;
-        VkImageView vk_image_view;
-
-        VulkanUtil::createCubeMap(this, vk_image, vk_image_view, image_allocation, texture_image_width, texture_image_height, texture_image_pixels, texture_image_format, miplevels);
-
-        image = new VulkanImage();
-        image_view = new VulkanImageView();
-        ((VulkanImage*)image)->setResource(vk_image);
-        ((VulkanImageView*)image_view)->setResource(vk_image_view);
+        auto texture = std::make_unique<VulkanImage>();
+        auto view = std::make_unique<VulkanImageView>();
+        VkImageView vk_view {};
+        VulkanUtil::createCubeMap(this, texture->getResource(), vk_view, image_allocation,
+                                    texture_image_width, texture_image_height, texture_image_pixels,
+                                    texture_image_format, miplevels);
+        view->setResource(vk_view);
+        image = texture.release();
+        image_view = view.release();
     }
 
     void VulkanRHI::createSwapchainImageViews()
@@ -2977,49 +2900,42 @@ namespace Piccolo
         vmaCreateAllocator(&allocatorCreateInfo, &m_assets_allocator);
     }
 
-    // todo : more descriptorSet
     bool VulkanRHI::allocateDescriptorSets(const RHIDescriptorSetAllocateInfo* pAllocateInfo, RHIDescriptorSet* &pDescriptorSets)
     {
-        //descriptor_set_layout
-        int descriptor_set_layout_size = pAllocateInfo->descriptorSetCount;
-        std::vector<VkDescriptorSetLayout> vk_descriptor_set_layout_list(descriptor_set_layout_size);
-        for (int i = 0; i < descriptor_set_layout_size; ++i)
+        // This RHI entry point returns a single wrapper.
+        if (pAllocateInfo->descriptorSetCount != 1)
         {
-            const auto& rhi_descriptor_set_layout_element = pAllocateInfo->pSetLayouts[i];
-            auto& vk_descriptor_set_layout_element = vk_descriptor_set_layout_list[i];
+            LOG_ERROR("allocateDescriptorSets requires exactly one descriptor set");
+            return false;
+        }
 
-            vk_descriptor_set_layout_element = ((VulkanDescriptorSetLayout*)rhi_descriptor_set_layout_element)->getResource();
-
-            VulkanDescriptorSetLayout* test = ((VulkanDescriptorSetLayout*)rhi_descriptor_set_layout_element);
-
-            test = nullptr;
-        };
-
+        const auto layout = static_cast<const VulkanDescriptorSetLayout*>(pAllocateInfo->pSetLayouts[0])->getResource();
         VkDescriptorSetAllocateInfo descriptorset_allocate_info{};
         descriptorset_allocate_info.sType = (VkStructureType)pAllocateInfo->sType;
         descriptorset_allocate_info.pNext = (const void*)pAllocateInfo->pNext;
         descriptorset_allocate_info.descriptorPool = ((VulkanDescriptorPool*)(pAllocateInfo->descriptorPool))->getResource();
         descriptorset_allocate_info.descriptorSetCount = pAllocateInfo->descriptorSetCount;
-        descriptorset_allocate_info.pSetLayouts = vk_descriptor_set_layout_list.data();
+        descriptorset_allocate_info.pSetLayouts = &layout;
 
         VkDescriptorSet vk_descriptor_set;
-        pDescriptorSets = new VulkanDescriptorSet;
-        VkResult result = vkAllocateDescriptorSets(m_device, &descriptorset_allocate_info, &vk_descriptor_set);
-        ((VulkanDescriptorSet*)pDescriptorSets)->setResource(vk_descriptor_set);
-
-        if (result == VK_SUCCESS)
-        {
-            return true;
-        }
-        else
+        if (vkAllocateDescriptorSets(m_device, &descriptorset_allocate_info, &vk_descriptor_set) != VK_SUCCESS)
         {
             LOG_ERROR("vkAllocateDescriptorSets failed!");
             return false;
         }
+        auto* descriptor = new VulkanDescriptorSet();
+        descriptor->setResource(vk_descriptor_set);
+        pDescriptorSets = descriptor;
+        return true;
     }
 
     bool VulkanRHI::allocateCommandBuffers(const RHICommandBufferAllocateInfo* pAllocateInfo, RHICommandBuffer* &pCommandBuffers)
     {
+        if (pAllocateInfo->commandBufferCount != 1)
+        {
+            LOG_ERROR("allocateCommandBuffers requires exactly one command buffer");
+            return false;
+        }
         VkCommandBufferAllocateInfo command_buffer_allocate_info{};
         command_buffer_allocate_info.sType = (VkStructureType)pAllocateInfo->sType;
         command_buffer_allocate_info.pNext = (const void*)pAllocateInfo->pNext;
@@ -3028,23 +2944,21 @@ namespace Piccolo
         command_buffer_allocate_info.commandBufferCount = pAllocateInfo->commandBufferCount;
 
         VkCommandBuffer vk_command_buffer;
-        pCommandBuffers = new RHICommandBuffer();
-        VkResult result = vkAllocateCommandBuffers(m_device, &command_buffer_allocate_info, &vk_command_buffer);
-        ((VulkanCommandBuffer*)pCommandBuffers)->setResource(vk_command_buffer);
-
-        if (result == VK_SUCCESS)
-        {
-            return true;
-        }
-        else
+        if (vkAllocateCommandBuffers(m_device, &command_buffer_allocate_info, &vk_command_buffer) != VK_SUCCESS)
         {
             LOG_ERROR("vkAllocateCommandBuffers failed!");
             return false;
         }
+        auto* commands = new VulkanCommandBuffer();
+        commands->setResource(vk_command_buffer);
+        pCommandBuffers = commands;
+        return true;
     }
 
     void VulkanRHI::createSwapchain()
     {
+        // Compare against the requested size, since the surface can clamp its extent.
+        glfwGetFramebufferSize(m_window, &m_framebuffer_width, &m_framebuffer_height);
         // query all supports of this physical device
         SwapChainSupportDetails swapchain_support_details = querySwapChainSupport(m_physical_device);
 
@@ -3095,14 +3009,26 @@ namespace Piccolo
 
         createInfo.oldSwapchain = VK_NULL_HANDLE;
 
-        if (vkCreateSwapchainKHR(m_device, &createInfo, nullptr, &m_swapchain) != VK_SUCCESS)
+        const VkResult result = vkCreateSwapchainKHR(m_device, &createInfo, nullptr, &m_swapchain);
+        if (result != VK_SUCCESS)
         {
-            LOG_ERROR("vk create swapchain khr");
+            LOG_FATAL("vkCreateSwapchainKHR failed ({})", static_cast<int>(result));
         }
 
-        vkGetSwapchainImagesKHR(m_device, m_swapchain, &image_count, nullptr);
+        if (vkGetSwapchainImagesKHR(m_device, m_swapchain, &image_count, nullptr) != VK_SUCCESS || image_count == 0)
+            LOG_FATAL("Failed to query the swapchain image count");
         m_swapchain_images.resize(image_count);
-        vkGetSwapchainImagesKHR(m_device, m_swapchain, &image_count, m_swapchain_images.data());
+        if (vkGetSwapchainImagesKHR(m_device, m_swapchain, &image_count, m_swapchain_images.data()) != VK_SUCCESS)
+            LOG_FATAL("Failed to retrieve swapchain images");
+
+        // A graphics fence does not guarantee that presentation consumed its wait.
+        // Reacquiring the same swapchain image does, even on a separate present queue.
+        m_image_finished_for_presentation_semaphores.resize(image_count);
+        VkSemaphoreCreateInfo info {};
+        info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+        for (auto& semaphore : m_image_finished_for_presentation_semaphores)
+            if (vkCreateSemaphore(m_device, &info, nullptr, &semaphore) != VK_SUCCESS)
+                LOG_FATAL("Failed to create presentation semaphore");
 
         m_swapchain_image_format = (RHIFormat)chosen_surface_format.format;
         m_swapchain_extent.height = chosen_extent.height;
@@ -3113,11 +3039,19 @@ namespace Piccolo
 
     void VulkanRHI::clearSwapchain()
     {
+        vkQueueWaitIdle(m_present_queue);
+        for (auto semaphore : m_image_finished_for_presentation_semaphores)
+            vkDestroySemaphore(m_device, semaphore, nullptr);
+        m_image_finished_for_presentation_semaphores.clear();
         for (auto imageview : m_swapchain_imageviews)
         {
-            vkDestroyImageView(m_device, ((VulkanImageView*)imageview)->getResource(), NULL);
+            destroyImageView(imageview);
+            delete static_cast<VulkanImageView*>(imageview);
         }
-        vkDestroySwapchainKHR(m_device, m_swapchain, NULL); // also swapchain images
+        m_swapchain_imageviews.clear();
+        m_swapchain_images.clear();
+        vkDestroySwapchainKHR(m_device, m_swapchain, nullptr);
+        m_swapchain = VK_NULL_HANDLE;
     }
 
     void VulkanRHI::destroyDefaultSampler(RHIDefaultSamplerType type)
@@ -3126,11 +3060,13 @@ namespace Piccolo
         {
         case Piccolo::Default_Sampler_Linear:
             VulkanUtil::destroyLinearSampler(m_device);
-            delete(m_linear_sampler);
+            delete static_cast<VulkanSampler*>(m_linear_sampler);
+            m_linear_sampler = nullptr;
             break;
         case Piccolo::Default_Sampler_Nearest:
             VulkanUtil::destroyNearestSampler(m_device);
-            delete(m_nearest_sampler);
+            delete static_cast<VulkanSampler*>(m_nearest_sampler);
+            m_nearest_sampler = nullptr;
             break;
         default:
             break;
@@ -3143,7 +3079,7 @@ namespace Piccolo
 
         for (auto sampler : m_mipmap_sampler_map)
         {
-            delete sampler.second;
+            delete static_cast<VulkanSampler*>(sampler.second);
         }
         m_mipmap_sampler_map.clear();
     }
@@ -3152,7 +3088,7 @@ namespace Piccolo
     {
         vkDestroyShaderModule(m_device, ((VulkanShader*)shaderModule)->getResource(), nullptr);
 
-        delete(shaderModule);
+        delete static_cast<VulkanShader*>(shaderModule);
     }
 
     void VulkanRHI::destroySemaphore(RHISemaphore* semaphore)
@@ -3182,7 +3118,9 @@ namespace Piccolo
 
     void VulkanRHI::destroyFramebuffer(RHIFramebuffer* framebuffer)
     {
-        vkDestroyFramebuffer(m_device, ((VulkanFramebuffer*)framebuffer)->getResource(), nullptr);
+        auto* handle = static_cast<VulkanFramebuffer*>(framebuffer);
+        vkDestroyFramebuffer(m_device, handle->getResource(), nullptr);
+        delete handle;
     }
 
     void VulkanRHI::destroyFence(RHIFence* fence)
@@ -3203,11 +3141,17 @@ namespace Piccolo
     void VulkanRHI::destroyBuffer(RHIBuffer* &buffer)
     {
         vkDestroyBuffer(m_device, ((VulkanBuffer*)buffer)->getResource(), nullptr);
-        RHI_DELETE_PTR(buffer);
+        delete static_cast<VulkanBuffer*>(buffer);
+        buffer = nullptr;
     }
 
     void VulkanRHI::freeCommandBuffers(RHICommandPool* commandPool, uint32_t commandBufferCount, RHICommandBuffer* pCommandBuffers)
     {
+        if (commandBufferCount != 1)
+        {
+            LOG_ERROR("freeCommandBuffers requires exactly one command buffer");
+            return;
+        }
         VkCommandBuffer vk_command_buffer = ((VulkanCommandBuffer*)pCommandBuffers)->getResource();
         vkFreeCommandBuffers(m_device, ((VulkanCommandPool*)commandPool)->getResource(), commandBufferCount, &vk_command_buffer);
     }
@@ -3215,7 +3159,8 @@ namespace Piccolo
     void VulkanRHI::freeMemory(RHIDeviceMemory* &memory)
     {
         vkFreeMemory(m_device, ((VulkanDeviceMemory*)memory)->getResource(), nullptr);
-        RHI_DELETE_PTR(memory);
+        delete static_cast<VulkanDeviceMemory*>(memory);
+        memory = nullptr;
     }
 
     bool VulkanRHI::mapMemory(RHIDeviceMemory* memory, RHIDeviceSize offset, RHIDeviceSize size, RHIMemoryMapFlags flags, void** ppData)
@@ -3268,10 +3213,12 @@ namespace Piccolo
         int width  = 0;
         int height = 0;
         glfwGetFramebufferSize(m_window, &width, &height);
-        while (width == 0 || height == 0) // minimized 0,0, pause for now
+        while (width == 0 || height == 0)
         {
-            glfwGetFramebufferSize(m_window, &width, &height);
+            if (glfwWindowShouldClose(m_window))
+                return;
             glfwWaitEvents();
+            glfwGetFramebufferSize(m_window, &width, &height);
         }
 
         VkResult res_wait_for_fences =
@@ -3286,15 +3233,11 @@ namespace Piccolo
         vkDestroyImage(m_device, ((VulkanImage*)m_depth_image)->getResource(), NULL);
         vkFreeMemory(m_device, m_depth_image_memory, NULL);
 
-        for (auto imageview : m_swapchain_imageviews)
-        {
-            vkDestroyImageView(m_device, ((VulkanImageView*)imageview)->getResource(), NULL);
-        }
-        vkDestroySwapchainKHR(m_device, m_swapchain, NULL);
-
+        clearSwapchain();
         createSwapchain();
         createSwapchainImageViews();
         createFramebufferImageAndView();
+        m_swapchain_rebuild_pending = false;
     }
 
     VkResult VulkanRHI::createDebugUtilsMessengerEXT(VkInstance                                instance,
@@ -3334,35 +3277,27 @@ namespace Piccolo
         std::vector<VkQueueFamilyProperties> queue_families(queue_family_count);
         vkGetPhysicalDeviceQueueFamilyProperties(physicalm_device, &queue_family_count, queue_families.data());
 
-        int i = 0;
-        for (const auto& queue_family : queue_families)
+        // Compute and graphics share command pools, exclusive images and particle buffers.
+        // Prefer presenting on that same queue, but allow a separate presentation queue.
+        constexpr VkQueueFlags required = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
+        for (uint32_t i = 0; i < queue_family_count; ++i)
         {
-            if (queue_family.queueFlags & VK_QUEUE_GRAPHICS_BIT) // if support graphics command queue
+            const auto& family = queue_families[i];
+            if (!family.queueCount)
+                continue;
+            VkBool32 present = VK_FALSE;
+            if (vkGetPhysicalDeviceSurfaceSupportKHR(physicalm_device, i, m_surface, &present) != VK_SUCCESS)
+                present = VK_FALSE;
+            const bool shared = (family.queueFlags & required) == required;
+            if (present && (shared || !indices.present_family))
+                indices.present_family = i;
+            if (shared && (present || !indices.graphics_family))
             {
-                indices.graphics_family = i;
-            }
-
-            if (queue_family.queueFlags & VK_QUEUE_COMPUTE_BIT) // if support compute command queue
-            {
+                indices.graphics_family  = i;
                 indices.m_compute_family = i;
             }
-
-
-            VkBool32 is_present_support = false;
-            vkGetPhysicalDeviceSurfaceSupportKHR(physicalm_device,
-                                                 i,
-                                                 m_surface,
-                                                 &is_present_support); // if support surface presentation
-            if (is_present_support)
-            {
-                indices.present_family = i;
-            }
-
-            if (indices.isComplete())
-            {
+            if (shared && present)
                 break;
-            }
-            i++;
         }
         return indices;
     }
@@ -3540,7 +3475,6 @@ namespace Piccolo
             _vkCmdEndDebugUtilsLabelEXT(((VulkanCommandBuffer*)commond_buffer)->getResource());
         }
     }
-    bool VulkanRHI::isPointLightShadowEnabled(){ return m_enable_point_light_shadow; }
 
     RHICommandBuffer* VulkanRHI::getCurrentCommandBuffer() const
     {

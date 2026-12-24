@@ -1,19 +1,7 @@
 #pragma once
 
-#include "common/namespace.h"
-#include "cursor/cursor.h"
-
 namespace Utils
 {
-
-    void toString(const CXString& str, std::string& output);
-
-    std::string getQualifiedName(const CursorType& type);
-
-    std::string getQualifiedName(const std::string& display_name, const Namespace& current_namespace);
-
-    std::string getQualifiedName(const Cursor& cursor, const Namespace& current_namespace);
-
     std::string formatQualifiedName(std::string& source_string);
 
     fs::path makeRelativePath(const fs::path& from, const fs::path& to);
@@ -28,8 +16,6 @@ namespace Utils
     std::string getFileName(std::string path);
 
     std::string getNameWithoutFirstM(std::string& name);
-
-    std::string getTypeNameWithoutNamespace(const CursorType& type);
 
     std::string getNameWithoutContainer(std::string name);
 

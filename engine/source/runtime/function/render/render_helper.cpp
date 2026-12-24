@@ -1,350 +1,134 @@
 #include "runtime/function/render/render_helper.h"
-#include "runtime/function/render/render_camera.h"
 #include "runtime/function/render/render_scene.h"
+
+#include <algorithm>
+#include <cmath>
 
 namespace Piccolo
 {
-    ClusterFrustum CreateClusterFrustumFromMatrix(Matrix4x4 mat,
-                                                  float     x_left,
-                                                  float     x_right,
-                                                  float     y_top,
-                                                  float     y_bottom,
-                                                  float     z_near,
-                                                  float     z_far)
+    ClusterFrustum CreateClusterFrustumFromMatrix(const Matrix4x4& mat,
+                                                  float            x_left,
+                                                  float            x_right,
+                                                  float            y_top,
+                                                  float            y_bottom,
+                                                  float            z_near,
+                                                  float            z_far)
     {
-        ClusterFrustum f;
-
-        // the following is in the vulkan space
-        // note that the Y axis is flipped in Vulkan
-        assert(y_top < y_bottom);
-
-        assert(x_left < x_right);
-        assert(z_near < z_far);
-
-        // calculate the tiled frustum
-        // [Fast Extraction of Viewing Frustum Planes from the WorldView - Projection
-        // Matrix](http://gamedevs.org/uploads/fast-extraction-viewing-frustum-planes-from-world-view-projection-matrix.pdf)
-        
-        Matrix4x4 mat_column = mat;
-
-        // [vec.xyz 1][mat.col0] / [vec.xyz 1][mat.col3] > x_right
-        // [vec.xyz 1][mat.col0 - mat.col3*x_right] > 0
-        f.m_plane_right = Vector4(mat_column[0]) - (Vector4(mat_column[3]) * x_right);
-        // normalize
-        f.m_plane_right *= (1.0 / Vector3(f.m_plane_right.x, f.m_plane_right.y, f.m_plane_right.z).length());
-
-        // for example, we try to calculate the "plane_left" of the tile frustum
-        // note that we use the row vector to be consistent with the DirectXMath
-        // [vec.xyz 1][mat.col0] / [vec.xyz 1][mat.col3] < x_left
-        //
-        // evidently, the value "[vec.xyz 1][mat.col3]" is expected to be greater than
-        // 0 (w of clip space) and we multiply both sides by "[vec.xyz 1][mat.col3]",
-        // the inequality symbol remains the same [vec.xyz 1][mat.col0] < [vec.xyz
-        // 1][mat.col3]*x_left
-        //
-        // since "x_left" is a scalar, the "scalar multiplication" is applied
-        // [vec.xyz 1][mat.col0] < [vec.xyz 1][mat.col3*x_left]
-        // [vec.xyz 1][mat.col0 - mat.col3*x_left] < 0
-        //
-        // we follow the "DirectX::BoundingFrustum::Intersects", the normal of the
-        // plane is pointing ourward [vec.xyz 1][mat.col3*x_left - mat.col0] > 0
-        //
-        // the plane can be defined as [x y z 1][A B C D] = 0 and the [A B C D] is
-        // exactly [mat.col0 - mat.col3*x_left] and we need to normalize the normal[A
-        // B C] of the plane let [A B C D] = [mat.col3*x_left - mat.col0] [A B C D] /=
-        // length([A B C].xyz)
-        f.m_plane_left = (Vector4(mat_column[3]) * x_left) - Vector4(mat_column[0]);
-        // normalize
-        f.m_plane_left *= (1.0 / Vector3(f.m_plane_left.x, f.m_plane_left.y, f.m_plane_left.z).length());
-
-        // [vec.xyz 1][mat.col1] / [vec.xyz 1][mat.col3] < y_top
-        // [vec.xyz 1][mat.col3*y_top - mat.col1] > 0
-        f.m_plane_top = (Vector4(mat_column[3]) * y_top) - Vector4(mat_column[1]);
-        // normalize
-        f.m_plane_top *= (1.0 / Vector3(f.m_plane_top.x, f.m_plane_top.y, f.m_plane_top.z).length());
-
-        // [vec.xyz 1][mat.col1] / [vec.xyz 1][mat.col3] > y_bottom
-        // [vec.xyz 1][mat.col1 - mat.col3*y_bottom] > 0
-        f.m_plane_bottom = Vector4(mat_column[1]) - (Vector4(mat_column[3]) * y_bottom);
-        // normalize
-        f.m_plane_bottom *= (1.0 / Vector3(f.m_plane_bottom.x, f.m_plane_bottom.y, f.m_plane_bottom.z).length());
-
-        // [vec.xyz 1][mat.col2] / [vec.xyz 1][mat.col3] < z_near
-        // [vec.xyz 1][mat.col3*z_near - mat.col2] > 0
-        f.m_plane_near = (Vector4(mat_column[3]) * z_near) - Vector4(mat_column[2]);
-        f.m_plane_near *= (1.0 / Vector3(f.m_plane_near.x, f.m_plane_near.y, f.m_plane_near.z).length());
-
-        // [vec.xyz 1][mat.col2] / [vec.xyz 1][mat.col3] > z_far
-        // [vec.xyz 1][mat.col2 - mat.col3*z_far] > 0
-        f.m_plane_far = Vector4(mat_column[2]) - (Vector4(mat_column[3]) * z_far);
-        f.m_plane_far *= (1.0 / Vector3(f.m_plane_far.x, f.m_plane_far.y, f.m_plane_far.z).length());
-
-        return f;
+        assert(x_left < x_right && y_top < y_bottom && z_near < z_far);
+        // Outward-facing clip planes. Intersection uses only the sign of the
+        // distance, so normalizing the planes would not change the result.
+        const Vector4 x(mat[0]), y(mat[1]), z(mat[2]), w(mat[3]);
+        return {x - w * x_right, w * x_left - x, w * y_top - y, y - w * y_bottom, w * z_near - z, z - w * z_far};
     }
 
-    bool TiledFrustumIntersectBox(ClusterFrustum const& f, BoundingBox const& b)
+    bool TiledFrustumIntersectBox(const ClusterFrustum& f, const BoundingBox& b)
     {
-        // we follow the "DirectX::BoundingFrustum::Intersects"
-
-        // Center of the box.
-        Vector4 box_center((b.max_bound.x + b.min_bound.x) * 0.5,
-                             (b.max_bound.y + b.min_bound.y) * 0.5,
-                             (b.max_bound.z + b.min_bound.z) * 0.5,
-                             1.0);
-
-        // Distance from the center to each side.
-        // half extent //more exactly
-        Vector3 box_extents((b.max_bound.x - b.min_bound.x) * 0.5,
-                              (b.max_bound.y - b.min_bound.y) * 0.5,
-                              (b.max_bound.z - b.min_bound.z) * 0.5);
-
-        // plane_right
-        {
-            float signed_distance_from_plane_right = f.m_plane_right.dotProduct(box_center);
-            float radius_project_plane_right =
-                Vector3(fabs(f.m_plane_right.x), fabs(f.m_plane_right.y), fabs(f.m_plane_right.z)).dotProduct(box_extents);
-
-            bool intersecting_or_inside_right = signed_distance_from_plane_right < radius_project_plane_right;
-            if (!intersecting_or_inside_right)
-            {
-                return false;
-            }
-        }
-
-        // plane_left
-        {
-            float signed_distance_from_plane_left = f.m_plane_left.dotProduct(box_center);
-            float radius_project_plane_left =
-                Vector3(fabs(f.m_plane_left.x), fabs(f.m_plane_left.y), fabs(f.m_plane_left.z)).dotProduct(box_extents);
-
-            bool intersecting_or_inside_left = signed_distance_from_plane_left < radius_project_plane_left;
-            if (!intersecting_or_inside_left)
-            {
-                return false;
-            }
-        }
-
-        // plane_top
-        {
-            float signed_distance_from_plane_top = f.m_plane_top.dotProduct(box_center);
-            float radius_project_plane_top =
-                Vector3(fabs(f.m_plane_top.x), fabs(f.m_plane_top.y), fabs(f.m_plane_top.z)).dotProduct(box_extents);
-
-            bool intersecting_or_inside_top = signed_distance_from_plane_top < radius_project_plane_top;
-            if (!intersecting_or_inside_top)
-            {
-                return false;
-            }
-        }
-
-        // plane_bottom
-        {
-            float signed_distance_from_plane_bottom = f.m_plane_bottom.dotProduct(box_center);
-            float radius_project_plane_bottom =
-                Vector3(fabs(f.m_plane_bottom.x), fabs(f.m_plane_bottom.y), fabs(f.m_plane_bottom.z)).dotProduct(box_extents);
-
-            bool intersecting_or_inside_bottom = signed_distance_from_plane_bottom < radius_project_plane_bottom;
-            if (!intersecting_or_inside_bottom)
-            {
-                return false;
-            }
-        }
-
-        // plane_near
-        {
-            float signed_distance_from_plane_near = f.m_plane_near.dotProduct(box_center);
-            float radius_project_plane_near =
-                Vector3(fabs(f.m_plane_near.x), fabs(f.m_plane_near.y), fabs(f.m_plane_near.z)).dotProduct(box_extents);
-
-            bool intersecting_or_inside_near = signed_distance_from_plane_near < radius_project_plane_near;
-            if (!intersecting_or_inside_near)
-            {
-                return false;
-            }
-        }
-
-        // plane_far
-        {
-            float signed_distance_from_plane_far = f.m_plane_far.dotProduct(box_center);
-            float radius_project_plane_far =
-                Vector3(fabs(f.m_plane_far.x), fabs(f.m_plane_far.y), fabs(f.m_plane_far.z)).dotProduct(box_extents);
-
-            bool intersecting_or_inside_far = signed_distance_from_plane_far < radius_project_plane_far;
-            if (!intersecting_or_inside_far)
-            {
-                return false;
-            }
-        }
-
-        return true;
+        // The nearest corner has the smallest signed distance to this plane.
+        // Keep boxes touching a plane, including flat meshes on a boundary.
+        const auto outside = [&](const Vector4& plane) {
+            const float x = plane.x < 0.f ? b.max_bound.x : b.min_bound.x;
+            const float y = plane.y < 0.f ? b.max_bound.y : b.min_bound.y;
+            const float z = plane.z < 0.f ? b.max_bound.z : b.min_bound.z;
+            return plane.x * x + plane.y * y + plane.z * z + plane.w > 0.f;
+        };
+        return !outside(f.m_plane_right) && !outside(f.m_plane_left) && !outside(f.m_plane_top) &&
+               !outside(f.m_plane_bottom) && !outside(f.m_plane_near) && !outside(f.m_plane_far);
     }
 
-    BoundingBox BoundingBoxTransform(BoundingBox const& b, Matrix4x4 const& m)
+    BoundingBox BoundingBoxTransform(const BoundingBox& b, const Matrix4x4& m)
     {
-        // we follow the "BoundingBox::Transform"
-
-        Vector3 const g_BoxOffset[8] = {Vector3(-1.0f, -1.0f, 1.0f),
-                                          Vector3(1.0f, -1.0f, 1.0f),
-                                          Vector3(1.0f, 1.0f, 1.0f),
-                                          Vector3(-1.0f, 1.0f, 1.0f),
-                                          Vector3(-1.0f, -1.0f, -1.0f),
-                                          Vector3(1.0f, -1.0f, -1.0f),
-                                          Vector3(1.0f, 1.0f, -1.0f),
-                                          Vector3(-1.0f, 1.0f, -1.0f)};
-
-        size_t const CORNER_COUNT = 8;
-
-        // Load center and extents.
-        // Center of the box.
-        Vector3 center((b.max_bound.x + b.min_bound.x) * 0.5,
-                         (b.max_bound.y + b.min_bound.y) * 0.5,
-                         (b.max_bound.z + b.min_bound.z) * 0.5);
-
-        // Distance from the center to each side.
-        // half extent //more exactly
-        Vector3 extents((b.max_bound.x - b.min_bound.x) * 0.5,
-                          (b.max_bound.y - b.min_bound.y) * 0.5,
-                          (b.max_bound.z - b.min_bound.z) * 0.5);
-
-        Vector3 min;
-        Vector3 max;
-
-        // Compute and transform the corners and find new min/max bounds.
-        for (size_t i = 0; i < CORNER_COUNT; ++i)
+        const auto& lo = b.min_bound;
+        const auto& hi = b.max_bound;
+        if (lo.x > hi.x || lo.y > hi.y || lo.z > hi.z)
+            return {};
+        BoundingBox result;
+        if (m.isAffine())
         {
-            Vector3 corner_before = extents * g_BoxOffset[i] + center;
-            Vector4 corner_with_w = m * Vector4(corner_before.x, corner_before.y, corner_before.z, 1.0);
-            Vector3 corner        = Vector3(corner_with_w.x / corner_with_w.w,
-                                         corner_with_w.y / corner_with_w.w,
-                                         corner_with_w.z / corner_with_w.w);
-
-            if (0 == i)
+            // Each row reaches its extrema at two opposite box corners.
+            // This includes mirrored, non-uniformly scaled and sheared meshes.
+            for (size_t i = 0; i < 3; ++i)
             {
-                min = corner;
-                max = corner;
+                const auto* row = m[i];
+                const float x0 = row[0] * lo.x, x1 = row[0] * hi.x;
+                const float y0 = row[1] * lo.y, y1 = row[1] * hi.y;
+                const float z0 = row[2] * lo.z, z1 = row[2] * hi.z;
+                result.min_bound[i] = std::min(x0, x1) + std::min(y0, y1) + std::min(z0, z1) + row[3];
+                result.max_bound[i] = std::max(x0, x1) + std::max(y0, y1) + std::max(z0, z1) + row[3];
             }
-            else
-            {
-                min = Vector3(Math::min(min[0], corner[0]), Math::min(min[1], corner[1]), Math::min(min[2], corner[2]));
-                max = Vector3(Math::max(max[0], corner[0]), Math::max(max[1], corner[1]), Math::max(max[2], corner[2]));
-            }
+            return result;
         }
 
-        BoundingBox b_out;
-        b_out.max_bound = max;
-        b_out.min_bound = min;
-        return b_out;
+        for (int i = 0; i < 8; ++i)
+        {
+            const auto p = m * Vector4(i & 1 ? hi.x : lo.x, i & 2 ? hi.y : lo.y, i & 4 ? hi.z : lo.z, 1.f);
+            result.merge(Vector3(p.x / p.w, p.y / p.w, p.z / p.w));
+        }
+        return result;
     }
 
-    bool BoxIntersectsWithSphere(BoundingBox const& b, BoundingSphere const& s)
+    bool BoxIntersectsWithSphere(const BoundingBox& b, const BoundingSphere& s)
     {
-        for (size_t i = 0; i < 3; ++i)
-        {
-            if (s.m_center[i] < b.min_bound[i])
-            {
-                if ((b.min_bound[i] - s.m_center[i]) > s.m_radius)
-                {
-                    return false;
-                }
-            }
-            else if (s.m_center[i] > b.max_bound[i])
-            {
-                if ((s.m_center[i] - b.max_bound[i]) > s.m_radius)
-                {
-                    return false;
-                }
-            }
-        }
-
-        return true;
+        // Check the closest point. Three independent interval tests also
+        // accepted distant diagonal corners and dirtied unrelated shadow tiles.
+        const auto& c  = s.m_center;
+        const auto& lo = b.min_bound;
+        const auto& hi = b.max_bound;
+        const float dx = std::max(0.f, std::max(lo.x - c.x, c.x - hi.x));
+        const float dy = std::max(0.f, std::max(lo.y - c.y, c.y - hi.y));
+        const float dz = std::max(0.f, std::max(lo.z - c.z, c.z - hi.z));
+        return s.m_radius >= 0.f && dx * dx + dy * dy + dz * dz <= s.m_radius * s.m_radius;
     }
 
-    Matrix4x4 CalculateDirectionalLightCamera(RenderScene& scene, RenderCamera& camera)
+    Matrix4x4 PointShadowMatrix(const Vector3& position, float radius, uint32_t face)
     {
-        Matrix4x4 proj_view_matrix;
+        if (!(radius > 0.f) || !std::isfinite(radius) || face >= s_point_shadow_faces)
+            return Matrix4x4::IDENTITY;
+
+        // Cube face order and orientation match pointShadow() in mesh_lighting.h.
+        const Vector3 x = Vector3::UNIT_X, y = Vector3::UNIT_Y, z = Vector3::UNIT_Z;
+        const Vector3 forward[] = {x, -x, y, -y, z, -z};
+        const Vector3 up[] = {-y, -y, z, -z, -y, -y};
+        const auto view = Math::makeLookAtMatrix(position, position + forward[face], up[face]);
+        return Math::makePerspectiveMatrix(Radian(Degree(90.f)), 1.f, radius * 0.01f, radius) * view;
+    }
+
+    Matrix4x4 CalculateDirectionalLightCamera(RenderScene& scene, RenderCamera&)
+    {
+        Vector3 light = scene.m_directional_light.m_direction;
+        if (light.isZeroLength() || !std::isfinite(light.squaredLength()))
+            light = Vector3::UNIT_Z;
+        light.normalise();
+        const Vector3 up = std::abs(light.z) > 0.99f ? Vector3::UNIT_Y : Vector3::UNIT_Z;
+        Matrix4x4 view = Math::makeLookAtMatrix(Vector3::ZERO, -light, up);
+
+        // Fit the whole level in a fixed light basis. Off-camera meshes can cast
+        // onto visible receivers, and camera motion must leave static shadows fixed.
+        AxisAlignedBox bounds;
+        for (const auto& entity : scene.m_render_entities)
         {
-            Matrix4x4 view_matrix = camera.getViewMatrix();
-            Matrix4x4 proj_matrix = camera.getPersProjMatrix();
-            proj_view_matrix      = proj_matrix * view_matrix;
+            const auto& lo = entity.m_bounding_box.getMinCorner();
+            const auto& hi = entity.m_bounding_box.getMaxCorner();
+            if (lo.x > hi.x || lo.y > hi.y || lo.z > hi.z)
+                continue;
+
+            const auto box = BoundingBoxTransform({lo, hi}, view * entity.m_model_matrix);
+            if (!std::isfinite(box.min_bound.squaredLength()) || !std::isfinite(box.max_bound.squaredLength()))
+                continue;
+            bounds.merge(box.min_bound);
+            bounds.merge(box.max_bound);
         }
 
-        BoundingBox frustum_bounding_box;
-        // CascadedShadowMaps11 / CreateFrustumPointsFromCascadeInterval
-        {
-            Vector3 const g_frustum_points_ndc_space[8] = {Vector3(-1.0f, -1.0f, 1.0f),
-                                                             Vector3(1.0f, -1.0f, 1.0f),
-                                                             Vector3(1.0f, 1.0f, 1.0f),
-                                                             Vector3(-1.0f, 1.0f, 1.0f),
-                                                             Vector3(-1.0f, -1.0f, 0.0f),
-                                                             Vector3(1.0f, -1.0f, 0.0f),
-                                                             Vector3(1.0f, 1.0f, 0.0f),
-                                                             Vector3(-1.0f, 1.0f, 0.0f)};
-
-            Matrix4x4 inverse_proj_view_matrix = proj_view_matrix.inverse();
-
-            frustum_bounding_box.min_bound = Vector3(FLT_MAX, FLT_MAX, FLT_MAX);
-            frustum_bounding_box.max_bound = Vector3(FLT_MIN, FLT_MIN, FLT_MIN);
-
-            size_t const CORNER_COUNT = 8;
-            for (size_t i = 0; i < CORNER_COUNT; ++i)
-            {
-                Vector4 frustum_point_with_w = inverse_proj_view_matrix * Vector4(g_frustum_points_ndc_space[i].x,
-                                                                                      g_frustum_points_ndc_space[i].y,
-                                                                                      g_frustum_points_ndc_space[i].z,
-                                                                                      1.0);
-                Vector3   frustum_point        = Vector3(frustum_point_with_w.x / frustum_point_with_w.w,
-                                                frustum_point_with_w.y / frustum_point_with_w.w,
-                                                frustum_point_with_w.z / frustum_point_with_w.w);
-
-                frustum_bounding_box.merge(frustum_point);
-            }
-        }
-
-        BoundingBox scene_bounding_box;
-        {
-            scene_bounding_box.min_bound = Vector3(FLT_MAX, FLT_MAX, FLT_MAX);
-            scene_bounding_box.max_bound = Vector3(FLT_MIN, FLT_MIN, FLT_MIN);
-
-            for (const RenderEntity& entity : scene.m_render_entities)
-            {
-                BoundingBox mesh_asset_bounding_box {entity.m_bounding_box.getMinCorner(),
-                                                     entity.m_bounding_box.getMaxCorner()};
-
-                BoundingBox mesh_bounding_box_world =
-                    BoundingBoxTransform(mesh_asset_bounding_box, entity.m_model_matrix);
-                scene_bounding_box.merge(mesh_bounding_box_world);
-            }
-        }
-
-        // CascadedShadowMaps11 / ComputeNearAndFar
-        Matrix4x4 light_view;
-        Matrix4x4 light_proj;
-        {
-            Vector3 box_center((frustum_bounding_box.max_bound.x + frustum_bounding_box.min_bound.x) * 0.5,
-                                 (frustum_bounding_box.max_bound.y + frustum_bounding_box.min_bound.y) * 0.5,
-                                 (frustum_bounding_box.max_bound.z + frustum_bounding_box.min_bound.z));
-            Vector3 box_extents((frustum_bounding_box.max_bound.x - frustum_bounding_box.min_bound.x) * 0.5,
-                                  (frustum_bounding_box.max_bound.y - frustum_bounding_box.min_bound.y) * 0.5,
-                                  (frustum_bounding_box.max_bound.z - frustum_bounding_box.min_bound.z) * 0.5);
-
-            Vector3 eye =
-                box_center + scene.m_directional_light.m_direction * box_extents.length();
-            Vector3 center = box_center;
-            light_view       = Math::makeLookAtMatrix(eye, center, Vector3(0.0, 0.0, 1.0));
-
-            BoundingBox frustum_bounding_box_light_view = BoundingBoxTransform(frustum_bounding_box, light_view);
-            BoundingBox scene_bounding_box_light_view   = BoundingBoxTransform(scene_bounding_box, light_view);
-            light_proj = Math::makeOrthographicProjectionMatrix01(
-                std::max(frustum_bounding_box_light_view.min_bound.x, scene_bounding_box_light_view.min_bound.x),
-                std::min(frustum_bounding_box_light_view.max_bound.x, scene_bounding_box_light_view.max_bound.x),
-                std::max(frustum_bounding_box_light_view.min_bound.y, scene_bounding_box_light_view.min_bound.y),
-                std::min(frustum_bounding_box_light_view.max_bound.y, scene_bounding_box_light_view.max_bound.y),
-                -scene_bounding_box_light_view.max_bound
-                     .z, // the objects which are nearer than the frustum bounding box may caster shadow as well
-                -std::max(frustum_bounding_box_light_view.min_bound.z, scene_bounding_box_light_view.min_bound.z));
-        }
-
-        Matrix4x4 light_proj_view = (light_proj * light_view);
-        return light_proj_view;
+        // Round the footprint outwards and leave four texels for filtering and
+        // snapping. Minimum extents also cover empty, flat and point-sized scenes.
+        const Vector3 center = bounds.getCenter();
+        const Vector3 half   = bounds.getHalfExtent();
+        const float radius   = std::ceil(std::max({0.5f, half.x, half.y}) * 4.f) * 0.25f;
+        const float texel    = 2.f * radius / (s_directional_light_shadow_map_dimension - 8);
+        const float extent   = radius + 4.f * texel;
+        const float depth    = half.z + 0.5f;
+        view[0][3] = -std::round(center.x / texel) * texel;
+        view[1][3] = -std::round(center.y / texel) * texel;
+        view[2][3] = -center.z;
+        return Math::makeOrthographicProjectionMatrix01(-extent, extent, -extent, extent, -depth, depth) * view;
     }
 } // namespace Piccolo

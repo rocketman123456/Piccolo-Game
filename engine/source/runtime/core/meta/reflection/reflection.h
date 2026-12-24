@@ -2,19 +2,23 @@
 #include "runtime/core/meta/json.h"
 
 #include <functional>
+#include <memory>
 #include <string>
+#include <tuple>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace Piccolo
 {
 
 #if defined(__REFLECTION_PARSER__)
-#define META(...) __attribute__((annotate(#__VA_ARGS__)))
-#define CLASS(class_name, ...) class __attribute__((annotate(#__VA_ARGS__))) class_name
-#define STRUCT(struct_name, ...) struct __attribute__((annotate(#__VA_ARGS__))) struct_name
-//#define CLASS(class_name,...) class __attribute__((annotate(#__VA_ARGS__))) class_name:public Reflection::object
+// Clang's JSON AST exposes the extra argument as a StringLiteral, but omits the annotation name.
+#define META(...) __attribute__((annotate("piccolo", "piccolo:" #__VA_ARGS__)))
+#define CLASS(class_name, ...) class META(__VA_ARGS__) class_name
+#define STRUCT(struct_name, ...) struct META(__VA_ARGS__) struct_name
 #else
 #define META(...)
 #define CLASS(class_name, ...) class class_name
@@ -88,8 +92,9 @@ namespace Piccolo
     typedef std::function<void*(const Json&)>                           ConstructorWithJson;
     typedef std::function<Json(void*)>                                  WriteJsonByName;
     typedef std::function<int(Reflection::ReflectionInstance*&, void*)> GetBaseClassReflectionInstanceListFunc;
+    using GetPointee = Reflection::ReflectionInstance (*)(void*);
 
-    typedef std::tuple<SetFuncion, GetFuncion, GetNameFuncion, GetNameFuncion, GetNameFuncion, GetBoolFunc>
+    typedef std::tuple<SetFuncion, GetFuncion, GetNameFuncion, GetNameFuncion, GetNameFuncion, GetBoolFunc, GetPointee>
                                                        FieldFunctionTuple;
     typedef std::tuple<GetNameFuncion, InvokeFunction> MethodFunctionTuple;
     typedef std::tuple<GetBaseClassReflectionInstanceListFunc, ConstructorWithJson, WriteJsonByName> ClassFunctionTuple;
@@ -100,6 +105,8 @@ namespace Piccolo
         class TypeMetaRegisterinterface
         {
         public:
+            static bool isRegistered(const std::string& name);
+
             static void registerToClassMap(const char* name, ClassFunctionTuple* value);
             static void registerToFieldMap(const char* name, FieldFunctionTuple* value);
 
@@ -117,35 +124,34 @@ namespace Piccolo
         public:
             TypeMeta();
 
-            // static void Register();
-
             static TypeMeta newMetaFromName(std::string type_name);
 
             static bool               newArrayAccessorFromName(std::string array_type_name, ArrayAccessor& accessor);
             static ReflectionInstance newFromNameAndJson(std::string type_name, const Json& json_context);
             static Json               writeByName(std::string type_name, void* instance);
 
-            std::string getTypeName();
+            std::string getTypeName() const;
+
+            const std::vector<FieldAccessor>&  fields() const { return m_fields; }
+            const std::vector<MethodAccessor>& methods() const { return m_methods; }
 
             int getFieldsList(FieldAccessor*& out_list);
             int getMethodsList(MethodAccessor*& out_list);
 
-            int getBaseClassReflectionInstanceList(ReflectionInstance*& out_list, void* instance);
+            int getBaseClassReflectionInstanceList(ReflectionInstance*& out_list, void* instance) const;
 
-            FieldAccessor getFieldByName(const char* name);
-            MethodAccessor getMethodByName(const char* name);
+            FieldAccessor  getFieldByName(const char* name) const;
+            MethodAccessor getMethodByName(const char* name) const;
 
-            bool isValid() { return m_is_valid; }
-
-            TypeMeta& operator=(const TypeMeta& dest);
+            bool isValid() const { return m_is_valid; }
 
         private:
             TypeMeta(std::string type_name);
 
         private:
-            std::vector<FieldAccessor, std::allocator<FieldAccessor>>   m_fields;
-            std::vector<MethodAccessor, std::allocator<MethodAccessor>> m_methods;
-            std::string                                                 m_type_name;
+            std::vector<FieldAccessor>  m_fields;
+            std::vector<MethodAccessor> m_methods;
+            std::string                 m_type_name;
 
             bool m_is_valid;
         };
@@ -157,10 +163,11 @@ namespace Piccolo
         public:
             FieldAccessor();
 
-            void* get(void* instance);
-            void  set(void* instance, void* value);
+            bool  isValid() const { return m_functions != nullptr; }
+            void* get(void* instance) const;
+            void  set(void* instance, void* value) const;
 
-            TypeMeta getOwnerTypeMeta();
+            TypeMeta getOwnerTypeMeta() const;
 
             /**
              * param: TypeMeta out_type
@@ -170,12 +177,12 @@ namespace Piccolo
              *        true: it's a reflection type
              *        false: it's not a reflection type
              */
-            bool        getTypeMeta(TypeMeta& field_type);
+            bool        getTypeMeta(TypeMeta& field_type) const;
             const char* getFieldName() const;
-            const char* getFieldTypeName();
-            bool        isArrayType();
-
-            FieldAccessor& operator=(const FieldAccessor& dest);
+            const char* getFieldTypeName() const;
+            bool        isArrayType() const;
+            bool        isReflectionPtr() const;
+            ReflectionInstance getPointee(void* instance) const;
 
         private:
             FieldAccessor(FieldFunctionTuple* functions);
@@ -192,11 +199,10 @@ namespace Piccolo
         public:
             MethodAccessor();
 
-            void invoke(void* instance);
+            bool isValid() const { return m_functions != nullptr; }
+            void invoke(void* instance) const;
 
             const char* getMethodName() const;
-
-            MethodAccessor& operator=(const MethodAccessor& dest);
 
         private:
             MethodAccessor(MethodFunctionTuple* functions);
@@ -205,23 +211,18 @@ namespace Piccolo
             MethodFunctionTuple* m_functions;
             const char*          m_method_name;
         };
-        /**
-         *  Function reflection is not implemented, so use this as an std::vector accessor
-         */
         class ArrayAccessor
         {
             friend class TypeMeta;
 
         public:
             ArrayAccessor();
-            const char* getArrayTypeName();
-            const char* getElementTypeName();
-            void        set(int index, void* instance, void* element_value);
+            const char* getArrayTypeName() const;
+            const char* getElementTypeName() const;
+            void        set(int index, void* instance, void* element_value) const;
 
-            void* get(int index, void* instance);
-            int   getSize(void* instance);
-
-            ArrayAccessor& operator=(ArrayAccessor& dest);
+            void* get(int index, void* instance) const;
+            int   getSize(void* instance) const;
 
         private:
             ArrayAccessor(ArrayFunctionTuple* array_func);
@@ -235,12 +236,8 @@ namespace Piccolo
         class ReflectionInstance
         {
         public:
-            ReflectionInstance(TypeMeta meta, void* instance) : m_meta(meta), m_instance(instance) {}
+            ReflectionInstance(TypeMeta meta, void* instance) : m_meta(std::move(meta)), m_instance(instance) {}
             ReflectionInstance() : m_meta(), m_instance(nullptr) {}
-
-            ReflectionInstance& operator=(ReflectionInstance& dest);
-
-            ReflectionInstance& operator=(ReflectionInstance&& dest);
 
         public:
             TypeMeta m_meta;
@@ -365,6 +362,29 @@ namespace Piccolo
             std::string m_type_name {""};
             typedef T   m_type;
             T*          m_instance {nullptr};
+        };
+
+        // The generated field operator knows the exact pointer wrapper type.
+        // Clients borrow the concrete object only for the lifetime of its owner.
+        template<typename Field>
+        struct PointeeAccessor
+        {
+            static constexpr GetPointee get = nullptr;
+        };
+
+        template<typename T>
+        struct PointeeAccessor<ReflectionPtr<T>>
+        {
+            static ReflectionInstance get(void* field)
+            {
+                const auto& ptr = *static_cast<ReflectionPtr<T>*>(field);
+                if (!ptr)
+                    return {};
+                void* value = ptr.getPtr();
+                if constexpr (std::is_polymorphic_v<T>)
+                    value = dynamic_cast<void*>(ptr.getPtr());
+                return {TypeMeta::newMetaFromName(ptr.getTypeName()), value};
+            }
         };
 
     } // namespace Reflection

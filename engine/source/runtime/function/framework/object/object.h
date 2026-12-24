@@ -2,78 +2,72 @@
 
 #include "runtime/function/framework/component/component.h"
 #include "runtime/function/framework/object/object_id_allocator.h"
-
 #include "runtime/resource/res_type/common/object.h"
 
-#include <memory>
-#include <string>
-#include <unordered_set>
-#include <vector>
+#ifndef __REFLECTION_PARSER__
+#include <entt/entity/registry.hpp>
 
 namespace Piccolo
 {
-    /// GObject : Game Object base class
+    struct ComponentMeta;
+
+    // An entity handle for scripts, the inspector and serialized object metadata.
+    // Component data belongs exclusively to the level's registry.
     class GObject : public std::enable_shared_from_this<GObject>
     {
-        typedef std::unordered_set<std::string> TypeNameSet;
-
     public:
-        GObject(GObjectID id) : m_id {id} {}
-        virtual ~GObject();
+        GObject(const std::shared_ptr<entt::registry>& registry, entt::entity entity) :
+            m_registry(registry), m_entity(entity)
+        {}
 
-        virtual void tick(float delta_time);
-
-        bool load(const ObjectInstanceRes& object_instance_res);
-        void save(ObjectInstanceRes& out_object_instance_res);
-
-        GObjectID getID() const { return m_id; }
-
-        void               setName(std::string name) { m_name = name; }
+        entt::entity       entity() const { return m_entity; }
+        GObjectID          getID() const { return entt::to_integral(m_entity); }
         const std::string& getName() const { return m_name; }
+        const std::string& getDefinition() const { return m_definition_url; }
 
-        bool hasComponent(const std::string& compenent_type_name) const;
+        void       save(ObjectInstanceRes& output) const;
+        Component* findComponent(const std::string& type) const;
+        bool       hasComponent(const std::string& type) const { return findComponent(type) != nullptr; }
+        std::vector<Reflection::ReflectionPtr<Component>> getComponents() const;
 
-        std::vector<Reflection::ReflectionPtr<Component>> getComponents() { return m_components; }
-
-        template<typename TComponent>
-        TComponent* tryGetComponent(const std::string& compenent_type_name)
+        template<typename T>
+        T* tryGetComponent()
         {
-            for (auto& component : m_components)
-            {
-                if (component.getTypeName() == compenent_type_name)
-                {
-                    return static_cast<TComponent*>(component.operator->());
-                }
-            }
-
-            return nullptr;
+            auto registry = m_registry.lock();
+            return registry && registry->valid(m_entity) ? registry->try_get<T>(m_entity) : nullptr;
         }
 
-        template<typename TComponent>
-        const TComponent* tryGetComponentConst(const std::string& compenent_type_name) const
+        template<typename T>
+        const T* tryGetComponentConst() const
         {
-            for (const auto& component : m_components)
-            {
-                if (component.getTypeName() == compenent_type_name)
-                {
-                    return static_cast<const TComponent*>(component.operator->());
-                }
-            }
-            return nullptr;
+            auto registry = m_registry.lock();
+            return registry && registry->valid(m_entity) ? registry->try_get<T>(m_entity) : nullptr;
         }
 
-#define tryGetComponent(COMPONENT_TYPE) tryGetComponent<COMPONENT_TYPE>(#COMPONENT_TYPE)
-#define tryGetComponentConst(COMPONENT_TYPE) tryGetComponentConst<const COMPONENT_TYPE>(#COMPONENT_TYPE)
+#define tryGetComponent(COMPONENT_TYPE) tryGetComponent<COMPONENT_TYPE>()
+#define tryGetComponentConst(COMPONENT_TYPE) tryGetComponentConst<COMPONENT_TYPE>()
 
-    protected:
-        std::vector<size_t> m_tick_order;
-        std::vector<std::string> m_inherited_defaults;
-        GObjectID   m_id {k_invalid_gobject_id};
-        std::string m_name;
-        std::string m_definition_url;
+    private:
+        friend class Level;
+        friend class LuaComponent;
+        template<typename T>
+        void setScriptField(T& field, T value);
+        static void restoreScriptEdits(entt::registry& registry);
+        bool prepareComponents(const ObjectInstanceRes& instance);
+        void bindComponent(const ComponentMeta& meta, const Json& context, bool inherited);
+        void activateComponents();
 
-        // we have to use the ReflectionPtr due to that the components need to be reflected 
-        // in editor, and it's polymorphism
-        std::vector<Reflection::ReflectionPtr<Component>> m_components;
+        struct Binding
+        {
+            const ComponentMeta* meta;
+            bool                 inherited;
+            Json                 initial;
+        };
+        std::weak_ptr<entt::registry> m_registry;
+        entt::entity                  m_entity;
+        std::string                   m_name;
+        std::string                   m_definition_url;
+        std::vector<Binding>          m_bindings; // Source order, independent of iteration order in component pools.
     };
 } // namespace Piccolo
+#endif

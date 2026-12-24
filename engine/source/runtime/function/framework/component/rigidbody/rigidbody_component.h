@@ -6,17 +6,21 @@
 
 namespace Piccolo
 {
+    class PhysicsScene;
+
     REFLECTION_TYPE(RigidBodyComponent)
     CLASS(RigidBodyComponent : public Component, WhiteListFields)
     {
         REFLECTION_BODY(RigidBodyComponent)
     public:
+        static constexpr bool requires_transform = true;
         RigidBodyComponent() = default;
         ~RigidBodyComponent() override;
 
         void postLoadResource(std::weak_ptr<GObject> parent_object) override;
 
-        void tick(float delta_time) override {}
+        void setEnabled(bool enabled, const Transform& pose);
+        uint32_t getBodyID() const { return m_rigidbody_id; }
         void updateGlobalTransform(const Transform& transform, bool is_scale_dirty);
         void getShapeBoundingBoxes(std::vector<AxisAlignedBox> & out_boudning_boxes) const;
 
@@ -27,6 +31,9 @@ namespace Piccolo
         META(Enable)
         RigidBodyComponentRes m_rigidbody_res;
 
+        // Scene-local IDs can be reused immediately when a level is replaced.
+        std::weak_ptr<PhysicsScene> m_physics_scene;
+        bool m_enabled {true};
         uint32_t m_rigidbody_id {0xffffffff};
     };
 } // namespace Piccolo

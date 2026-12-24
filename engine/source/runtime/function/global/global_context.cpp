@@ -2,7 +2,7 @@
 
 #include "core/log/log_system.h"
 
-#include "runtime/engine.h"
+#include "runtime/function/audio/audio_system.h"
 
 #include "runtime/platform/file_service/file_service.h"
 
@@ -33,6 +33,7 @@ namespace Piccolo
         m_logger_system = std::make_shared<LogSystem>();
 
         m_asset_manager = std::make_shared<AssetManager>();
+        m_audio_system = std::make_shared<AudioSystem>();
 
         m_physics_manager = std::make_shared<PhysicsManager>();
         m_physics_manager->initialize();
@@ -57,7 +58,7 @@ namespace Piccolo
 
         m_render_debug_config = std::make_shared<RenderDebugConfig>();
 
-        // World components can now use input, physics, render and debug services.
+        // World components can now use the runtime services.
         m_world_manager = std::make_shared<WorldManager>();
         m_world_manager->initialize();
     }
@@ -68,6 +69,9 @@ namespace Piccolo
         if (m_world_manager)
             m_world_manager->clear();
         m_world_manager.reset();
+        if (m_audio_system)
+            m_audio_system->clear();
+        m_audio_system.reset();
         m_render_debug_config.reset();
         m_debugdraw_manager.reset();
         if (m_render_system)

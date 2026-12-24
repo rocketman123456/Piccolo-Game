@@ -259,283 +259,133 @@ namespace Piccolo
         VkImageView image_view;
         if (vkCreateImageView(device, &image_view_create_info, nullptr, &image_view) != VK_SUCCESS)
         {
-            return image_view;
-            // todo
+            return VK_NULL_HANDLE;
         }
 
         return image_view;
     }
 
-    void VulkanUtil::createGlobalImage(RHI*               rhi,
-                                       VkImage&           image,
-                                       VkImageView&       image_view,
-                                       VmaAllocation&     image_allocation,
-                                       uint32_t           texture_image_width,
-                                       uint32_t           texture_image_height,
-                                       void*              texture_image_pixels,
-                                       RHIFormat texture_image_format,
-                                       uint32_t           miplevels)
+    namespace
     {
-        if (!texture_image_pixels)
+        // Publish the three handles together, only after staging, transfer and view creation succeed.
+        void uploadTexture(VulkanRHI& rhi, VkImage& image, VkImageView& view, VmaAllocation& allocation,
+                           uint32_t width, uint32_t height, void* const* pixels, uint32_t layers,
+                           RHIFormat format, uint32_t mips)
         {
-            return;
+            if (!width || !height || std::any_of(pixels, pixels + layers, [](const void* p) { return !p; }))
+                throw std::runtime_error("Invalid texture data");
+
+            VkDeviceSize bytes_per_pixel;
+            switch (format)
+            {
+                case RHI_FORMAT_R8G8B8_UNORM:
+                case RHI_FORMAT_R8G8B8_SRGB:         bytes_per_pixel = 3; break;
+                case RHI_FORMAT_R8G8B8A8_UNORM:
+                case RHI_FORMAT_R8G8B8A8_SRGB:
+                case RHI_FORMAT_R32_SFLOAT:          bytes_per_pixel = 4; break;
+                case RHI_FORMAT_R32G32_SFLOAT:       bytes_per_pixel = 8; break;
+                case RHI_FORMAT_R32G32B32_SFLOAT:    bytes_per_pixel = 12; break;
+                case RHI_FORMAT_R32G32B32A32_SFLOAT: bytes_per_pixel = 16; break;
+                default: throw std::runtime_error("Unsupported texture format");
+            }
+
+            const VkDeviceSize layer_bytes = bytes_per_pixel * width * height;
+            const auto allocator = rhi.m_assets_allocator;
+            VkBufferCreateInfo buffer_info {};
+            buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+            buffer_info.size = layer_bytes * layers;
+            buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+            VmaAllocationCreateInfo host {};
+            host.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
+            host.usage = VMA_MEMORY_USAGE_CPU_ONLY;
+            VmaAllocationInfo mapped {};
+            VkBuffer staging {};
+            VmaAllocation staging_allocation {};
+            if (vmaCreateBuffer(allocator, &buffer_info, &host, &staging, &staging_allocation, &mapped) != VK_SUCCESS)
+                throw std::runtime_error("Allocate texture staging buffer");
+            if (!mapped.pMappedData)
+            {
+                vmaDestroyBuffer(allocator, staging, staging_allocation);
+                throw std::runtime_error("Map texture staging buffer");
+            }
+            for (uint32_t i = 0; i < layers; ++i)
+                std::memcpy(static_cast<uint8_t*>(mapped.pMappedData) + i * layer_bytes, pixels[i], layer_bytes);
+
+            if (!mips)
+                mips = static_cast<uint32_t>(std::log2(std::max(width, height))) + 1;
+            const bool cube = layers == 6;
+            VkImageCreateInfo info {};
+            info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+            info.flags = cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0;
+            info.imageType = VK_IMAGE_TYPE_2D;
+            info.extent = {width, height, 1};
+            info.mipLevels = mips;
+            info.arrayLayers = layers;
+            info.format = static_cast<VkFormat>(format);
+            info.tiling = VK_IMAGE_TILING_OPTIMAL;
+            info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+            info.samples = VK_SAMPLE_COUNT_1_BIT;
+            info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+            VmaAllocationCreateInfo device {};
+            device.usage = VMA_MEMORY_USAGE_GPU_ONLY;
+            VkImage pending {};
+            VmaAllocation memory {};
+            if (vmaCreateImage(allocator, &info, &device, &pending, &memory, nullptr) != VK_SUCCESS)
+            {
+                vmaDestroyBuffer(allocator, staging, staging_allocation);
+                throw std::runtime_error("Allocate texture image");
+            }
+            try
+            {
+                VulkanUtil::transitionImageLayout(&rhi, pending, VK_IMAGE_LAYOUT_UNDEFINED,
+                                                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, layers, cube ? mips : 1,
+                                                  VK_IMAGE_ASPECT_COLOR_BIT);
+                VulkanUtil::copyBufferToImage(&rhi, staging, pending, width, height, layers);
+                if (mips == 1)
+                    VulkanUtil::transitionImageLayout(&rhi, pending, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, layers, 1,
+                                                      VK_IMAGE_ASPECT_COLOR_BIT);
+                else if (cube)
+                    VulkanUtil::generateTextureMipMaps(&rhi, pending, info.format, width, height, layers, mips);
+                else
+                {
+                    VulkanUtil::transitionImageLayout(&rhi, pending, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                                      VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, layers, 1,
+                                                      VK_IMAGE_ASPECT_COLOR_BIT);
+                    VulkanUtil::genMipmappedImage(&rhi, pending, width, height, mips);
+                }
+
+                auto handle = VulkanUtil::createImageView(rhi.m_device, pending, info.format, VK_IMAGE_ASPECT_COLOR_BIT,
+                                                          cube ? VK_IMAGE_VIEW_TYPE_CUBE : VK_IMAGE_VIEW_TYPE_2D,
+                                                          layers, mips);
+                if (!handle)
+                    throw std::runtime_error("Create texture image view");
+                image = pending;
+                view = handle;
+                allocation = memory;
+            }
+            catch (...)
+            {
+                vmaDestroyImage(allocator, pending, memory);
+                vmaDestroyBuffer(allocator, staging, staging_allocation);
+                throw;
+            }
+            vmaDestroyBuffer(allocator, staging, staging_allocation);
         }
+    } // namespace
 
-        VkDeviceSize texture_byte_size;
-        VkFormat     vulkan_image_format;
-        switch (texture_image_format)
-        {
-            case RHIFormat::RHI_FORMAT_R8G8B8_UNORM:
-                texture_byte_size   = texture_image_width * texture_image_height * 3;
-                vulkan_image_format = VK_FORMAT_R8G8B8_UNORM;
-                break;
-            case RHIFormat::RHI_FORMAT_R8G8B8_SRGB:
-                texture_byte_size   = texture_image_width * texture_image_height * 3;
-                vulkan_image_format = VK_FORMAT_R8G8B8_SRGB;
-                break;
-            case RHIFormat::RHI_FORMAT_R8G8B8A8_UNORM:
-                texture_byte_size   = texture_image_width * texture_image_height * 4;
-                vulkan_image_format = VK_FORMAT_R8G8B8A8_UNORM;
-                break;
-            case RHIFormat::RHI_FORMAT_R8G8B8A8_SRGB:
-                texture_byte_size   = texture_image_width * texture_image_height * 4;
-                vulkan_image_format = VK_FORMAT_R8G8B8A8_SRGB;
-                break;
-            case RHIFormat::RHI_FORMAT_R32_SFLOAT:
-                texture_byte_size = texture_image_width * texture_image_height * 4;
-                vulkan_image_format = VK_FORMAT_R32_SFLOAT;
-                break;
-            case RHIFormat::RHI_FORMAT_R32G32_SFLOAT:
-                texture_byte_size   = texture_image_width * texture_image_height * 4 * 2;
-                vulkan_image_format = VK_FORMAT_R32G32_SFLOAT;
-                break;
-            case RHIFormat::RHI_FORMAT_R32G32B32_SFLOAT:
-                texture_byte_size   = texture_image_width * texture_image_height * 4 * 3;
-                vulkan_image_format = VK_FORMAT_R32G32B32_SFLOAT;
-                break;
-            case RHIFormat::RHI_FORMAT_R32G32B32A32_SFLOAT:
-                texture_byte_size   = texture_image_width * texture_image_height * 4 * 4;
-                vulkan_image_format = VK_FORMAT_R32G32B32A32_SFLOAT;
-                break;
-            default:
-                LOG_ERROR("invalid texture_byte_size");
-                break;
-        }
-
-        // use staging buffer
-        VkBuffer       inefficient_staging_buffer;
-        VkDeviceMemory inefficient_staging_buffer_memory;
-        VulkanUtil::createBuffer(static_cast<VulkanRHI*>(rhi)->m_physical_device,
-                                 static_cast<VulkanRHI*>(rhi)->m_device,
-                                 texture_byte_size,
-                                 VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-                                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                                 inefficient_staging_buffer,
-                                 inefficient_staging_buffer_memory);
-
-        void* data;
-        vkMapMemory(
-            static_cast<VulkanRHI*>(rhi)->m_device, inefficient_staging_buffer_memory, 0, texture_byte_size, 0, &data);
-        memcpy(data, texture_image_pixels, static_cast<size_t>(texture_byte_size));
-        vkUnmapMemory(static_cast<VulkanRHI*>(rhi)->m_device, inefficient_staging_buffer_memory);
-
-        // generate mipmapped image
-        uint32_t mip_levels =
-            (miplevels != 0) ? miplevels : floor(log2(std::max(texture_image_width, texture_image_height))) + 1;
-
-        // use the vmaAllocator to allocate asset texture image
-        VkImageCreateInfo image_create_info {};
-        image_create_info.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-        image_create_info.flags         = 0;
-        image_create_info.imageType     = VK_IMAGE_TYPE_2D;
-        image_create_info.extent.width  = texture_image_width;
-        image_create_info.extent.height = texture_image_height;
-        image_create_info.extent.depth  = 1;
-        image_create_info.mipLevels     = mip_levels;
-        image_create_info.arrayLayers   = 1;
-        image_create_info.format        = vulkan_image_format;
-        image_create_info.tiling        = VK_IMAGE_TILING_OPTIMAL;
-        image_create_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        image_create_info.usage =
-            VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-        image_create_info.samples     = VK_SAMPLE_COUNT_1_BIT;
-        image_create_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-
-        VmaAllocationCreateInfo allocInfo = {};
-        allocInfo.usage                   = VMA_MEMORY_USAGE_GPU_ONLY;
-
-        vmaCreateImage(static_cast<VulkanRHI*>(rhi)->m_assets_allocator,
-                       &image_create_info,
-                       &allocInfo,
-                       &image,
-                       &image_allocation,
-                       NULL);
-
-        // layout transitions -- image layout is set from none to destination
-        transitionImageLayout(rhi,
-                              image,
-                              VK_IMAGE_LAYOUT_UNDEFINED,
-                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                              1,
-                              1,
-                              VK_IMAGE_ASPECT_COLOR_BIT);
-        // copy from staging buffer as destination
-        copyBufferToImage(rhi, inefficient_staging_buffer, image, texture_image_width, texture_image_height, 1);
-        // layout transitions -- image layout is set from destination to shader_read
-        transitionImageLayout(rhi,
-                              image,
-                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                              VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                              1,
-                              1,
-                              VK_IMAGE_ASPECT_COLOR_BIT);
-
-        vkDestroyBuffer(static_cast<VulkanRHI*>(rhi)->m_device, inefficient_staging_buffer, nullptr);
-        vkFreeMemory(static_cast<VulkanRHI*>(rhi)->m_device, inefficient_staging_buffer_memory, nullptr);
-
-        // generate mipmapped image
-        genMipmappedImage(rhi, image, texture_image_width, texture_image_height, mip_levels);
-
-        image_view = createImageView(static_cast<VulkanRHI*>(rhi)->m_device,
-                                     image,
-                                     vulkan_image_format,
-                                     VK_IMAGE_ASPECT_COLOR_BIT,
-                                     VK_IMAGE_VIEW_TYPE_2D,
-                                     1,
-                                     mip_levels);
+    void VulkanUtil::createGlobalImage(RHI* rhi, VkImage& image, VkImageView& view, VmaAllocation& allocation,
+                                       uint32_t width, uint32_t height, void* pixels, RHIFormat format, uint32_t mips)
+    {
+        uploadTexture(*static_cast<VulkanRHI*>(rhi), image, view, allocation, width, height, &pixels, 1, format, mips);
     }
 
-    void VulkanUtil::createCubeMap(RHI*                 rhi,
-                                   VkImage&             image,
-                                   VkImageView&         image_view,
-                                   VmaAllocation&       image_allocation,
-                                   uint32_t             texture_image_width,
-                                   uint32_t             texture_image_height,
-                                   std::array<void*, 6> texture_image_pixels,
-                                   RHIFormat   texture_image_format,
-                                   uint32_t             miplevels)
+    void VulkanUtil::createCubeMap(RHI* rhi, VkImage& image, VkImageView& view, VmaAllocation& allocation,
+                                   uint32_t width, uint32_t height, std::array<void*, 6> pixels, RHIFormat format,
+                                   uint32_t mips)
     {
-        VkDeviceSize texture_layer_byte_size;
-        VkDeviceSize cube_byte_size;
-        VkFormat     vulkan_image_format;
-        switch (texture_image_format)
-        {
-            case RHIFormat::RHI_FORMAT_R8G8B8_UNORM:
-                texture_layer_byte_size = texture_image_width * texture_image_height * 3;
-                vulkan_image_format     = VK_FORMAT_R8G8B8_UNORM;
-                break;
-            case RHIFormat::RHI_FORMAT_R8G8B8_SRGB:
-                texture_layer_byte_size = texture_image_width * texture_image_height * 3;
-                vulkan_image_format     = VK_FORMAT_R8G8B8_SRGB;
-                break;
-            case RHIFormat::RHI_FORMAT_R8G8B8A8_UNORM:
-                texture_layer_byte_size = texture_image_width * texture_image_height * 4;
-                vulkan_image_format     = VK_FORMAT_R8G8B8A8_UNORM;
-                break;
-            case RHIFormat::RHI_FORMAT_R8G8B8A8_SRGB:
-                texture_layer_byte_size = texture_image_width * texture_image_height * 4;
-                vulkan_image_format     = VK_FORMAT_R8G8B8A8_SRGB;
-                break;
-            case RHIFormat::RHI_FORMAT_R32G32_SFLOAT:
-                texture_layer_byte_size = texture_image_width * texture_image_height * 4 * 2;
-                vulkan_image_format     = VK_FORMAT_R32G32_SFLOAT;
-                break;
-            case RHIFormat::RHI_FORMAT_R32G32B32_SFLOAT:
-                texture_layer_byte_size = texture_image_width * texture_image_height * 4 * 3;
-                vulkan_image_format     = VK_FORMAT_R32G32B32_SFLOAT;
-                break;
-            case RHIFormat::RHI_FORMAT_R32G32B32A32_SFLOAT:
-                texture_layer_byte_size = texture_image_width * texture_image_height * 4 * 4;
-                vulkan_image_format     = VK_FORMAT_R32G32B32A32_SFLOAT;
-                break;
-            default:
-                texture_layer_byte_size = VkDeviceSize(-1);
-                LOG_ERROR("invalid texture_layer_byte_size");
-                return;
-                break;
-        }
-
-        cube_byte_size = texture_layer_byte_size * 6;
-
-        // create cubemap texture image
-        // use the vmaAllocator to allocate asset texture image
-        VkImageCreateInfo image_create_info {};
-        image_create_info.sType         = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-        image_create_info.flags         = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
-        image_create_info.imageType     = VK_IMAGE_TYPE_2D;
-        image_create_info.extent.width  = static_cast<uint32_t>(texture_image_width);
-        image_create_info.extent.height = static_cast<uint32_t>(texture_image_height);
-        image_create_info.extent.depth  = 1;
-        image_create_info.mipLevels     = miplevels;
-        image_create_info.arrayLayers   = 6;
-        image_create_info.format        = vulkan_image_format;
-        image_create_info.tiling        = VK_IMAGE_TILING_OPTIMAL;
-        image_create_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        image_create_info.usage =
-            VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-        image_create_info.samples     = VK_SAMPLE_COUNT_1_BIT;
-        image_create_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-
-        VmaAllocationCreateInfo allocInfo = {};
-        allocInfo.usage                   = VMA_MEMORY_USAGE_GPU_ONLY;
-
-        vmaCreateImage(static_cast<VulkanRHI*>(rhi)->m_assets_allocator,
-                       &image_create_info,
-                       &allocInfo,
-                       &image,
-                       &image_allocation,
-                       NULL);
-
-        VkBuffer       inefficient_staging_buffer;
-        VkDeviceMemory inefficient_staging_buffer_memory;
-        createBuffer(static_cast<VulkanRHI*>(rhi)->m_physical_device,
-                     static_cast<VulkanRHI*>(rhi)->m_device,
-                     cube_byte_size,
-                     VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                     inefficient_staging_buffer,
-                     inefficient_staging_buffer_memory);
-
-        void* data = NULL;
-        vkMapMemory(
-            static_cast<VulkanRHI*>(rhi)->m_device, inefficient_staging_buffer_memory, 0, cube_byte_size, 0, &data);
-        for (int i = 0; i < 6; i++)
-        {
-            memcpy((void*)(static_cast<char*>(data) + texture_layer_byte_size * i),
-                   texture_image_pixels[i],
-                   static_cast<size_t>(texture_layer_byte_size));
-        }
-        vkUnmapMemory(static_cast<VulkanRHI*>(rhi)->m_device, inefficient_staging_buffer_memory);
-
-        // layout transitions -- image layout is set from none to destination
-        transitionImageLayout(rhi,
-                              image,
-                              VK_IMAGE_LAYOUT_UNDEFINED,
-                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                              6,
-                              miplevels,
-                              VK_IMAGE_ASPECT_COLOR_BIT);
-        // copy from staging buffer as destination
-        copyBufferToImage(rhi,
-                          inefficient_staging_buffer,
-                          image,
-                          static_cast<uint32_t>(texture_image_width),
-                          static_cast<uint32_t>(texture_image_height),
-                          6);
-
-        vkDestroyBuffer(static_cast<VulkanRHI*>(rhi)->m_device, inefficient_staging_buffer, nullptr);
-        vkFreeMemory(static_cast<VulkanRHI*>(rhi)->m_device, inefficient_staging_buffer_memory, nullptr);
-
-        generateTextureMipMaps(
-            rhi, image, vulkan_image_format, texture_image_width, texture_image_height, 6, miplevels);
-
-        image_view = createImageView(static_cast<VulkanRHI*>(rhi)->m_device,
-                                     image,
-                                     vulkan_image_format,
-                                     VK_IMAGE_ASPECT_COLOR_BIT,
-                                     VK_IMAGE_VIEW_TYPE_CUBE,
-                                     6,
-                                     miplevels);
+        uploadTexture(*static_cast<VulkanRHI*>(rhi), image, view, allocation, width, height, pixels.data(), 6, format, mips);
     }
 
     void VulkanUtil::generateTextureMipMaps(RHI*     rhi,
@@ -551,8 +401,7 @@ namespace Piccolo
             static_cast<VulkanRHI*>(rhi)->m_physical_device, image_format, &format_properties);
         if (!(format_properties.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT))
         {
-            LOG_ERROR("generateTextureMipMaps() : linear bliting not supported!");
-            return;
+            throw std::runtime_error("Texture format does not support linear mipmap generation");
         }
 
         RHICommandBuffer* rhi_command_buffer = static_cast<VulkanRHI*>(rhi)->beginSingleTimeCommands();

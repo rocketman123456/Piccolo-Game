@@ -3,6 +3,7 @@
 #include "runtime/core/base/hash.h"
 
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <string>
 
@@ -1706,13 +1707,13 @@ namespace Piccolo
         BufferData(size_t size)
         {
             m_size = size;
-            m_data = malloc(size);
+            m_data = std::malloc(size);
         }
         ~BufferData()
         {
             if (m_data)
             {
-                free(m_data);
+                std::free(m_data);
             }
         }
         bool isValid() const { return m_data != nullptr; }
@@ -1736,7 +1737,7 @@ namespace Piccolo
         {
             if (m_pixels)
             {
-                free(m_pixels);
+                std::free(m_pixels);
             }
         }
         bool isValid() const { return m_pixels != nullptr; }

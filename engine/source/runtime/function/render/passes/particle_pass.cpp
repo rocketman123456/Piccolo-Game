@@ -8,7 +8,10 @@
 #include "runtime/function/render/render_system.h"
 
 #include "core/base/macro.h"
-#include <fstream>
+#include <algorithm>
+#include <cstddef>
+#include <cstring>
+#include <stdexcept>
 
 #include "particle_emit_comp.h"
 #include "particle_kickoff_comp.h"
@@ -18,298 +21,177 @@
 
 namespace Piccolo
 {
-    void ParticleEmitterBufferBatch::freeUpBatch(std::shared_ptr<RHI> rhi)
+    void ParticleEmitterBufferBatch::freeUpBatch(RHI& rhi)
     {
-        rhi->freeMemory(m_counter_host_memory);
-        rhi->freeMemory(m_position_host_memory);
-        rhi->freeMemory(m_position_device_memory);
-        rhi->freeMemory(m_counter_device_memory);
-        rhi->freeMemory(m_indirect_dispatch_argument_memory);
-        rhi->freeMemory(m_alive_list_memory);
-        rhi->freeMemory(m_alive_list_next_memory);
-        rhi->freeMemory(m_dead_list_memory);
-        rhi->freeMemory(m_particle_component_res_memory);
-        rhi->freeMemory(m_position_render_memory);
+        if (m_emitter_desc_mapped)
+        {
+            rhi.unmapMemory(m_particle_component_res_memory);
+            m_emitter_desc_mapped = nullptr;
+        }
+        if (m_counter_mapped)
+        {
+            rhi.unmapMemory(m_counter_host_memory);
+            m_counter_mapped = nullptr;
+        }
 
-        rhi->destroyBuffer(m_position_render_buffer);
-        rhi->destroyBuffer(m_position_device_buffer);
-        rhi->destroyBuffer(m_position_host_buffer);
-        rhi->destroyBuffer(m_counter_device_buffer);
-        rhi->destroyBuffer(m_counter_host_buffer);
-        rhi->destroyBuffer(m_indirect_dispatch_argument_buffer);
-        rhi->destroyBuffer(m_alive_list_buffer);
-        rhi->destroyBuffer(m_alive_list_next_buffer);
-        rhi->destroyBuffer(m_dead_list_buffer);
-        rhi->destroyBuffer(m_particle_component_res_buffer);
+        rhi.destroyBuffer(m_position_render_buffer);
+        rhi.destroyBuffer(m_position_device_buffer);
+        rhi.destroyBuffer(m_counter_device_buffer);
+        rhi.destroyBuffer(m_counter_host_buffer);
+        rhi.destroyBuffer(m_indirect_dispatch_argument_buffer);
+        rhi.destroyBuffer(m_alive_list_buffer);
+        rhi.destroyBuffer(m_alive_list_next_buffer);
+        rhi.destroyBuffer(m_dead_list_buffer);
+        rhi.destroyBuffer(m_particle_component_res_buffer);
+
+        rhi.freeMemory(m_counter_host_memory);
+        rhi.freeMemory(m_position_device_memory);
+        rhi.freeMemory(m_counter_device_memory);
+        rhi.freeMemory(m_indirect_dispatch_argument_memory);
+        rhi.freeMemory(m_alive_list_memory);
+        rhi.freeMemory(m_alive_list_next_memory);
+        rhi.freeMemory(m_dead_list_memory);
+        rhi.freeMemory(m_particle_component_res_memory);
+        rhi.freeMemory(m_position_render_memory);
     }
 
     void ParticlePass::copyNormalAndDepthImage()
     {
-        uint8_t index =
+        const uint8_t index =
             (m_rhi->getCurrentFrameIndex() + m_rhi->getMaxFramesInFlight() - 1) % m_rhi->getMaxFramesInFlight();
 
-        m_rhi->waitForFencesPFN(1, &(m_rhi->getFenceList()[index]), VK_TRUE, UINT64_MAX);
+        // The main submission signals this binary semaphore even when no emitter needs simulation.
+        // An empty wait submission consumes it without copying two full-size images.
+        const RHIPipelineStageFlags transfer = RHI_PIPELINE_STAGE_TRANSFER_BIT;
+        RHISubmitInfo submit_info {};
+        submit_info.sType              = RHI_STRUCTURE_TYPE_SUBMIT_INFO;
+        submit_info.waitSemaphoreCount = 1;
+        submit_info.pWaitSemaphores    = &m_rhi->getTextureCopySemaphore(index);
+        submit_info.pWaitDstStageMask  = &transfer;
 
-        RHICommandBufferBeginInfo command_buffer_begin_info {};
-        command_buffer_begin_info.sType            = RHI_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-        command_buffer_begin_info.flags            = 0;
-        command_buffer_begin_info.pInheritanceInfo = nullptr;
-
-        bool res_begin_command_buffer = m_rhi->beginCommandBufferPFN(m_copy_command_buffer, &command_buffer_begin_info);
-        assert(RHI_SUCCESS == res_begin_command_buffer);
-
-        float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-        m_rhi->pushEvent(m_copy_command_buffer, "Copy Depth Image for Particle", color);
-
-        // depth image
-        RHIImageSubresourceRange subresourceRange = {RHI_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
-        RHIImageMemoryBarrier    imagememorybarrier {};
-        imagememorybarrier.sType               = RHI_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-        imagememorybarrier.srcQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-        imagememorybarrier.dstQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-        imagememorybarrier.subresourceRange    = subresourceRange;
+        if (needsSimulation())
         {
-            imagememorybarrier.oldLayout     = RHI_IMAGE_LAYOUT_UNDEFINED;
-            imagememorybarrier.newLayout     = RHI_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-            imagememorybarrier.srcAccessMask = 0;
-            imagememorybarrier.dstAccessMask = RHI_ACCESS_TRANSFER_WRITE_BIT;
-            imagememorybarrier.image         = m_dst_depth_image;
+            RHICommandBufferBeginInfo begin_info {};
+            begin_info.sType = RHI_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+            if (!m_rhi->beginCommandBufferPFN(m_copy_command_buffer, &begin_info))
+                throw std::runtime_error("begin particle image copy");
 
-            m_rhi->cmdPipelineBarrier(m_copy_command_buffer,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      0,
-                                      0,
-                                      nullptr,
-                                      0,
-                                      nullptr,
-                                      1,
-                                      &imagememorybarrier);
+            float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+            m_rhi->pushEvent(m_copy_command_buffer, "Copy particle collision images", color);
 
-            imagememorybarrier.oldLayout     = RHI_IMAGE_LAYOUT_UNDEFINED;
-            imagememorybarrier.newLayout     = RHI_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            imagememorybarrier.srcAccessMask = RHI_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-            imagememorybarrier.dstAccessMask = RHI_ACCESS_TRANSFER_READ_BIT;
-            imagememorybarrier.image         = m_src_depth_image;
+            const auto barrier = [](RHIImage* image, RHIImageAspectFlags aspects, RHIImageLayout old_layout,
+                                    RHIImageLayout new_layout, RHIAccessFlags src_access, RHIAccessFlags dst_access) {
+                RHIImageMemoryBarrier info {};
+                info.sType               = RHI_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+                info.srcQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
+                info.dstQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
+                info.image               = image;
+                info.subresourceRange    = {aspects, 0, 1, 0, 1};
+                info.oldLayout           = old_layout;
+                info.newLayout           = new_layout;
+                info.srcAccessMask       = src_access;
+                info.dstAccessMask       = dst_access;
+                return info;
+            };
 
-            m_rhi->cmdPipelineBarrier(m_copy_command_buffer,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      0,
-                                      0,
-                                      nullptr,
-                                      0,
-                                      nullptr,
-                                      1,
-                                      &imagememorybarrier);
+            // Combined depth/stencil formats transition both aspects, but only depth is copied.
+            const auto depth_format = m_rhi->getDepthImageInfo().depth_image_format;
+            RHIImageAspectFlags depth = RHI_IMAGE_ASPECT_DEPTH_BIT;
+            if (depth_format == RHI_FORMAT_D32_SFLOAT_S8_UINT || depth_format == RHI_FORMAT_D24_UNORM_S8_UINT ||
+                depth_format == RHI_FORMAT_D16_UNORM_S8_UINT)
+                depth |= RHI_IMAGE_ASPECT_STENCIL_BIT;
 
+            constexpr auto attachment_stages = RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                                               RHI_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+                                               RHI_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT |
+                                               RHI_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+            constexpr auto read = RHI_ACCESS_TRANSFER_READ_BIT;
+            constexpr auto write = RHI_ACCESS_TRANSFER_WRITE_BIT;
+            constexpr auto normal_layout = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            constexpr auto depth_layout  = RHI_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+
+            // The camera stores the two sources. Only the fully overwritten destinations can discard old data.
+            const RHIImageMemoryBarrier before[] = {
+                barrier(m_src_depth_image, depth, depth_layout, RHI_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                        RHI_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, read),
+                barrier(m_src_normal_image, RHI_IMAGE_ASPECT_COLOR_BIT, normal_layout, RHI_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                        RHI_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | RHI_ACCESS_INPUT_ATTACHMENT_READ_BIT, read),
+                barrier(m_dst_depth_image, depth, RHI_IMAGE_LAYOUT_UNDEFINED, RHI_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, write),
+                barrier(m_dst_normal_image, RHI_IMAGE_ASPECT_COLOR_BIT, RHI_IMAGE_LAYOUT_UNDEFINED,
+                        RHI_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, write),
+            };
+            const auto previous = attachment_stages | transfer | RHI_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+            m_rhi->cmdPipelineBarrier(m_copy_command_buffer, previous, transfer,
+                                      0, 0, nullptr, 0, nullptr, sizeof(before) / sizeof(before[0]), before);
+
+            const auto extent = m_rhi->getSwapchainInfo().extent;
             m_rhi->cmdCopyImageToImage(m_copy_command_buffer,
-                                       m_src_depth_image,
-                                       RHI_IMAGE_ASPECT_DEPTH_BIT,
-                                       m_dst_depth_image,
-                                       RHI_IMAGE_ASPECT_DEPTH_BIT,
-                                       m_rhi->getSwapchainInfo().extent.width,
-                                       m_rhi->getSwapchainInfo().extent.height);
+                                       m_src_depth_image, RHI_IMAGE_ASPECT_DEPTH_BIT,
+                                       m_dst_depth_image, RHI_IMAGE_ASPECT_DEPTH_BIT, extent.width, extent.height);
+            m_rhi->cmdCopyImageToImage(m_copy_command_buffer,
+                                       m_src_normal_image, RHI_IMAGE_ASPECT_COLOR_BIT,
+                                       m_dst_normal_image, RHI_IMAGE_ASPECT_COLOR_BIT, extent.width, extent.height);
 
-            imagememorybarrier.oldLayout     = RHI_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            imagememorybarrier.newLayout     = RHI_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-            imagememorybarrier.srcAccessMask = RHI_ACCESS_TRANSFER_WRITE_BIT;
-            imagememorybarrier.dstAccessMask =
-                RHI_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | RHI_ACCESS_SHADER_READ_BIT;
+            const RHIImageMemoryBarrier after[] = {
+                barrier(m_src_depth_image, depth, RHI_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, depth_layout, read,
+                        RHI_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | RHI_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT),
+                barrier(m_src_normal_image, RHI_IMAGE_ASPECT_COLOR_BIT, RHI_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                        normal_layout, read, RHI_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | RHI_ACCESS_INPUT_ATTACHMENT_READ_BIT),
+                barrier(m_dst_depth_image, depth, RHI_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                        RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, write, RHI_ACCESS_SHADER_READ_BIT),
+                barrier(m_dst_normal_image, RHI_IMAGE_ASPECT_COLOR_BIT, RHI_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                        RHI_IMAGE_LAYOUT_GENERAL, write, RHI_ACCESS_SHADER_READ_BIT),
+            };
+            m_rhi->cmdPipelineBarrier(m_copy_command_buffer, transfer, attachment_stages | RHI_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                                      0, 0, nullptr, 0, nullptr, sizeof(after) / sizeof(after[0]), after);
+            m_rhi->popEvent(m_copy_command_buffer);
 
-            m_rhi->cmdPipelineBarrier(m_copy_command_buffer,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      0,
-                                      0,
-                                      nullptr,
-                                      0,
-                                      nullptr,
-                                      1,
-                                      &imagememorybarrier);
-
-            imagememorybarrier.image         = m_dst_depth_image;
-            imagememorybarrier.oldLayout     = RHI_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-            imagememorybarrier.newLayout     = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            imagememorybarrier.srcAccessMask = RHI_ACCESS_TRANSFER_WRITE_BIT;
-            imagememorybarrier.dstAccessMask = RHI_ACCESS_SHADER_READ_BIT;
-
-            m_rhi->cmdPipelineBarrier(m_copy_command_buffer,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      0,
-                                      0,
-                                      nullptr,
-                                      0,
-                                      nullptr,
-                                      1,
-                                      &imagememorybarrier);
+            if (!m_rhi->endCommandBufferPFN(m_copy_command_buffer))
+                throw std::runtime_error("end particle image copy");
+            submit_info.commandBufferCount = 1;
+            submit_info.pCommandBuffers    = &m_copy_command_buffer;
         }
 
-        m_rhi->popEvent(m_copy_command_buffer); // end depth image copy label
-
-        m_rhi->pushEvent(m_copy_command_buffer, "Copy Normal Image for Particle", color);
-
-        // color image
-        subresourceRange                    = {RHI_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        imagememorybarrier.subresourceRange = subresourceRange;
+        // A following simulation on this same queue waits for the image barriers and
+        // fences both submissions. Without simulation we still consume the semaphore
+        // and finish reading the single-buffered billboard uniforms before reuse.
+        if (needsSimulation())
         {
-            imagememorybarrier.oldLayout     = RHI_IMAGE_LAYOUT_UNDEFINED;
-            imagememorybarrier.newLayout     = RHI_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-            imagememorybarrier.srcAccessMask = 0;
-            imagememorybarrier.dstAccessMask = RHI_ACCESS_TRANSFER_WRITE_BIT;
-            imagememorybarrier.image         = m_dst_normal_image;
-
-            m_rhi->cmdPipelineBarrier(m_copy_command_buffer,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      0,
-                                      0,
-                                      nullptr,
-                                      0,
-                                      nullptr,
-                                      1,
-                                      &imagememorybarrier);
-
-            imagememorybarrier.oldLayout     = RHI_IMAGE_LAYOUT_UNDEFINED;
-            imagememorybarrier.newLayout     = RHI_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            imagememorybarrier.srcAccessMask = RHI_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-            imagememorybarrier.dstAccessMask = RHI_ACCESS_TRANSFER_READ_BIT;
-            imagememorybarrier.image         = m_src_normal_image;
-
-            m_rhi->cmdPipelineBarrier(m_copy_command_buffer,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      0,
-                                      0,
-                                      nullptr,
-                                      0,
-                                      nullptr,
-                                      1,
-                                      &imagememorybarrier);
-
-            m_rhi->cmdCopyImageToImage(m_copy_command_buffer,
-                                       m_src_normal_image,
-                                       RHI_IMAGE_ASPECT_COLOR_BIT,
-                                       m_dst_normal_image,
-                                       RHI_IMAGE_ASPECT_COLOR_BIT,
-                                       m_rhi->getSwapchainInfo().extent.width,
-                                       m_rhi->getSwapchainInfo().extent.height);
-
-            imagememorybarrier.oldLayout     = RHI_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-            imagememorybarrier.newLayout     = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            imagememorybarrier.srcAccessMask = RHI_ACCESS_TRANSFER_WRITE_BIT;
-            imagememorybarrier.dstAccessMask = RHI_ACCESS_COLOR_ATTACHMENT_READ_BIT | RHI_ACCESS_SHADER_READ_BIT;
-
-            m_rhi->cmdPipelineBarrier(m_copy_command_buffer,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      0,
-                                      0,
-                                      nullptr,
-                                      0,
-                                      nullptr,
-                                      1,
-                                      &imagememorybarrier);
-
-            imagememorybarrier.image         = m_dst_normal_image;
-            imagememorybarrier.oldLayout     = RHI_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-            imagememorybarrier.newLayout     = RHI_IMAGE_LAYOUT_GENERAL;
-            imagememorybarrier.srcAccessMask = RHI_ACCESS_TRANSFER_WRITE_BIT;
-            imagememorybarrier.dstAccessMask = RHI_ACCESS_SHADER_READ_BIT;
-
-            m_rhi->cmdPipelineBarrier(m_copy_command_buffer,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      0,
-                                      0,
-                                      nullptr,
-                                      0,
-                                      nullptr,
-                                      1,
-                                      &imagememorybarrier);
+            if (!m_rhi->queueSubmit(m_rhi->getGraphicsQueue(), 1, &submit_info, nullptr))
+                throw std::runtime_error("submit particle image copy");
+            return;
         }
-
-        m_rhi->popEvent(m_copy_command_buffer);
-
-        bool res_end_command_buffer = m_rhi->endCommandBufferPFN(m_copy_command_buffer);
-        assert(RHI_SUCCESS == res_end_command_buffer);
-
-        bool res_reset_fences = m_rhi->resetFencesPFN(1, &m_rhi->getFenceList()[index]);
-        assert(RHI_SUCCESS == res_reset_fences);
-
-        RHIPipelineStageFlags wait_stages[] = {RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
-        RHISubmitInfo         submit_info   = {};
-        submit_info.sType                   = RHI_STRUCTURE_TYPE_SUBMIT_INFO;
-        submit_info.waitSemaphoreCount      = 1;
-        submit_info.pWaitSemaphores         = &(m_rhi->getTextureCopySemaphore(index));
-        submit_info.pWaitDstStageMask       = wait_stages;
-        submit_info.commandBufferCount      = 1;
-        submit_info.pCommandBuffers         = &m_copy_command_buffer;
-        submit_info.signalSemaphoreCount    = 0;
-        submit_info.pSignalSemaphores       = nullptr;
-        bool res_queue_submit =
-            m_rhi->queueSubmit(m_rhi->getGraphicsQueue(), 1, &submit_info, m_rhi->getFenceList()[index]);
-        assert(RHI_SUCCESS == res_queue_submit);
-
-        m_rhi->queueWaitIdle(m_rhi->getGraphicsQueue());
+        if (!m_rhi->resetFencesPFN(1, &m_fence) ||
+            !m_rhi->queueSubmit(m_rhi->getGraphicsQueue(), 1, &submit_info, m_fence) ||
+            !m_rhi->waitForFencesPFN(1, &m_fence, RHI_TRUE, UINT64_MAX))
+            throw std::runtime_error("synchronize particle image copy");
     }
 
     void ParticlePass::updateAfterFramebufferRecreate()
     {
+        // The shader views reference the particle copies.
+        m_rhi->destroyImageView(m_src_depth_image_view);
+        m_rhi->destroyImageView(m_src_normal_image_view);
+        delete static_cast<VulkanImageView*>(m_src_depth_image_view);
+        delete static_cast<VulkanImageView*>(m_src_normal_image_view);
         m_rhi->destroyImage(m_dst_depth_image);
-        m_rhi->freeMemory(m_dst_depth_image_memory);
-
-        m_rhi->createImage(m_rhi->getSwapchainInfo().extent.width,
-                           m_rhi->getSwapchainInfo().extent.height,
-                           m_rhi->getDepthImageInfo().depth_image_format,
-                           RHI_IMAGE_TILING_OPTIMAL,
-                           RHI_IMAGE_USAGE_SAMPLED_BIT | RHI_IMAGE_USAGE_TRANSFER_DST_BIT,
-                           RHI_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                           m_dst_depth_image,
-                           m_dst_depth_image_memory,
-                           0,
-                           1,
-                           1);
-
         m_rhi->destroyImage(m_dst_normal_image);
+        delete static_cast<VulkanImage*>(m_dst_depth_image);
+        delete static_cast<VulkanImage*>(m_dst_normal_image);
+        m_rhi->freeMemory(m_dst_depth_image_memory);
         m_rhi->freeMemory(m_dst_normal_image_memory);
 
-        m_rhi->createImage(m_rhi->getSwapchainInfo().extent.width,
-                           m_rhi->getSwapchainInfo().extent.height,
-                           RHI_FORMAT_R8G8B8A8_UNORM,
-                           RHI_IMAGE_TILING_OPTIMAL,
-                           RHI_IMAGE_USAGE_STORAGE_BIT | RHI_IMAGE_USAGE_TRANSFER_DST_BIT,
-                           RHI_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                           m_dst_normal_image,
-                           m_dst_normal_image_memory,
-                           0,
-                           1,
-                           1);
-
-        m_rhi->createImageView(m_dst_depth_image,
-                               m_rhi->getDepthImageInfo().depth_image_format,
-                               RHI_IMAGE_ASPECT_DEPTH_BIT,
-                               RHI_IMAGE_VIEW_TYPE_2D,
-                               1,
-                               1,
-                               m_src_depth_image_view);
-
-        m_rhi->createImageView(m_dst_normal_image,
-                               RHI_FORMAT_R8G8B8A8_UNORM,
-                               RHI_IMAGE_ASPECT_COLOR_BIT,
-                               RHI_IMAGE_VIEW_TYPE_2D,
-                               1,
-                               1,
-                               m_src_normal_image_view);
-
+        setupAttachments();
         updateDescriptorSet();
+        updateUniformBuffer();
     }
 
     void ParticlePass::draw()
     {
-        for (int i = 0; i < m_emitter_count; ++i)
+        for (size_t i = 0; i < m_emitters.batches.size(); ++i)
         {
+            if (!m_emitters.batches[i].m_num_particle)
+                continue;
             float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
             m_rhi->pushEvent(m_render_command_buffer, "ParticleBillboard", color);
 
@@ -326,7 +208,7 @@ namespace Piccolo
                                             0,
                                             NULL);
 
-            m_rhi->cmdDraw(m_render_command_buffer, 4, m_emitter_buffer_batches[i].m_num_particle, 0, 0);
+            m_rhi->cmdDraw(m_render_command_buffer, 4, m_emitters.batches[i].m_num_particle, 0, 0);
 
             m_rhi->popEvent(m_render_command_buffer);
         }
@@ -334,35 +216,11 @@ namespace Piccolo
 
     void ParticlePass::setupAttachments()
     {
-        // billboard texture
-        {
-            std::shared_ptr<TextureData> m_particle_billboard_texture_resource = m_render_resource->loadTextureHDR(
-                m_particle_manager->getGlobalParticleRes().m_particle_billboard_texture_path);
-            m_rhi->createGlobalImage(m_particle_billboard_texture_image,
-                                     m_particle_billboard_texture_image_view,
-                                     m_particle_billboard_texture_vma_allocation,
-                                     m_particle_billboard_texture_resource->m_width,
-                                     m_particle_billboard_texture_resource->m_height,
-                                     m_particle_billboard_texture_resource->m_pixels,
-                                     m_particle_billboard_texture_resource->m_format);
-        }
-
-        // piccolo texture
-        {
-            std::shared_ptr<TextureData> m_piccolo_logo_texture_resource = m_render_resource->loadTexture(
-                m_particle_manager->getGlobalParticleRes().m_piccolo_logo_texture_path, true);
-            m_rhi->createGlobalImage(m_piccolo_logo_texture_image,
-                                     m_piccolo_logo_texture_image_view,
-                                     m_piccolo_logo_texture_vma_allocation,
-                                     m_piccolo_logo_texture_resource->m_width,
-                                     m_piccolo_logo_texture_resource->m_height,
-                                     m_piccolo_logo_texture_resource->m_pixels,
-                                     m_piccolo_logo_texture_resource->m_format);
-        }
-
-        m_rhi->createImage(m_rhi->getSwapchainInfo().extent.width,
-                           m_rhi->getSwapchainInfo().extent.height,
-                           m_rhi->getDepthImageInfo().depth_image_format,
+        const auto extent = m_rhi->getSwapchainInfo().extent;
+        const auto depth_format = m_rhi->getDepthImageInfo().depth_image_format;
+        m_rhi->createImage(extent.width,
+                           extent.height,
+                           depth_format,
                            RHI_IMAGE_TILING_OPTIMAL,
                            RHI_IMAGE_USAGE_SAMPLED_BIT | RHI_IMAGE_USAGE_TRANSFER_DST_BIT,
                            RHI_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
@@ -372,8 +230,8 @@ namespace Piccolo
                            1,
                            1);
 
-        m_rhi->createImage(m_rhi->getSwapchainInfo().extent.width,
-                           m_rhi->getSwapchainInfo().extent.height,
+        m_rhi->createImage(extent.width,
+                           extent.height,
                            RHI_FORMAT_R8G8B8A8_UNORM,
                            RHI_IMAGE_TILING_OPTIMAL,
                            RHI_IMAGE_USAGE_STORAGE_BIT | RHI_IMAGE_USAGE_TRANSFER_DST_BIT,
@@ -385,7 +243,7 @@ namespace Piccolo
                            1);
 
         m_rhi->createImageView(m_dst_depth_image,
-                               m_rhi->getDepthImageInfo().depth_image_format,
+                               depth_format,
                                RHI_IMAGE_ASPECT_DEPTH_BIT,
                                RHI_IMAGE_VIEW_TYPE_2D,
                                1,
@@ -403,7 +261,7 @@ namespace Piccolo
 
     void ParticlePass::setupParticleDescriptorSet()
     {
-        for (int eid = 0; eid < m_emitter_count; ++eid)
+        for (size_t eid = 0; eid < m_emitters.batches.size(); ++eid)
         {
             RHIDescriptorSetAllocateInfo particlebillboard_global_descriptor_set_alloc_info;
             particlebillboard_global_descriptor_set_alloc_info.sType = RHI_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -412,7 +270,8 @@ namespace Piccolo
             particlebillboard_global_descriptor_set_alloc_info.descriptorSetCount = 1;
             particlebillboard_global_descriptor_set_alloc_info.pSetLayouts        = &m_descriptor_infos[2].layout;
 
-            if (RHI_SUCCESS != m_rhi->allocateDescriptorSets(&particlebillboard_global_descriptor_set_alloc_info,
+            if (!m_descriptor_infos[eid * 3 + 2].descriptor_set &&
+                RHI_SUCCESS != m_rhi->allocateDescriptorSets(&particlebillboard_global_descriptor_set_alloc_info,
                                                              m_descriptor_infos[eid * 3 + 2].descriptor_set))
             {
                 throw std::runtime_error("allocate particle billboard global descriptor set");
@@ -427,7 +286,7 @@ namespace Piccolo
             particlebillboard_perdrawcall_storage_buffer_info.offset                  = 0;
             particlebillboard_perdrawcall_storage_buffer_info.range                   = RHI_WHOLE_SIZE;
             particlebillboard_perdrawcall_storage_buffer_info.buffer =
-                m_emitter_buffer_batches[eid].m_position_render_buffer;
+                m_emitters.batches[eid].m_position_render_buffer;
 
             RHIWriteDescriptorSet particlebillboard_descriptor_writes_info[3];
 
@@ -450,29 +309,8 @@ namespace Piccolo
             particlebillboard_descriptor_writes_info[1].pBufferInfo =
                 &particlebillboard_perdrawcall_storage_buffer_info;
 
-            RHISampler*          sampler;
-            RHISamplerCreateInfo samplerCreateInfo {};
-            samplerCreateInfo.sType            = RHI_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-            samplerCreateInfo.maxAnisotropy    = 1.0f;
-            samplerCreateInfo.anisotropyEnable = true;
-            samplerCreateInfo.magFilter        = RHI_FILTER_LINEAR;
-            samplerCreateInfo.minFilter        = RHI_FILTER_LINEAR;
-            samplerCreateInfo.mipmapMode       = RHI_SAMPLER_MIPMAP_MODE_LINEAR;
-            samplerCreateInfo.addressModeU     = RHI_SAMPLER_ADDRESS_MODE_REPEAT;
-            samplerCreateInfo.addressModeV     = RHI_SAMPLER_ADDRESS_MODE_REPEAT;
-            samplerCreateInfo.addressModeW     = RHI_SAMPLER_ADDRESS_MODE_REPEAT;
-            samplerCreateInfo.mipLodBias       = 0.0f;
-            samplerCreateInfo.compareOp        = RHI_COMPARE_OP_NEVER;
-            samplerCreateInfo.minLod           = 0.0f;
-            samplerCreateInfo.maxLod           = 0.0f;
-            samplerCreateInfo.borderColor      = RHI_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
-            if (RHI_SUCCESS != m_rhi->createSampler(&samplerCreateInfo, sampler))
-            {
-                throw std::runtime_error("create sampler error");
-            }
-
             RHIDescriptorImageInfo particle_texture_image_info = {};
-            particle_texture_image_info.sampler                = sampler;
+            particle_texture_image_info.sampler                = m_rhi->getOrCreateDefaultSampler(Default_Sampler_Linear);
             particle_texture_image_info.imageView              = m_particle_billboard_texture_image_view;
             particle_texture_image_info.imageLayout            = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
@@ -489,289 +327,150 @@ namespace Piccolo
         }
     }
 
-    void ParticlePass::setEmitterCount(int count)
+    bool ParticleEmitterPool::find(ParticleEmitterID id, size_t& slot) const
     {
-        for (int i = 0; i < m_emitter_buffer_batches.size(); ++i)
-        {
-            m_emitter_buffer_batches[i].freeUpBatch(m_rhi);
-        }
-
-        m_emitter_count = count;
-        m_emitter_buffer_batches.resize(m_emitter_count);
+        if (!m_slots.getElementGuid(id, slot))
+            return false;
+        --slot; // GuidAllocator reserves zero.
+        return true;
     }
 
-    void ParticlePass::createEmitter(int id, const ParticleEmitterDesc& desc)
+    ParticleEmitterBufferBatch& ParticleEmitterPool::acquire(ParticleEmitterID id)
     {
-        const VkDeviceSize counterBufferSize = sizeof(ParticleCounter);
-        ParticleCounter    counter;
-        counter.alive_count           = m_emitter_buffer_batches[id].m_num_particle;
-        counter.dead_count            = s_max_particles - m_emitter_buffer_batches[id].m_num_particle;
-        counter.emit_count            = 0;
-        counter.alive_count_after_sim = m_emitter_buffer_batches[id].m_num_particle;
-
-        if constexpr (s_verbose_particle_alive_info)
-        {
-            LOG_INFO("Emitter {} info:", id);
-            LOG_INFO("Dead {}, Alive {}, After sim {}, Emit {}",
-                     counter.dead_count,
-                     counter.alive_count,
-                     counter.alive_count_after_sim,
-                     counter.emit_count);
-        }
-
-        {
-            const VkDeviceSize      indirectArgumentSize = sizeof(IndirectArgumemt);
-            struct IndirectArgumemt indirectargument     = {};
-            indirectargument.alive_flap_bit              = 1;
-            m_rhi->createBufferAndInitialize(RHI_BUFFER_USAGE_STORAGE_BUFFER_BIT | RHI_BUFFER_USAGE_INDIRECT_BUFFER_BIT,
-                                             RHI_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
-                                             m_emitter_buffer_batches[id].m_indirect_dispatch_argument_buffer,
-                                             m_emitter_buffer_batches[id].m_indirect_dispatch_argument_memory,
-                                             indirectArgumentSize,
-                                             &indirectargument,
-                                             indirectArgumentSize);
-
-            const VkDeviceSize aliveListSize = 4 * sizeof(uint32_t) * s_max_particles;
-            std::vector<int>   aliveindices(s_max_particles * 4, 0);
-            for (int i = 0; i < s_max_particles; ++i)
-                aliveindices[i * 4] = i;
-
-            m_rhi->createBufferAndInitialize(RHI_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                                             RHI_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
-                                             m_emitter_buffer_batches[id].m_alive_list_buffer,
-                                             m_emitter_buffer_batches[id].m_alive_list_memory,
-                                             aliveListSize,
-                                             aliveindices.data(),
-                                             aliveListSize);
-
-            m_rhi->createBufferAndInitialize(RHI_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                                             RHI_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                                             m_emitter_buffer_batches[id].m_alive_list_next_buffer,
-                                             m_emitter_buffer_batches[id].m_alive_list_next_memory,
-                                             aliveListSize);
-
-            const VkDeviceSize   deadListSize = 4 * sizeof(uint32_t) * s_max_particles;
-            std::vector<int32_t> deadindices(s_max_particles * 4, 0);
-            for (int32_t i = 0; i < s_max_particles; ++i)
-                deadindices[i * 4] = s_max_particles - 1 - i;
-
-            m_rhi->createBufferAndInitialize(RHI_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                                             RHI_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
-                                             m_emitter_buffer_batches[id].m_dead_list_buffer,
-                                             m_emitter_buffer_batches[id].m_dead_list_memory,
-                                             deadListSize,
-                                             deadindices.data(),
-                                             deadListSize);
-        }
-
-        RHIFence*       fence = nullptr;
-        ParticleCounter counterNext {};
-        {
-            m_rhi->createBufferAndInitialize(RHI_BUFFER_USAGE_TRANSFER_SRC_BIT | RHI_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                             RHI_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
-                                             m_emitter_buffer_batches[id].m_counter_host_buffer,
-                                             m_emitter_buffer_batches[id].m_counter_host_memory,
-                                             counterBufferSize,
-                                             &counter,
-                                             sizeof(counter));
-
-            // Flush writes to host visible buffer
-            void* mapped;
-
-            m_rhi->mapMemory(m_emitter_buffer_batches[id].m_counter_host_memory, 0, RHI_WHOLE_SIZE, 0, &mapped);
-
-            m_rhi->flushMappedMemoryRanges(
-                nullptr, m_emitter_buffer_batches[id].m_counter_host_memory, 0, RHI_WHOLE_SIZE);
-
-            m_rhi->unmapMemory(m_emitter_buffer_batches[id].m_counter_host_memory);
-
-            m_rhi->createBufferAndInitialize(RHI_BUFFER_USAGE_STORAGE_BUFFER_BIT | RHI_BUFFER_USAGE_TRANSFER_SRC_BIT |
-                                                 RHI_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                             RHI_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                                             m_emitter_buffer_batches[id].m_counter_device_buffer,
-                                             m_emitter_buffer_batches[id].m_counter_device_memory,
-                                             counterBufferSize);
-
-            // Copy to staging buffer
-            RHICommandBufferAllocateInfo cmdBufAllocateInfo {};
-            cmdBufAllocateInfo.sType              = RHI_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-            cmdBufAllocateInfo.commandPool        = m_rhi->getCommandPoor();
-            cmdBufAllocateInfo.level              = RHI_COMMAND_BUFFER_LEVEL_PRIMARY;
-            cmdBufAllocateInfo.commandBufferCount = 1;
-            RHICommandBuffer* copyCmd;
-            if (RHI_SUCCESS != m_rhi->allocateCommandBuffers(&cmdBufAllocateInfo, copyCmd))
-            {
-                throw std::runtime_error("alloc command buffer");
-            }
-
-            RHICommandBufferBeginInfo cmdBufInfo {};
-            cmdBufInfo.sType = RHI_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-            if (RHI_SUCCESS != m_rhi->beginCommandBuffer(copyCmd, &cmdBufInfo))
-            {
-                throw std::runtime_error("begin command buffer");
-            }
-
-            RHIBufferCopy copyRegion = {};
-            copyRegion.srcOffset     = 0;
-            copyRegion.dstOffset     = 0;
-            copyRegion.size          = counterBufferSize;
-            m_rhi->cmdCopyBuffer(copyCmd,
-                                 m_emitter_buffer_batches[id].m_counter_host_buffer,
-                                 m_emitter_buffer_batches[id].m_counter_device_buffer,
-                                 1,
-                                 &copyRegion);
-
-            if (RHI_SUCCESS != m_rhi->endCommandBuffer(copyCmd))
-            {
-                throw std::runtime_error("buffer copy");
-            }
-
-            RHISubmitInfo submitInfo {};
-            submitInfo.sType              = RHI_STRUCTURE_TYPE_SUBMIT_INFO;
-            submitInfo.commandBufferCount = 1;
-            submitInfo.pCommandBuffers    = &copyCmd;
-            RHIFenceCreateInfo fenceInfo {};
-            fenceInfo.sType = RHI_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-            fenceInfo.flags = 0;
-            if (RHI_SUCCESS != m_rhi->createFence(&fenceInfo, fence))
-            {
-                throw std::runtime_error("create fence");
-            }
-
-            // Submit to the queue
-            if (RHI_SUCCESS != m_rhi->queueSubmit(m_rhi->getComputeQueue(), 1, &submitInfo, fence))
-            {
-                throw std::runtime_error("queue submit");
-            }
-
-            if (RHI_SUCCESS != m_rhi->waitForFencesPFN(1, &fence, RHI_TRUE, UINT64_MAX))
-            {
-                throw std::runtime_error("wait fence submit");
-            }
-
-            m_rhi->destroyFence(fence);
-            m_rhi->freeCommandBuffers(m_rhi->getCommandPoor(), 1, copyCmd);
-        }
-
-        const VkDeviceSize staggingBuferSize        = s_max_particles * sizeof(Particle);
-        m_emitter_buffer_batches[id].m_emitter_desc = desc;
-
-        // fill in data
-        {
-
-            m_rhi->createBufferAndInitialize(RHI_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                                             RHI_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                                                 RHI_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                                             m_emitter_buffer_batches[id].m_particle_component_res_buffer,
-                                             m_emitter_buffer_batches[id].m_particle_component_res_memory,
-                                             sizeof(ParticleEmitterDesc),
-                                             &m_emitter_buffer_batches[id].m_emitter_desc,
-                                             sizeof(ParticleEmitterDesc));
-
-            if (RHI_SUCCESS != m_rhi->mapMemory(m_emitter_buffer_batches[id].m_particle_component_res_memory,
-                                                0,
-                                                RHI_WHOLE_SIZE,
-                                                0,
-                                                &m_emitter_buffer_batches[id].m_emitter_desc_mapped))
-            {
-                throw std::runtime_error("map emitter component res buffer");
-            }
-
-            m_rhi->createBufferAndInitialize(RHI_BUFFER_USAGE_TRANSFER_SRC_BIT | RHI_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                             RHI_MEMORY_PROPERTY_HOST_VISIBLE_BIT,
-                                             m_emitter_buffer_batches[id].m_position_host_buffer,
-                                             m_emitter_buffer_batches[id].m_position_host_memory,
-                                             staggingBuferSize);
-
-            // Flush writes to host visible buffer
-            void* mapped;
-            m_rhi->mapMemory(m_emitter_buffer_batches[id].m_position_host_memory, 0, RHI_WHOLE_SIZE, 0, &mapped);
-
-            m_rhi->flushMappedMemoryRanges(
-                nullptr, m_emitter_buffer_batches[id].m_position_host_memory, 0, RHI_WHOLE_SIZE);
-
-            m_rhi->unmapMemory(m_emitter_buffer_batches[id].m_position_host_memory);
-
-            m_rhi->createBufferAndInitialize(RHI_BUFFER_USAGE_STORAGE_BUFFER_BIT | RHI_BUFFER_USAGE_TRANSFER_SRC_BIT |
-                                                 RHI_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                             RHI_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                                             m_emitter_buffer_batches[id].m_position_device_buffer,
-                                             m_emitter_buffer_batches[id].m_position_device_memory,
-                                             staggingBuferSize);
-
-            m_rhi->createBufferAndInitialize(RHI_BUFFER_USAGE_STORAGE_BUFFER_BIT | RHI_BUFFER_USAGE_TRANSFER_SRC_BIT |
-                                                 RHI_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                             RHI_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                                             m_emitter_buffer_batches[id].m_position_render_buffer,
-                                             m_emitter_buffer_batches[id].m_position_render_memory,
-                                             staggingBuferSize);
-
-            // Copy to staging buffer
-            RHICommandBufferAllocateInfo cmdBufAllocateInfo {};
-            cmdBufAllocateInfo.sType              = RHI_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-            cmdBufAllocateInfo.commandPool        = m_rhi->getCommandPoor();
-            cmdBufAllocateInfo.level              = RHI_COMMAND_BUFFER_LEVEL_PRIMARY;
-            cmdBufAllocateInfo.commandBufferCount = 1;
-            RHICommandBuffer* copyCmd;
-            if (RHI_SUCCESS != m_rhi->allocateCommandBuffers(&cmdBufAllocateInfo, copyCmd))
-            {
-                throw std::runtime_error("alloc command buffer");
-            }
-            RHICommandBufferBeginInfo cmdBufInfo {};
-            cmdBufInfo.sType = RHI_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-            if (RHI_SUCCESS != m_rhi->beginCommandBuffer(copyCmd, &cmdBufInfo))
-            {
-                throw std::runtime_error("begin command buffer");
-            }
-
-            RHIBufferCopy copyRegion = {};
-            copyRegion.srcOffset     = 0;
-            copyRegion.dstOffset     = 0;
-            copyRegion.size          = staggingBuferSize;
-            m_rhi->cmdCopyBuffer(copyCmd,
-                                 m_emitter_buffer_batches[id].m_position_host_buffer,
-                                 m_emitter_buffer_batches[id].m_position_device_buffer,
-                                 1,
-                                 &copyRegion);
-
-            if (RHI_SUCCESS != m_rhi->endCommandBuffer(copyCmd))
-            {
-                throw std::runtime_error("buffer copy");
-            }
-
-            RHISubmitInfo submitInfo {};
-            submitInfo.sType              = RHI_STRUCTURE_TYPE_SUBMIT_INFO;
-            submitInfo.commandBufferCount = 1;
-            submitInfo.pCommandBuffers    = &copyCmd;
-            RHIFenceCreateInfo fenceInfo {};
-            fenceInfo.sType = RHI_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-            fenceInfo.flags = 0;
-            if (RHI_SUCCESS != m_rhi->createFence(&fenceInfo, fence))
-            {
-                throw std::runtime_error("create fence");
-            }
-
-            // Submit to the queue
-            if (RHI_SUCCESS != m_rhi->queueSubmit(m_rhi->getComputeQueue(), 1, &submitInfo, fence))
-            {
-                throw std::runtime_error("queue submit");
-            }
-
-            if (RHI_SUCCESS != m_rhi->waitForFencesPFN(1, &fence, RHI_TRUE, UINT64_MAX))
-            {
-                throw std::runtime_error("wait fence submit");
-            }
-
-            m_rhi->destroyFence(fence);
-            m_rhi->freeCommandBuffers(m_rhi->getCommandPoor(), 1, copyCmd);
-        }
+        const size_t slot = m_slots.allocGuid(id) - 1;
+        if (slot == batches.size())
+            batches.emplace_back();
+        return batches[slot];
     }
 
-    void ParticlePass::initializeEmitters()
+    void ParticleEmitterPool::remove(ParticleEmitterID id)
     {
-        allocateDescriptorSet();
-        updateDescriptorSet();
-        setupParticleDescriptorSet();
+        size_t slot;
+        if (!find(id, slot))
+            return;
+        batches[slot].m_num_particle = 0;
+        m_slots.freeGuid(slot + 1);
+    }
+
+    void ParticleEmitterPool::clear()
+    {
+        m_slots.clear();
+        for (auto& batch : batches)
+            batch.m_num_particle = 0;
+    }
+
+    void ParticlePass::clearForLevelReloading(size_t next_count)
+    {
+        m_emitter_tick_indices.clear();
+        auto& batches = m_emitters.batches;
+        while (batches.size() > next_count)
+        {
+            batches.back().freeUpBatch(*m_rhi);
+            batches.pop_back();
+        }
+        m_emitters.clear();
+    }
+
+    void ParticlePass::allocateEmitterBuffers(ParticleEmitterBufferBatch& batch)
+    {
+        constexpr auto host = RHI_MEMORY_PROPERTY_HOST_VISIBLE_BIT | RHI_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+        constexpr auto local = RHI_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+        constexpr auto storage = RHI_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+
+        m_rhi->createBuffer(sizeof(IndirectArgumemt), storage | RHI_BUFFER_USAGE_INDIRECT_BUFFER_BIT, host,
+                            batch.m_indirect_dispatch_argument_buffer, batch.m_indirect_dispatch_argument_memory);
+        constexpr RHIDeviceSize list_bytes = s_max_particles * sizeof(uvec4);
+        constexpr RHIDeviceSize particle_bytes = s_max_particles * sizeof(Particle);
+        m_rhi->createBuffer(list_bytes, storage, host, batch.m_dead_list_buffer, batch.m_dead_list_memory);
+        m_rhi->createBuffer(list_bytes, storage, local, batch.m_alive_list_buffer, batch.m_alive_list_memory);
+        m_rhi->createBuffer(list_bytes, storage, local, batch.m_alive_list_next_buffer, batch.m_alive_list_next_memory);
+        m_rhi->createBuffer(particle_bytes, storage, local, batch.m_position_device_buffer, batch.m_position_device_memory);
+        m_rhi->createBuffer(particle_bytes, storage, local, batch.m_position_render_buffer, batch.m_position_render_memory);
+
+        // Upload the initial count with the first simulation. Reuse the same mapped
+        // staging buffer for readback once the GPU has finished reading it.
+        constexpr auto transfer = RHI_BUFFER_USAGE_TRANSFER_SRC_BIT | RHI_BUFFER_USAGE_TRANSFER_DST_BIT;
+        m_rhi->createBuffer(sizeof(ParticleCounter), transfer, host, batch.m_counter_host_buffer, batch.m_counter_host_memory);
+        m_rhi->createBuffer(sizeof(ParticleCounter), transfer | storage, local,
+                            batch.m_counter_device_buffer, batch.m_counter_device_memory);
+        m_rhi->createBuffer(sizeof(ParticleEmitterDesc), storage, host,
+                            batch.m_particle_component_res_buffer, batch.m_particle_component_res_memory);
+        if (!m_rhi->mapMemory(batch.m_counter_host_memory, 0, RHI_WHOLE_SIZE, 0, &batch.m_counter_mapped))
+            throw std::runtime_error("map particle counter");
+        if (!m_rhi->mapMemory(batch.m_particle_component_res_memory, 0, RHI_WHOLE_SIZE, 0, &batch.m_emitter_desc_mapped))
+            throw std::runtime_error("map particle emitter");
+    }
+
+    void ParticlePass::resetEmitter(ParticleEmitterBufferBatch& batch, const ParticleEmitterDesc& desc)
+    {
+        // A previous simulation may have changed every free-list index, both
+        // dispatch counts, the emission countdown and the alive-list selector.
+        void* mapped = nullptr;
+        if (!m_rhi->mapMemory(batch.m_indirect_dispatch_argument_memory, 0, RHI_WHOLE_SIZE, 0, &mapped))
+            throw std::runtime_error("map particle dispatch arguments");
+        IndirectArgumemt arguments {};
+        arguments.alive_flap_bit = 1;
+        std::memcpy(mapped, &arguments, sizeof(arguments));
+        m_rhi->unmapMemory(batch.m_indirect_dispatch_argument_memory);
+
+        if (!m_rhi->mapMemory(batch.m_dead_list_memory, 0, RHI_WHOLE_SIZE, 0, &mapped))
+            throw std::runtime_error("map particle free list");
+        auto* dead = static_cast<uvec4*>(mapped);
+        for (uint32_t i = 0; i < s_max_particles; ++i)
+            dead[i] = {s_max_particles - 1u - i, 0, 0, 0};
+        m_rhi->unmapMemory(batch.m_dead_list_memory);
+
+        // Emit writes positions and live indices before simulation reads them.
+        const ParticleCounter counter {s_max_particles, 0, 0, 0};
+        std::memcpy(batch.m_counter_mapped, &counter, sizeof(counter));
+        batch.m_upload_counter = true;
+        batch.m_num_particle = 0;
+        std::memcpy(batch.m_emitter_desc_mapped, &desc, sizeof(desc));
+    }
+
+    void ParticlePass::processEmitters(const RenderSwapData& data)
+    {
+        // The previous frame finished with the simulation or empty-copy fence
+        // on the shared graphics/compute queue. No batch is still in flight.
+        m_emitter_tick_indices.clear();
+        if (const auto& request = data.m_particle_submit_request)
+        {
+            for (auto id : request->m_removed)
+                m_emitters.remove(id);
+            const size_t allocated = m_emitters.batches.size();
+            for (const auto& emitter : request->m_emitter_descs)
+            {
+                auto& batch = m_emitters.acquire(emitter.id);
+                if (!batch.m_position_device_buffer)
+                    allocateEmitterBuffers(batch);
+                resetEmitter(batch, emitter.desc);
+            }
+            if (m_emitters.batches.size() > allocated)
+            {
+                allocateDescriptorSet();
+                updateDescriptorSet();
+                setupParticleDescriptorSet();
+            }
+        }
+
+        // Commit to coherent memory before acquiring the swapchain image. An
+        // aborted frame cannot lose a movement that logic already marked clean.
+        if (const auto& transforms = data.m_emitter_transform_request)
+            m_emitters.applyTransforms(transforms->m_transform_descs);
+
+        if (const auto& ticks = data.m_emitter_tick_request)
+        {
+            auto& slots = m_emitter_tick_indices;
+            for (auto id : ticks->m_emitter_indices)
+            {
+                size_t slot;
+                if (m_emitters.find(id, slot))
+                    slots.push_back(slot);
+            }
+            // Concurrent dispatches must never write the same batch twice.
+            std::sort(slots.begin(), slots.end());
+            slots.erase(std::unique(slots.begin(), slots.end()), slots.end());
+        }
     }
 
     void ParticlePass::setupParticlePass()
@@ -779,6 +478,28 @@ namespace Piccolo
         prepareUniformBuffer();
         setupDescriptorSetLayout();
         setupPipelines();
+
+        const auto& resources = m_particle_manager->getGlobalParticleRes();
+        const auto upload = [this](const std::string& path, const std::shared_ptr<TextureData>& texture,
+                                   RHIImage*& image, RHIImageView*& view, VmaAllocation& allocation) {
+            if (texture && texture->m_pixels && texture->m_width && texture->m_height)
+            {
+                m_rhi->createGlobalImage(image, view, allocation, texture->m_width, texture->m_height,
+                                         texture->m_pixels, texture->m_format);
+                return;
+            }
+
+            LOG_WARN("Particle texture '{}' unavailable, using a white pixel", path);
+            uint8_t white[] = {255, 255, 255, 255};
+            m_rhi->createGlobalImage(image, view, allocation, 1, 1, white, RHI_FORMAT_R8G8B8A8_UNORM);
+        };
+        upload(resources.m_particle_billboard_texture_path,
+               m_render_resource->loadTextureHDR(resources.m_particle_billboard_texture_path),
+               m_particle_billboard_texture_image, m_particle_billboard_texture_image_view,
+               m_particle_billboard_texture_vma_allocation);
+        upload(resources.m_piccolo_logo_texture_path,
+               m_render_resource->loadTexture(resources.m_piccolo_logo_texture_path, true),
+               m_piccolo_logo_texture_image, m_piccolo_logo_texture_image_view, m_piccolo_logo_texture_vma_allocation);
         setupAttachments();
 
         RHICommandBufferAllocateInfo cmdBufAllocateInfo {};
@@ -800,7 +521,7 @@ namespace Piccolo
 
     void ParticlePass::initialize(const RenderPassInitInfo* init_info)
     {
-        RenderPass::initialize(nullptr);
+        RenderPass::initialize(init_info);
 
         const ParticlePassInitInfo* _init_info = static_cast<const ParticlePassInitInfo*>(init_info);
         m_particle_manager                     = _init_info->m_particle_manager;
@@ -1207,7 +928,7 @@ namespace Piccolo
             pipelineInfo.pDepthStencilState  = &depth_stencil_create_info;
             pipelineInfo.layout              = m_render_pipelines[1].layout;
             pipelineInfo.renderPass          = m_render_pass;
-            pipelineInfo.subpass             = _main_camera_subpass_forward_lighting;
+            pipelineInfo.subpass             = m_subpass;
             pipelineInfo.basePipelineHandle  = RHI_NULL_HANDLE;
             pipelineInfo.pDynamicState       = &dynamic_state_create_info;
 
@@ -1224,33 +945,36 @@ namespace Piccolo
 
     void ParticlePass::allocateDescriptorSet()
     {
-        RHIDescriptorSetAllocateInfo particle_descriptor_set_alloc_info;
-        particle_descriptor_set_alloc_info.sType          = RHI_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        particle_descriptor_set_alloc_info.descriptorPool = m_rhi->getDescriptorPoor();
+        if (m_emitters.batches.empty())
+            return;
 
-        m_descriptor_infos.resize(3 * m_emitter_count);
-        for (int eid = 0; eid < m_emitter_count; ++eid)
+        // The descriptor pool reserves one storage image. Every emitter shares the
+        // same collision images, including after the swapchain changes size.
+        RHIDescriptorSetAllocateInfo info {};
+        info.sType              = RHI_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        info.descriptorPool     = m_rhi->getDescriptorPoor();
+        info.descriptorSetCount = 1;
+        const size_t required = 3 * m_emitters.batches.size();
+        if (required > m_descriptor_infos.size())
+            m_descriptor_infos.resize(required);
+
+        info.pSetLayouts = &m_descriptor_infos[1].layout;
+        auto& images = m_descriptor_infos[1].descriptor_set;
+        if (!images && !m_rhi->allocateDescriptorSets(&info, images))
+            throw std::runtime_error("allocate particle collision descriptor set");
+
+        info.pSetLayouts = &m_descriptor_infos[0].layout;
+        for (size_t eid = 0; eid < m_emitters.batches.size(); ++eid)
         {
-            particle_descriptor_set_alloc_info.pSetLayouts        = &m_descriptor_infos[0].layout;
-            particle_descriptor_set_alloc_info.descriptorSetCount = 1;
-            particle_descriptor_set_alloc_info.pNext              = NULL;
-
-            if (RHI_SUCCESS != m_rhi->allocateDescriptorSets(&particle_descriptor_set_alloc_info,
-                                                             m_descriptor_infos[eid * 3].descriptor_set))
+            auto& compute = m_descriptor_infos[eid * 3].descriptor_set;
+            if (!compute && !m_rhi->allocateDescriptorSets(&info, compute))
                 throw std::runtime_error("allocate compute descriptor set");
-            particle_descriptor_set_alloc_info.pSetLayouts        = &m_descriptor_infos[1].layout;
-            particle_descriptor_set_alloc_info.descriptorSetCount = 1;
-            particle_descriptor_set_alloc_info.pNext              = NULL;
-
-            if (RHI_SUCCESS != m_rhi->allocateDescriptorSets(&particle_descriptor_set_alloc_info,
-                                                             m_descriptor_infos[eid * 3 + 1].descriptor_set))
-                LOG_INFO("allocate normal and depth descriptor set done");
         }
     }
 
     void ParticlePass::updateDescriptorSet()
     {
-        for (int eid = 0; eid < m_emitter_count; ++eid)
+        for (size_t eid = 0; eid < m_emitters.batches.size(); ++eid)
         {
             // compute part
             {
@@ -1269,7 +993,7 @@ namespace Piccolo
                 }
 
                 RHIDescriptorBufferInfo positionBufferDescriptor = {
-                    m_emitter_buffer_batches[eid].m_position_device_buffer, 0, RHI_WHOLE_SIZE};
+                    m_emitters.batches[eid].m_position_device_buffer, 0, RHI_WHOLE_SIZE};
                 {
                     RHIWriteDescriptorSet& descriptorset = computeWriteDescriptorSets[1];
                     descriptorset.sType                  = RHI_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -1281,7 +1005,7 @@ namespace Piccolo
                 }
 
                 RHIDescriptorBufferInfo counterBufferDescriptor = {
-                    m_emitter_buffer_batches[eid].m_counter_device_buffer, 0, RHI_WHOLE_SIZE};
+                    m_emitters.batches[eid].m_counter_device_buffer, 0, RHI_WHOLE_SIZE};
                 {
                     RHIWriteDescriptorSet& descriptorset = computeWriteDescriptorSets[2];
                     descriptorset.sType                  = RHI_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -1293,7 +1017,7 @@ namespace Piccolo
                 }
 
                 RHIDescriptorBufferInfo indirectArgumentBufferDescriptor = {
-                    m_emitter_buffer_batches[eid].m_indirect_dispatch_argument_buffer, 0, RHI_WHOLE_SIZE};
+                    m_emitters.batches[eid].m_indirect_dispatch_argument_buffer, 0, RHI_WHOLE_SIZE};
                 {
                     RHIWriteDescriptorSet& descriptorset = computeWriteDescriptorSets[3];
                     descriptorset.sType                  = RHI_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -1305,7 +1029,7 @@ namespace Piccolo
                 }
 
                 RHIDescriptorBufferInfo aliveListBufferDescriptor = {
-                    m_emitter_buffer_batches[eid].m_alive_list_buffer, 0, RHI_WHOLE_SIZE};
+                    m_emitters.batches[eid].m_alive_list_buffer, 0, RHI_WHOLE_SIZE};
                 {
                     RHIWriteDescriptorSet& descriptorset = computeWriteDescriptorSets[4];
                     descriptorset.sType                  = RHI_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -1317,7 +1041,7 @@ namespace Piccolo
                 }
 
                 RHIDescriptorBufferInfo deadListBufferDescriptor = {
-                    m_emitter_buffer_batches[eid].m_dead_list_buffer, 0, RHI_WHOLE_SIZE};
+                    m_emitters.batches[eid].m_dead_list_buffer, 0, RHI_WHOLE_SIZE};
                 {
                     RHIWriteDescriptorSet& descriptorset = computeWriteDescriptorSets[5];
                     descriptorset.sType                  = RHI_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -1329,7 +1053,7 @@ namespace Piccolo
                 }
 
                 RHIDescriptorBufferInfo aliveListNextBufferDescriptor = {
-                    m_emitter_buffer_batches[eid].m_alive_list_next_buffer, 0, RHI_WHOLE_SIZE};
+                    m_emitters.batches[eid].m_alive_list_next_buffer, 0, RHI_WHOLE_SIZE};
                 {
                     RHIWriteDescriptorSet& descriptorset = computeWriteDescriptorSets[6];
                     descriptorset.sType                  = RHI_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -1341,7 +1065,7 @@ namespace Piccolo
                 }
 
                 RHIDescriptorBufferInfo particleComponentResBufferDescriptor = {
-                    m_emitter_buffer_batches[eid].m_particle_component_res_buffer, 0, RHI_WHOLE_SIZE};
+                    m_emitters.batches[eid].m_particle_component_res_buffer, 0, RHI_WHOLE_SIZE};
                 {
                     RHIWriteDescriptorSet& descriptorset = computeWriteDescriptorSets[7];
                     descriptorset.sType                  = RHI_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -1365,7 +1089,7 @@ namespace Piccolo
                 }
 
                 RHIDescriptorBufferInfo positionRenderbufferDescriptor = {
-                    m_emitter_buffer_batches[eid].m_position_render_buffer, 0, RHI_WHOLE_SIZE};
+                    m_emitters.batches[eid].m_position_render_buffer, 0, RHI_WHOLE_SIZE};
                 {
                     RHIWriteDescriptorSet& descriptorset = computeWriteDescriptorSets[9];
                     descriptorset.sType                  = RHI_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -1376,30 +1100,8 @@ namespace Piccolo
                     descriptorset.descriptorCount        = 1;
                 }
 
-                RHISampler*          sampler;
-                RHISamplerCreateInfo samplerCreateInfo {};
-                samplerCreateInfo.sType            = RHI_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-                samplerCreateInfo.maxAnisotropy    = 1.0f;
-                samplerCreateInfo.anisotropyEnable = true;
-                samplerCreateInfo.magFilter        = RHI_FILTER_LINEAR;
-                samplerCreateInfo.minFilter        = RHI_FILTER_LINEAR;
-                samplerCreateInfo.mipmapMode       = RHI_SAMPLER_MIPMAP_MODE_LINEAR;
-                samplerCreateInfo.addressModeU     = RHI_SAMPLER_ADDRESS_MODE_REPEAT;
-                samplerCreateInfo.addressModeV     = RHI_SAMPLER_ADDRESS_MODE_REPEAT;
-                samplerCreateInfo.addressModeW     = RHI_SAMPLER_ADDRESS_MODE_REPEAT;
-                samplerCreateInfo.mipLodBias       = 0.0f;
-                samplerCreateInfo.compareOp        = RHI_COMPARE_OP_NEVER;
-                samplerCreateInfo.minLod           = 0.0f;
-                samplerCreateInfo.maxLod           = 0.0f;
-                samplerCreateInfo.borderColor      = RHI_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
-
-                if (RHI_SUCCESS != m_rhi->createSampler(&samplerCreateInfo, sampler))
-                {
-                    throw std::runtime_error("create sampler error");
-                }
-
                 RHIDescriptorImageInfo piccolo_texture_image_info = {};
-                piccolo_texture_image_info.sampler                = sampler;
+                piccolo_texture_image_info.sampler                = m_rhi->getOrCreateDefaultSampler(Default_Sampler_Linear);
                 piccolo_texture_image_info.imageView              = m_piccolo_logo_texture_image_view;
                 piccolo_texture_image_info.imageLayout            = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
@@ -1418,411 +1120,126 @@ namespace Piccolo
                                             0,
                                             NULL);
             }
-            {
-                RHIWriteDescriptorSet descriptor_input_attachment_writes_info[2] = {{}, {}};
-
-                RHIDescriptorImageInfo gbuffer_normal_descriptor_image_info = {};
-                gbuffer_normal_descriptor_image_info.sampler                = nullptr;
-                gbuffer_normal_descriptor_image_info.imageView              = m_src_normal_image_view;
-                gbuffer_normal_descriptor_image_info.imageLayout            = RHI_IMAGE_LAYOUT_GENERAL;
-                {
-
-                    RHIWriteDescriptorSet& gbuffer_normal_descriptor_input_attachment_write_info =
-                        descriptor_input_attachment_writes_info[0];
-                    gbuffer_normal_descriptor_input_attachment_write_info.sType =
-                        RHI_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-                    gbuffer_normal_descriptor_input_attachment_write_info.pNext = NULL;
-                    gbuffer_normal_descriptor_input_attachment_write_info.dstSet =
-                        m_descriptor_infos[eid * 3 + 1].descriptor_set;
-                    gbuffer_normal_descriptor_input_attachment_write_info.dstBinding      = 0;
-                    gbuffer_normal_descriptor_input_attachment_write_info.dstArrayElement = 0;
-                    gbuffer_normal_descriptor_input_attachment_write_info.descriptorType =
-                        RHI_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-                    gbuffer_normal_descriptor_input_attachment_write_info.descriptorCount = 1;
-                    gbuffer_normal_descriptor_input_attachment_write_info.pImageInfo =
-                        &gbuffer_normal_descriptor_image_info;
-                }
-
-                RHISampler*          sampler;
-                RHISamplerCreateInfo samplerCreateInfo {};
-                samplerCreateInfo.sType            = RHI_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-                samplerCreateInfo.maxAnisotropy    = 1.0f;
-                samplerCreateInfo.anisotropyEnable = true;
-                samplerCreateInfo.magFilter        = RHI_FILTER_NEAREST;
-                samplerCreateInfo.minFilter        = RHI_FILTER_NEAREST;
-                samplerCreateInfo.mipmapMode       = RHI_SAMPLER_MIPMAP_MODE_LINEAR;
-                samplerCreateInfo.addressModeU     = RHI_SAMPLER_ADDRESS_MODE_REPEAT;
-                samplerCreateInfo.addressModeV     = RHI_SAMPLER_ADDRESS_MODE_REPEAT;
-                samplerCreateInfo.addressModeW     = RHI_SAMPLER_ADDRESS_MODE_REPEAT;
-                samplerCreateInfo.mipLodBias       = 0.0f;
-                samplerCreateInfo.compareOp        = RHI_COMPARE_OP_NEVER;
-                samplerCreateInfo.minLod           = 0.0f;
-                samplerCreateInfo.maxLod           = 0.0f;
-                samplerCreateInfo.borderColor      = RHI_BORDER_COLOR_FLOAT_OPAQUE_WHITE;
-                if (RHI_SUCCESS != m_rhi->createSampler(&samplerCreateInfo, sampler))
-                {
-                    throw std::runtime_error("create sampler error");
-                }
-
-                RHIDescriptorImageInfo depth_descriptor_image_info = {};
-                depth_descriptor_image_info.sampler                = sampler;
-                depth_descriptor_image_info.imageView              = m_src_depth_image_view;
-                depth_descriptor_image_info.imageLayout            = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-
-                {
-                    RHIWriteDescriptorSet& depth_descriptor_input_attachment_write_info =
-                        descriptor_input_attachment_writes_info[1];
-                    depth_descriptor_input_attachment_write_info.sType = RHI_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-                    depth_descriptor_input_attachment_write_info.pNext = NULL;
-                    depth_descriptor_input_attachment_write_info.dstSet =
-                        m_descriptor_infos[eid * 3 + 1].descriptor_set;
-                    depth_descriptor_input_attachment_write_info.dstBinding      = 1;
-                    depth_descriptor_input_attachment_write_info.dstArrayElement = 0;
-                    depth_descriptor_input_attachment_write_info.descriptorType =
-                        RHI_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-                    depth_descriptor_input_attachment_write_info.descriptorCount = 1;
-                    depth_descriptor_input_attachment_write_info.pImageInfo      = &depth_descriptor_image_info;
-                }
-
-                m_rhi->updateDescriptorSets(sizeof(descriptor_input_attachment_writes_info) /
-                                                sizeof(descriptor_input_attachment_writes_info[0]),
-                                            descriptor_input_attachment_writes_info,
-                                            0,
-                                            NULL);
-            }
         }
+
+        if (m_emitters.batches.empty())
+            return;
+        RHIDescriptorImageInfo images[] = {
+            {nullptr, m_src_normal_image_view, RHI_IMAGE_LAYOUT_GENERAL},
+            {m_rhi->getOrCreateDefaultSampler(Default_Sampler_Nearest), m_src_depth_image_view,
+             RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
+        RHIWriteDescriptorSet writes[2] {};
+        for (uint32_t i = 0; i < 2; ++i)
+        {
+            writes[i].sType           = RHI_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[i].dstSet          = m_descriptor_infos[1].descriptor_set;
+            writes[i].dstBinding      = i;
+            writes[i].descriptorType  = i == 0 ? RHI_DESCRIPTOR_TYPE_STORAGE_IMAGE :
+                                                 RHI_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            writes[i].descriptorCount = 1;
+            writes[i].pImageInfo      = &images[i];
+        }
+        m_rhi->updateDescriptorSets(2, writes, 0, nullptr);
     }
 
     void ParticlePass::simulate()
     {
-        for (auto i : m_emitter_tick_indices)
+        if (!needsSimulation())
+            return;
+
+        auto* commands = m_compute_command_buffer;
+        RHICommandBufferBeginInfo begin_info {};
+        begin_info.sType = RHI_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+        begin_info.flags = RHI_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        if (!m_rhi->beginCommandBuffer(commands, &begin_info))
+            throw std::runtime_error("begin particle simulation");
+
+        const auto barrier = [&](RHIPipelineStageFlags src, RHIPipelineStageFlags dst,
+                                 RHIAccessFlags writes, RHIAccessFlags reads) {
+            RHIMemoryBarrier memory {};
+            memory.sType         = RHI_STRUCTURE_TYPE_MEMORY_BARRIER;
+            memory.srcAccessMask = writes;
+            memory.dstAccessMask = reads;
+            m_rhi->cmdPipelineBarrier(commands, src, dst, 0, 1, &memory, 0, nullptr, 0, nullptr);
+        };
+        constexpr auto compute = RHI_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+        constexpr auto transfer = RHI_PIPELINE_STAGE_TRANSFER_BIT;
+        constexpr auto shader_access = RHI_ACCESS_SHADER_READ_BIT | RHI_ACCESS_SHADER_WRITE_BIT;
+
+        RHIBufferCopy counter_copy {0, 0, sizeof(ParticleCounter)};
+        bool uploaded = false;
+        for (const auto id : m_emitter_tick_indices)
         {
-            RHICommandBufferBeginInfo cmdBufInfo {};
-            cmdBufInfo.sType = RHI_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-
-            // particle compute pass
-            if (RHI_SUCCESS != m_rhi->beginCommandBuffer(m_compute_command_buffer, &cmdBufInfo))
+            auto& batch = m_emitters.batches[id];
+            if (batch.m_upload_counter)
             {
-                throw std::runtime_error("begin command buffer");
+                m_rhi->cmdCopyBuffer(commands, batch.m_counter_host_buffer, batch.m_counter_device_buffer, 1, &counter_copy);
+                batch.m_upload_counter = false;
+                uploaded = true;
             }
+        }
+        if (uploaded)
+            barrier(transfer, compute, RHI_ACCESS_TRANSFER_WRITE_BIT, shader_access);
 
-            float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-            m_rhi->pushEvent(m_compute_command_buffer, "Particle compute", color);
-            m_rhi->pushEvent(m_compute_command_buffer, "Particle Kickoff", color);
-
-            m_rhi->cmdBindPipelinePFN(m_compute_command_buffer, RHI_PIPELINE_BIND_POINT_COMPUTE, m_kickoff_pipeline);
-            RHIDescriptorSet* descriptorsets[2] = {m_descriptor_infos[i * 3].descriptor_set,
-                                                   m_descriptor_infos[i * 3 + 1].descriptor_set};
-            m_rhi->cmdBindDescriptorSetsPFN(m_compute_command_buffer,
-                                            RHI_PIPELINE_BIND_POINT_COMPUTE,
-                                            m_render_pipelines[0].layout,
-                                            0,
-                                            2,
-                                            descriptorsets,
-                                            0,
-                                            0);
-
-
-            m_rhi->cmdDispatch(m_compute_command_buffer, 1, 1, 1);
-
-            m_rhi->popEvent(m_compute_command_buffer); // end particle kickoff label
-
-            RHIBufferMemoryBarrier bufferBarrier {};
-            bufferBarrier.sType               = RHI_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-            bufferBarrier.buffer              = m_emitter_buffer_batches[i].m_counter_device_buffer;
-            bufferBarrier.size                = RHI_WHOLE_SIZE;
-            bufferBarrier.srcAccessMask       = RHI_ACCESS_SHADER_WRITE_BIT;
-            bufferBarrier.dstAccessMask       = RHI_ACCESS_SHADER_READ_BIT;
-            bufferBarrier.srcQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-            bufferBarrier.dstQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-
-            m_rhi->cmdPipelineBarrier(m_compute_command_buffer,
-                                      RHI_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      0,
-                                      0,
-                                      nullptr,
-                                      1,
-                                      &bufferBarrier,
-                                      0,
-                                      nullptr);
-
-            bufferBarrier.buffer              = m_emitter_buffer_batches[i].m_indirect_dispatch_argument_buffer;
-            bufferBarrier.size                = RHI_WHOLE_SIZE;
-            bufferBarrier.srcAccessMask       = RHI_ACCESS_SHADER_WRITE_BIT;
-            bufferBarrier.dstAccessMask       = RHI_ACCESS_INDIRECT_COMMAND_READ_BIT | RHI_ACCESS_SHADER_READ_BIT;
-            bufferBarrier.srcQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-            bufferBarrier.dstQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-
-            m_rhi->cmdPipelineBarrier(m_compute_command_buffer,
-                                      RHI_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      0,
-                                      0,
-                                      nullptr,
-                                      1,
-                                      &bufferBarrier,
-                                      0,
-                                      nullptr);
-
-            m_rhi->pushEvent(m_compute_command_buffer, "Particle Emit", color);
-
-            m_rhi->cmdBindPipelinePFN(m_compute_command_buffer, RHI_PIPELINE_BIND_POINT_COMPUTE, m_emit_pipeline);
-
-            m_rhi->cmdDispatchIndirect(m_compute_command_buffer,
-                                       m_emitter_buffer_batches[i].m_indirect_dispatch_argument_buffer,
-                                       s_argument_offset_emit);
-
-            m_rhi->popEvent(m_compute_command_buffer); // end particle emit label
-
-            bufferBarrier.buffer              = m_emitter_buffer_batches[i].m_position_device_buffer;
-            bufferBarrier.size                = RHI_WHOLE_SIZE;
-            bufferBarrier.srcAccessMask       = RHI_ACCESS_SHADER_WRITE_BIT;
-            bufferBarrier.dstAccessMask       = RHI_ACCESS_SHADER_READ_BIT;
-            bufferBarrier.srcQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-            bufferBarrier.dstQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-
-            m_rhi->cmdPipelineBarrier(m_compute_command_buffer,
-                                      RHI_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      0,
-                                      0,
-                                      nullptr,
-                                      1,
-                                      &bufferBarrier,
-                                      0,
-                                      nullptr);
-
-            bufferBarrier.buffer              = m_emitter_buffer_batches[i].m_position_render_buffer;
-            bufferBarrier.size                = RHI_WHOLE_SIZE;
-            bufferBarrier.srcAccessMask       = RHI_ACCESS_SHADER_WRITE_BIT;
-            bufferBarrier.dstAccessMask       = RHI_ACCESS_SHADER_READ_BIT;
-            bufferBarrier.srcQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-            bufferBarrier.dstQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-
-            m_rhi->cmdPipelineBarrier(m_compute_command_buffer,
-                                      RHI_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      0,
-                                      0,
-                                      nullptr,
-                                      1,
-                                      &bufferBarrier,
-                                      0,
-                                      nullptr);
-
-            bufferBarrier.buffer              = m_emitter_buffer_batches[i].m_counter_device_buffer;
-            bufferBarrier.size                = RHI_WHOLE_SIZE;
-            bufferBarrier.srcAccessMask       = RHI_ACCESS_SHADER_WRITE_BIT;
-            bufferBarrier.dstAccessMask       = RHI_ACCESS_SHADER_READ_BIT;
-            bufferBarrier.srcQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-            bufferBarrier.dstQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-
-            m_rhi->cmdPipelineBarrier(m_compute_command_buffer,
-                                      RHI_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      0,
-                                      0,
-                                      nullptr,
-                                      1,
-                                      &bufferBarrier,
-                                      0,
-                                      nullptr);
-
-            bufferBarrier.buffer              = m_emitter_buffer_batches[i].m_alive_list_buffer;
-            bufferBarrier.size                = RHI_WHOLE_SIZE;
-            bufferBarrier.srcAccessMask       = RHI_ACCESS_SHADER_WRITE_BIT;
-            bufferBarrier.dstAccessMask       = RHI_ACCESS_SHADER_READ_BIT;
-            bufferBarrier.srcQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-            bufferBarrier.dstQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-
-            m_rhi->cmdPipelineBarrier(m_compute_command_buffer,
-                                      RHI_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      0,
-                                      0,
-                                      nullptr,
-                                      1,
-                                      &bufferBarrier,
-                                      0,
-                                      nullptr);
-
-            bufferBarrier.buffer              = m_emitter_buffer_batches[i].m_dead_list_buffer;
-            bufferBarrier.size                = RHI_WHOLE_SIZE;
-            bufferBarrier.srcAccessMask       = RHI_ACCESS_SHADER_WRITE_BIT;
-            bufferBarrier.dstAccessMask       = RHI_ACCESS_SHADER_READ_BIT;
-            bufferBarrier.srcQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-            bufferBarrier.dstQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-
-            m_rhi->cmdPipelineBarrier(m_compute_command_buffer,
-                                      RHI_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      0,
-                                      0,
-                                      nullptr,
-                                      1,
-                                      &bufferBarrier,
-                                      0,
-                                      nullptr);
-
-            bufferBarrier.buffer              = m_emitter_buffer_batches[i].m_alive_list_next_buffer;
-            bufferBarrier.size                = RHI_WHOLE_SIZE;
-            bufferBarrier.srcAccessMask       = RHI_ACCESS_SHADER_WRITE_BIT;
-            bufferBarrier.dstAccessMask       = RHI_ACCESS_SHADER_READ_BIT;
-            bufferBarrier.srcQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-            bufferBarrier.dstQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-
-            m_rhi->cmdPipelineBarrier(m_compute_command_buffer,
-                                      RHI_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                      RHI_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                                      0,
-                                      0,
-                                      nullptr,
-                                      1,
-                                      &bufferBarrier,
-                                      0,
-                                      nullptr);
-
-            m_rhi->pushEvent(m_compute_command_buffer, "Particle Simulate", color);
-
-            m_rhi->cmdBindPipelinePFN(m_compute_command_buffer, RHI_PIPELINE_BIND_POINT_COMPUTE, m_simulate_pipeline);
-            m_rhi->cmdDispatchIndirect(m_compute_command_buffer,
-                                       m_emitter_buffer_batches[i].m_indirect_dispatch_argument_buffer,
-                                       s_argument_offset_simulate);
-
-            m_rhi->popEvent(m_compute_command_buffer); // end particle simulate label
-
-            if (RHI_SUCCESS != m_rhi->endCommandBuffer(m_compute_command_buffer))
+        // Each emitter has its own buffers. Dispatch all emitters for each stage,
+        // then publish that stage's writes once for the entire batch.
+        const auto dispatch = [&](const char* label, RHIPipeline* pipeline, bool indirect, RHIDeviceSize offset) {
+            float color[4] = {1.f, 1.f, 1.f, 1.f};
+            m_rhi->pushEvent(commands, label, color);
+            m_rhi->cmdBindPipelinePFN(commands, RHI_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+            for (const auto id : m_emitter_tick_indices)
             {
-                throw std::runtime_error("end command buffer");
+                const RHIDescriptorSet* sets[] = {m_descriptor_infos[id * 3].descriptor_set,
+                                                  m_descriptor_infos[1].descriptor_set};
+                m_rhi->cmdBindDescriptorSetsPFN(commands, RHI_PIPELINE_BIND_POINT_COMPUTE,
+                                                m_render_pipelines[0].layout, 0, 2, sets, 0, nullptr);
+                if (indirect)
+                    m_rhi->cmdDispatchIndirect(commands, m_emitters.batches[id].m_indirect_dispatch_argument_buffer,
+                                               offset);
+                else
+                    m_rhi->cmdDispatch(commands, 1, 1, 1);
             }
-            m_rhi->resetFencesPFN(1, &m_fence);
+            m_rhi->popEvent(commands);
+        };
+        dispatch("Particle Kickoff", m_kickoff_pipeline, false, 0);
+        barrier(compute, compute | RHI_PIPELINE_STAGE_DRAW_INDIRECT_BIT, RHI_ACCESS_SHADER_WRITE_BIT,
+                shader_access | RHI_ACCESS_INDIRECT_COMMAND_READ_BIT);
+        dispatch("Particle Emit", m_emit_pipeline, true, s_argument_offset_emit);
+        barrier(compute, compute, RHI_ACCESS_SHADER_WRITE_BIT, shader_access);
+        dispatch("Particle Simulate", m_simulate_pipeline, true, s_argument_offset_simulate);
 
-            RHISubmitInfo computeSubmitInfo {};
-            computeSubmitInfo.sType              = RHI_STRUCTURE_TYPE_SUBMIT_INFO;
-            computeSubmitInfo.pWaitDstStageMask  = 0;
-            computeSubmitInfo.commandBufferCount = 1;
-            computeSubmitInfo.pCommandBuffers    = &m_compute_command_buffer;
+        // Counter readback, the next billboard draw and the next tick all consume these writes.
+        barrier(compute, transfer | RHI_PIPELINE_STAGE_VERTEX_SHADER_BIT | compute, RHI_ACCESS_SHADER_WRITE_BIT,
+                RHI_ACCESS_TRANSFER_READ_BIT | shader_access);
+        for (const auto id : m_emitter_tick_indices)
+        {
+            const auto& batch = m_emitters.batches[id];
+            m_rhi->cmdCopyBuffer(commands, batch.m_counter_device_buffer, batch.m_counter_host_buffer, 1, &counter_copy);
+        }
+        barrier(transfer, RHI_PIPELINE_STAGE_HOST_BIT, RHI_ACCESS_TRANSFER_WRITE_BIT, RHI_ACCESS_HOST_READ_BIT);
+        if (!m_rhi->endCommandBuffer(commands))
+            throw std::runtime_error("end particle simulation");
 
-            if (RHI_SUCCESS != m_rhi->queueSubmit(m_rhi->getComputeQueue(), 1, &computeSubmitInfo, m_fence))
-            {
-                throw std::runtime_error("compute queue submit");
-            }
+        RHISubmitInfo submit {};
+        submit.sType              = RHI_STRUCTURE_TYPE_SUBMIT_INFO;
+        submit.commandBufferCount = 1;
+        submit.pCommandBuffers    = &commands;
+        if (!m_rhi->resetFencesPFN(1, &m_fence) ||
+            !m_rhi->queueSubmit(m_rhi->getComputeQueue(), 1, &submit, m_fence) ||
+            !m_rhi->waitForFencesPFN(1, &m_fence, RHI_TRUE, UINT64_MAX))
+            throw std::runtime_error("synchronize particle simulation and counter readback");
 
-            if (RHI_SUCCESS != m_rhi->waitForFencesPFN(1, &m_fence, RHI_TRUE, UINT64_MAX))
-            {
-                throw std::runtime_error("wait for fence");
-            }
-
-            if (RHI_SUCCESS != m_rhi->beginCommandBuffer(m_compute_command_buffer, &cmdBufInfo))
-            {
-                throw std::runtime_error("begin command buffer");
-            }
-
-            m_rhi->pushEvent(m_compute_command_buffer, "Copy Particle Counter Buffer", color);
-
-            // Barrier to ensure that shader writes are finished before buffer is read back from GPU
-            bufferBarrier.srcAccessMask       = RHI_ACCESS_SHADER_WRITE_BIT;
-            bufferBarrier.dstAccessMask       = RHI_ACCESS_TRANSFER_READ_BIT;
-            bufferBarrier.buffer              = m_emitter_buffer_batches[i].m_counter_device_buffer;
-            bufferBarrier.size                = RHI_WHOLE_SIZE;
-            bufferBarrier.srcQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-            bufferBarrier.dstQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-
-            m_rhi->cmdPipelineBarrier(m_compute_command_buffer,
-                                      RHI_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-                                      RHI_PIPELINE_STAGE_TRANSFER_BIT,
-                                      0,
-                                      0,
-                                      nullptr,
-                                      1,
-                                      &bufferBarrier,
-                                      0,
-                                      nullptr);
-            // Read back to host visible buffer
-
-            RHIBufferCopy copyRegion {};
-            copyRegion.srcOffset = 0;
-            copyRegion.dstOffset = 0;
-            copyRegion.size      = sizeof(ParticleCounter);
-
-            m_rhi->cmdCopyBuffer(m_compute_command_buffer,
-                                 m_emitter_buffer_batches[i].m_counter_device_buffer,
-                                 m_emitter_buffer_batches[i].m_counter_host_buffer,
-                                 1,
-                                 &copyRegion);
-
-            // Barrier to ensure that buffer copy is finished before host reading from it
-            bufferBarrier.srcAccessMask       = RHI_ACCESS_TRANSFER_WRITE_BIT;
-            bufferBarrier.dstAccessMask       = RHI_ACCESS_HOST_READ_BIT;
-            bufferBarrier.buffer              = m_emitter_buffer_batches[i].m_counter_host_buffer;
-            bufferBarrier.size                = RHI_WHOLE_SIZE;
-            bufferBarrier.srcQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-            bufferBarrier.dstQueueFamilyIndex = RHI_QUEUE_FAMILY_IGNORED;
-
-            m_rhi->cmdPipelineBarrier(m_compute_command_buffer,
-                                      RHI_PIPELINE_STAGE_TRANSFER_BIT,
-                                      RHI_PIPELINE_STAGE_HOST_BIT,
-                                      0,
-                                      0,
-                                      nullptr,
-                                      1,
-                                      &bufferBarrier,
-                                      0,
-                                      nullptr);
-
-            m_rhi->popEvent(m_compute_command_buffer); // end particle counter copy label
-
-            m_rhi->popEvent(m_compute_command_buffer); // end particle compute label
-
-            if (RHI_SUCCESS != m_rhi->endCommandBuffer(m_compute_command_buffer))
-            {
-                throw std::runtime_error("end command buffer");
-            }
-
-            // Submit compute work
-            m_rhi->resetFencesPFN(1, &m_fence);
-            computeSubmitInfo                        = {};
-            const VkPipelineStageFlags waitStageMask = RHI_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-            computeSubmitInfo.sType                  = RHI_STRUCTURE_TYPE_SUBMIT_INFO;
-            computeSubmitInfo.pWaitDstStageMask      = &waitStageMask;
-            computeSubmitInfo.commandBufferCount     = 1;
-            computeSubmitInfo.pCommandBuffers        = &m_compute_command_buffer;
-
-            if (RHI_SUCCESS != m_rhi->queueSubmit(m_rhi->getComputeQueue(), 1, &computeSubmitInfo, m_fence))
-            {
-                throw std::runtime_error("compute queue submit");
-            }
-
-            if (RHI_SUCCESS != m_rhi->waitForFencesPFN(1, &m_fence, RHI_TRUE, UINT64_MAX))
-            {
-                throw std::runtime_error("wait for fence");
-            }
-
-            m_rhi->queueWaitIdle(m_rhi->getComputeQueue());
-
-            // Make device writes visible to the host
-            void* mapped;
-            m_rhi->mapMemory(m_emitter_buffer_batches[i].m_counter_host_memory, 0, RHI_WHOLE_SIZE, 0, &mapped);
-
-            m_rhi->invalidateMappedMemoryRanges(
-                nullptr, m_emitter_buffer_batches[i].m_counter_host_memory, 0, RHI_WHOLE_SIZE);
-
-            // Copy to output
-            ParticleCounter counterNext {};
-            memcpy(&counterNext, mapped, sizeof(ParticleCounter));
-            m_rhi->unmapMemory(m_emitter_buffer_batches[i].m_counter_host_memory);
-
+        for (const auto id : m_emitter_tick_indices)
+        {
+            auto& batch = m_emitters.batches[id];
+            ParticleCounter counter {};
+            std::memcpy(&counter, batch.m_counter_mapped, sizeof(counter));
             if constexpr (s_verbose_particle_alive_info)
-                LOG_INFO("{} {} {} {}",
-                         counterNext.dead_count,
-                         counterNext.alive_count,
-                         counterNext.alive_count_after_sim,
-                         counterNext.emit_count);
-            m_emitter_buffer_batches[i].m_num_particle = counterNext.alive_count_after_sim;
+                LOG_INFO("{} {} {} {}", counter.dead_count, counter.alive_count,
+                         counter.alive_count_after_sim, counter.emit_count);
+            batch.m_num_particle = counter.alive_count_after_sim;
         }
         m_emitter_tick_indices.clear();
-        m_emitter_transform_indices.clear();
     }
 
     void ParticlePass::prepareUniformBuffer()
@@ -1853,7 +1270,7 @@ namespace Piccolo
 
         const GlobalParticleRes& global_res = m_particle_manager->getGlobalParticleRes();
 
-        m_ubo.emit_gap  = global_res.m_emit_gap;
+        m_ubo.emit_gap  = static_cast<float>(global_res.m_emit_gap);
         m_ubo.time_step = global_res.m_time_step;
         m_ubo.max_life  = global_res.m_max_life;
         m_ubo.gravity   = global_res.m_gravity;
@@ -1864,7 +1281,7 @@ namespace Piccolo
         float rnd1        = m_random_engine.uniformDistribution<float>(0, 1000) * 0.001f;
         float rnd2        = m_random_engine.uniformDistribution<float>(0, 1000) * 0.001f;
         m_ubo.pack        = Vector4 {rnd0, static_cast<float>(m_rhi->getCurrentFrameIndex()), rnd1, rnd2};
-        m_ubo.xemit_count = 100000;
+        m_ubo.xemit_count = std::clamp(global_res.m_emit_count, 0, s_max_particles);
 
         m_viewport_params = *m_rhi->getSwapchainInfo().viewport;
         m_ubo.viewport.x  = m_viewport_params.x;
@@ -1892,17 +1309,16 @@ namespace Piccolo
         }
     }
 
-    void ParticlePass::updateEmitterTransform()
+    void ParticleEmitterPool::applyTransforms(const std::vector<ParticleEmitterTransformDesc>& transforms)
     {
-        for (ParticleEmitterTransformDesc& transform_desc : m_emitter_transform_indices)
+        for (const auto& transform : transforms)
         {
-            int index                                                 = transform_desc.m_id;
-            m_emitter_buffer_batches[index].m_emitter_desc.m_position = transform_desc.m_position;
-            m_emitter_buffer_batches[index].m_emitter_desc.m_rotation = transform_desc.m_rotation;
-
-            memcpy(m_emitter_buffer_batches[index].m_emitter_desc_mapped,
-                   &m_emitter_buffer_batches[index].m_emitter_desc,
-                   sizeof(ParticleEmitterDesc));
+            size_t slot;
+            if (!find(transform.m_id, slot))
+                continue;
+            auto* mapped = static_cast<std::byte*>(batches[slot].m_emitter_desc_mapped);
+            std::memcpy(mapped + offsetof(ParticleEmitterDesc, m_position), &transform.m_position, sizeof(transform.m_position));
+            std::memcpy(mapped + offsetof(ParticleEmitterDesc, m_rotation), &transform.m_rotation, sizeof(transform.m_rotation));
         }
     }
 
@@ -1947,7 +1363,6 @@ namespace Piccolo
 
             m_viewport_params = *m_rhi->getSwapchainInfo().viewport;
             updateUniformBuffer();
-            updateEmitterTransform();
         }
     }
 
@@ -1963,14 +1378,4 @@ namespace Piccolo
     }
 
     void ParticlePass::setRenderPassHandle(RHIRenderPass* render_pass) { m_render_pass = render_pass; }
-
-    void ParticlePass::setTickIndices(const std::vector<ParticleEmitterID>& tick_indices)
-    {
-        m_emitter_tick_indices = tick_indices;
-    }
-
-    void ParticlePass::setTransformIndices(const std::vector<ParticleEmitterTransformDesc>& transform_indices)
-    {
-        m_emitter_transform_indices = transform_indices;
-    }
 } // namespace Piccolo

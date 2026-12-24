@@ -18,8 +18,8 @@ namespace Piccolo
         return new_emitter_ret;
     }
 
-    void ParticleEmitterIDAllocator::reset()
+    void ParticleEmitterIDAllocator::reset(ParticleEmitterID next)
     {
-        m_next_id.store(0);
+        m_next_id.store(next);
     }
 } // namespace Piccolo

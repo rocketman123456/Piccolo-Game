@@ -5,42 +5,12 @@
 #include "constants.h"
 #include "gbuffer.h"
 
-struct DirectionalLight
-{
-    highp vec3 direction;
-    lowp float _padding_direction;
-    highp vec3 color;
-    lowp float _padding_color;
-};
-
-struct PointLight
-{
-    highp vec3  position;
-    highp float radius;
-    highp vec3  intensity;
-    lowp float  _padding_intensity;
-};
-
-layout(set = 0, binding = 0) readonly buffer _mesh_per_frame
-{
-    highp mat4       proj_view_matrix;
-    highp vec3       camera_position;
-    lowp float       _padding_camera_position;
-    highp vec3       ambient_light;
-    lowp float       _padding_ambient_light;
-    highp uint       point_light_num;
-    uint             _padding_point_light_num_1;
-    uint             _padding_point_light_num_2;
-    uint             _padding_point_light_num_3;
-    PointLight       scene_point_lights[m_max_point_light_count];
-    DirectionalLight scene_directional_light;
-    highp mat4       directional_light_proj_view;
-};
+#include "mesh_frame.h"
 
 layout(set = 0, binding = 3) uniform sampler2D brdfLUT_sampler;
 layout(set = 0, binding = 4) uniform samplerCube irradiance_sampler;
 layout(set = 0, binding = 5) uniform samplerCube specular_sampler;
-layout(set = 0, binding = 6) uniform highp sampler2DArray point_lights_shadow;
+layout(set = 0, binding = 6) uniform highp sampler2D point_lights_shadow;
 layout(set = 0, binding = 7) uniform highp sampler2D directional_light_shadow;
 
 layout(input_attachment_index = 0, set = 1, binding = 0) uniform highp subpassInput in_gbuffer_a;
@@ -63,7 +33,8 @@ void main()
     highp vec4   gbuffer_c = subpassLoad(in_gbuffer_c).rgba;
     DecodeGBufferData(gbuffer, gbuffer_a, gbuffer_b, gbuffer_c);
 
-    highp vec3  N                   = gbuffer.worldNormal;
+    highp vec3  N                   = normalize(gbuffer.worldNormal);
+    highp float occlusion           = gbuffer.occlusion;
     highp vec3  basecolor           = gbuffer.baseColor;
     highp float metallic            = gbuffer.metallic;
     highp float dielectric_specular = 0.08 * gbuffer.specular;
@@ -87,6 +58,10 @@ void main()
         highp vec3 origin_sample_UVW = vec3(in_UVW.x, in_UVW.z, in_UVW.y);
 
         result_color = textureLod(skybox_sampler, origin_sample_UVW, 0.0).rgb;
+    }
+    else if (SHADINGMODELID_EMISSIVE == gbuffer.shadingModelID)
+    {
+        result_color = basecolor;
     }
     else if (SHADINGMODELID_DEFAULT_LIT == gbuffer.shadingModelID)
     {

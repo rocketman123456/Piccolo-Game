@@ -6,12 +6,16 @@
 
 namespace Piccolo
 {
-    bool DoorComponent::update(const ProximityRes& config, TransformComponent& transform,
-                               const Vector3& player, bool pressed, float dt)
+    bool DoorComponent::occupied(const ProximityRes& config, const Vector3& player)
     {
         const Vector3 d = player - config.m_center;
         const Vector3& half = config.m_clearance;
-        const bool occupied = std::abs(d.x) < half.x && std::abs(d.y) < half.y && std::abs(d.z) < half.z;
+        return std::abs(d.x) < half.x && std::abs(d.y) < half.y && std::abs(d.z) < half.z;
+    }
+
+    bool DoorComponent::update(const ProximityRes& config, TransformComponent& transform,
+                               bool occupied, bool pressed, float dt)
+    {
         const bool previous = m_open;
         if (occupied && m_progress > 0.f)
             m_open = true;

@@ -2,6 +2,7 @@
 
 #include "runtime/function/particle/particle_common.h"
 #include "runtime/function/particle/particle_manager.h"
+#include "runtime/function/render/render_guid_allocator.h"
 #include "runtime/function/render/render_pass.h"
 #include "runtime/function/render/render_resource.h"
 
@@ -17,7 +18,6 @@ namespace Piccolo
     public:
         RHIBuffer* m_position_render_buffer = nullptr;
         RHIBuffer* m_position_device_buffer = nullptr;
-        RHIBuffer* m_position_host_buffer = nullptr;
         RHIBuffer* m_counter_device_buffer = nullptr;
         RHIBuffer* m_counter_host_buffer = nullptr;
         RHIBuffer* m_indirect_dispatch_argument_buffer = nullptr;
@@ -27,7 +27,6 @@ namespace Piccolo
         RHIBuffer* m_particle_component_res_buffer = nullptr;
 
         RHIDeviceMemory* m_counter_host_memory = nullptr;
-        RHIDeviceMemory* m_position_host_memory = nullptr;
         RHIDeviceMemory* m_position_device_memory = nullptr;
         RHIDeviceMemory* m_counter_device_memory = nullptr;
         RHIDeviceMemory* m_indirect_dispatch_argument_memory = nullptr;
@@ -38,11 +37,28 @@ namespace Piccolo
         RHIDeviceMemory* m_position_render_memory = nullptr;
 
         void* m_emitter_desc_mapped {nullptr};
-
-        ParticleEmitterDesc m_emitter_desc;
+        void* m_counter_mapped {nullptr};
+        bool  m_upload_counter {true};
 
         uint32_t m_num_particle {0};
-        void     freeUpBatch(std::shared_ptr<RHI> rhi);
+        void     freeUpBatch(RHI& rhi);
+    };
+
+    // Logical IDs are level-local. Only the physical slot (and its descriptor
+    // sets) may be reused while other emitters in the level are still alive.
+    class ParticleEmitterPool
+    {
+    public:
+        ParticleEmitterBufferBatch& acquire(ParticleEmitterID id);
+        void remove(ParticleEmitterID id);
+        void applyTransforms(const std::vector<ParticleEmitterTransformDesc>& transforms);
+        void clear();
+        bool find(ParticleEmitterID id, size_t& slot) const;
+
+        std::vector<ParticleEmitterBufferBatch> batches;
+
+    private:
+        GuidAllocator<ParticleEmitterID> m_slots;
     };
 
     class ParticlePass : public RenderPass
@@ -54,6 +70,7 @@ namespace Piccolo
 
         void draw() override final;
 
+        bool needsSimulation() const { return !m_emitter_tick_indices.empty(); }
         void simulate();
 
         void copyNormalAndDepthImage();
@@ -68,20 +85,14 @@ namespace Piccolo
 
         void updateAfterFramebufferRecreate();
 
-        void setEmitterCount(int count);
-
-        void createEmitter(int id, const ParticleEmitterDesc& desc);
-
-        void initializeEmitters();
-
-        void setTickIndices(const std::vector<ParticleEmitterID>& tick_indices);
-
-        void setTransformIndices(const std::vector<ParticleEmitterTransformDesc>& transform_indices);
+        void clearForLevelReloading(size_t next_count);
+        void processEmitters(const RenderSwapData& data);
 
     private:
-        void updateUniformBuffer();
+        void allocateEmitterBuffers(ParticleEmitterBufferBatch& batch);
+        void resetEmitter(ParticleEmitterBufferBatch& batch, const ParticleEmitterDesc& desc);
 
-        void updateEmitterTransform();
+        void updateUniformBuffer();
 
         void setupAttachments();
 
@@ -152,7 +163,7 @@ namespace Piccolo
 
         struct computeUniformBufferObject
         {
-            int     emit_gap;
+            float   emit_gap;
             int     xemit_count;
             float   max_life;
             float   time_step;
@@ -192,17 +203,13 @@ namespace Piccolo
             int emit_count;
         };
 
-        std::vector<ParticleEmitterBufferBatch> m_emitter_buffer_batches;
-        std::shared_ptr<ParticleManager>        m_particle_manager;
+        ParticleEmitterPool              m_emitters;
+        std::shared_ptr<ParticleManager> m_particle_manager;
 
         DefaultRNG m_random_engine;
 
-        int m_emitter_count;
-
         static constexpr bool s_verbose_particle_alive_info {false};
 
-        std::vector<ParticleEmitterID> m_emitter_tick_indices;
-
-        std::vector<ParticleEmitterTransformDesc> m_emitter_transform_indices;
+        std::vector<size_t> m_emitter_tick_indices;
     };
 } // namespace Piccolo

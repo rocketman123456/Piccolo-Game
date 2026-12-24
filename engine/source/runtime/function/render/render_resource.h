@@ -5,10 +5,12 @@
 #include "runtime/function/render/interface/rhi.h"
 
 #include "runtime/function/render/render_common.h"
+#include "runtime/function/render/light_clusters.h"
 
 #include <vk_mem_alloc.h>
 #include <vulkan/vulkan.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <map>
@@ -39,59 +41,50 @@ namespace Piccolo
         VmaAllocation _specular_texture_image_allocation;
     };
 
-    struct IBLResourceData
-    {
-        void* _brdfLUT_texture_image_pixels;
-        uint32_t             _brdfLUT_texture_image_width;
-        uint32_t             _brdfLUT_texture_image_height;
-        RHIFormat   _brdfLUT_texture_image_format;
-        std::array<void*, 6> _irradiance_texture_image_pixels;
-        uint32_t             _irradiance_texture_image_width;
-        uint32_t             _irradiance_texture_image_height;
-        RHIFormat   _irradiance_texture_image_format;
-        std::array<void*, 6> _specular_texture_image_pixels;
-        uint32_t             _specular_texture_image_width;
-        uint32_t             _specular_texture_image_height;
-        RHIFormat   _specular_texture_image_format;
-    };
-
     struct ColorGradingResource
     {
-        RHIImage* _color_grading_LUT_texture_image;
+        RHIImage*     _color_grading_LUT_texture_image;
         RHIImageView* _color_grading_LUT_texture_image_view;
         VmaAllocation _color_grading_LUT_texture_image_allocation;
     };
 
-    struct ColorGradingResourceData
+    struct MeshBatchOffsets
     {
-        void* _color_grading_LUT_texture_image_pixels;
-        uint32_t           _color_grading_LUT_texture_image_width;
-        uint32_t           _color_grading_LUT_texture_image_height;
-        RHIFormat _color_grading_LUT_texture_image_format;
+        uint32_t instances;
+        uint32_t joints; // Zero for rigid batches.
     };
 
     struct StorageBuffer
     {
         // limits
-        uint32_t _min_uniform_buffer_offset_alignment{ 256 };
-        uint32_t _min_storage_buffer_offset_alignment{ 256 };
-        uint32_t _max_storage_buffer_range{ 1 << 27 };
-        uint32_t _non_coherent_atom_size{ 256 };
+        uint32_t _min_uniform_buffer_offset_alignment {256};
+        uint32_t _min_storage_buffer_offset_alignment {256};
+        uint32_t _max_storage_buffer_range {1 << 27};
+        uint32_t _non_coherent_atom_size {256};
 
-        RHIBuffer* _global_upload_ringbuffer;
-        RHIDeviceMemory* _global_upload_ringbuffer_memory;
-        void* _global_upload_ringbuffer_memory_pointer;
+        // Keep most of the frame slice available for mesh instances and skinning.
+        // This is a descriptor range. Only the live lights and indices consume space.
+        uint32_t cameraRange() const
+        {
+            if (_global_upload_ringbuffers_size.empty())
+                return _max_storage_buffer_range;
+            return std::min(_max_storage_buffer_range, _global_upload_ringbuffers_size.front() / 4);
+        }
+
+        // Validate the full Vulkan descriptor range, advance only by the
+        // bytes addressed by this draw. Offsets are relative to the ring.
+        uint32_t         reserveFrameBytes(uint32_t frame, size_t bytes, size_t descriptor_range);
+        MeshBatchOffsets uploadMeshBatch(uint32_t frame, const RenderMeshNode* const* nodes, uint32_t count);
+
+        RHIBuffer*            _global_upload_ringbuffer;
+        RHIDeviceMemory*      _global_upload_ringbuffer_memory;
+        void*                 _global_upload_ringbuffer_memory_pointer;
         std::vector<uint32_t> _global_upload_ringbuffers_begin;
         std::vector<uint32_t> _global_upload_ringbuffers_end;
         std::vector<uint32_t> _global_upload_ringbuffers_size;
 
-        RHIBuffer* _global_null_descriptor_storage_buffer;
+        RHIBuffer*       _global_null_descriptor_storage_buffer;
         RHIDeviceMemory* _global_null_descriptor_storage_buffer_memory;
-
-        // axis
-        RHIBuffer* _axis_inefficient_storage_buffer;
-        RHIDeviceMemory* _axis_inefficient_storage_buffer_memory;
-        void* _axis_inefficient_storage_buffer_memory_pointer;
     };
 
     struct GlobalRenderResource
@@ -105,41 +98,44 @@ namespace Piccolo
     {
     public:
         void clear() override final;
+        void clearLevelAssets(const std::array<size_t, 3>& axis_mesh_ids);
 
         virtual void uploadGlobalRenderResource(std::shared_ptr<RHI> rhi,
-            LevelResourceDesc    level_resource_desc) override final;
+                                                LevelResourceDesc    level_resource_desc) override final;
+
+        // Between frames only. Refresh the scene and LUT descriptors on success.
+        bool replaceEnvironment(std::shared_ptr<RHI> rhi, const LevelResourceDesc& desc);
 
         virtual void uploadGameObjectRenderResource(std::shared_ptr<RHI> rhi,
-            RenderEntity         render_entity,
-            RenderMeshData       mesh_data,
-            RenderMaterialData   material_data) override final;
+                                                    const RenderEntity&  render_entity,
+                                                    RenderMeshData       mesh_data,
+                                                    RenderMaterialData   material_data) override final;
 
         virtual void uploadGameObjectRenderResource(std::shared_ptr<RHI> rhi,
-            RenderEntity         render_entity,
-            RenderMeshData       mesh_data) override final;
+                                                    const RenderEntity&  render_entity,
+                                                    RenderMeshData       mesh_data) override final;
 
         virtual void uploadGameObjectRenderResource(std::shared_ptr<RHI> rhi,
-            RenderEntity         render_entity,
-            RenderMaterialData   material_data) override final;
+                                                    const RenderEntity&  render_entity,
+                                                    RenderMaterialData   material_data) override final;
 
         virtual void updatePerFrameBuffer(std::shared_ptr<RenderScene>  render_scene,
-            std::shared_ptr<RenderCamera> camera) override final;
+                                          std::shared_ptr<RenderCamera> camera) override final;
 
-        VulkanMesh& getEntityMesh(RenderEntity entity);
+        VulkanMesh& getEntityMesh(const RenderEntity& entity);
 
-        VulkanPBRMaterial& getEntityMaterial(RenderEntity entity);
+        VulkanPBRMaterial& getEntityMaterial(const RenderEntity& entity);
 
         void resetRingBufferOffset(uint8_t current_frame_index);
 
         // global rendering resource, include IBL data, global storage buffer
-        GlobalRenderResource m_global_render_resource;
+        GlobalRenderResource m_global_render_resource {};
 
         // storage buffer objects
-        MeshPerframeStorageBufferObject                 m_mesh_perframe_storage_buffer_object;
-        MeshPointLightShadowPerframeStorageBufferObject m_mesh_point_light_shadow_perframe_storage_buffer_object;
-        MeshDirectionalLightShadowPerframeStorageBufferObject
-                                                       m_mesh_directional_light_shadow_perframe_storage_buffer_object;
-        AxisStorageBufferObject                        m_axis_storage_buffer_object;
+        MeshPerframeStorageBufferObject                 m_mesh_perframe_storage_buffer_object {};
+        std::vector<VulkanScenePointLight>              m_point_lights;
+        LightClusters                                  m_light_clusters;
+        PointLightStats                                m_point_light_stats;
         MeshInefficientPickPerframeStorageBufferObject m_mesh_inefficient_pick_perframe_storage_buffer_object;
         ParticleBillboardPerframeStorageBufferObject   m_particlebillboard_perframe_storage_buffer_object;
         ParticleCollisionPerframeStorageBufferObject   m_particle_collision_perframe_storage_buffer_object;
@@ -153,38 +149,17 @@ namespace Piccolo
         RHIDescriptorSetLayout* const* m_material_descriptor_set_layout {nullptr};
 
     private:
+        std::shared_ptr<RHI> m_environment_rhi;
+
+        // The shared Vulkan pool cannot free individual sets. Reuse by layout across levels.
+        std::vector<RHIDescriptorSet*> m_free_mesh_sets;
+        std::vector<RHIDescriptorSet*> m_free_material_sets;
+
         void createAndMapStorageBuffer(std::shared_ptr<RHI> rhi);
         void createIBLSamplers(std::shared_ptr<RHI> rhi);
-        void createIBLTextures(std::shared_ptr<RHI>                        rhi,
-                               std::array<std::shared_ptr<TextureData>, 6> irradiance_maps,
-                               std::array<std::shared_ptr<TextureData>, 6> specular_maps);
 
-        VulkanMesh& getOrCreateVulkanMesh(std::shared_ptr<RHI> rhi, RenderEntity entity, RenderMeshData mesh_data);
+        void uploadMesh(RHI& rhi, size_t asset_id, const RenderMeshData& mesh_data);
         VulkanPBRMaterial&
-        getOrCreateVulkanMaterial(std::shared_ptr<RHI> rhi, RenderEntity entity, RenderMaterialData material_data);
-
-        void updateMeshData(std::shared_ptr<RHI>                          rhi,
-                            bool                                          enable_vertex_blending,
-                            uint32_t                                      index_buffer_size,
-                            void*                                         index_buffer_data,
-                            uint32_t                                      vertex_buffer_size,
-                            struct MeshVertexDataDefinition const*        vertex_buffer_data,
-                            uint32_t                                      joint_binding_buffer_size,
-                            struct MeshVertexBindingDataDefinition const* joint_binding_buffer_data,
-                            VulkanMesh&                                   now_mesh);
-        void updateVertexBuffer(std::shared_ptr<RHI>                          rhi,
-                                bool                                          enable_vertex_blending,
-                                uint32_t                                      vertex_buffer_size,
-                                struct MeshVertexDataDefinition const*        vertex_buffer_data,
-                                uint32_t                                      joint_binding_buffer_size,
-                                struct MeshVertexBindingDataDefinition const* joint_binding_buffer_data,
-                                uint32_t                                      index_buffer_size,
-                                uint16_t*                                     index_buffer_data,
-                                VulkanMesh&                                   now_mesh);
-        void updateIndexBuffer(std::shared_ptr<RHI> rhi,
-                               uint32_t             index_buffer_size,
-                               void*                index_buffer_data,
-                               VulkanMesh&          now_mesh);
-        void updateTextureImageData(std::shared_ptr<RHI> rhi, const TextureDataToUpdate& texture_data);
+        getOrCreateVulkanMaterial(RHI& rhi, const RenderEntity& entity, const RenderMaterialData& material_data);
     };
 } // namespace Piccolo

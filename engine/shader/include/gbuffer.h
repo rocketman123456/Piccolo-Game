@@ -5,11 +5,13 @@ struct PGBufferData
     highp float metallic;
     highp float specular;
     highp float roughness;
+    highp float occlusion;
     highp uint  shadingModelID;
 };
 
 #define SHADINGMODELID_UNLIT 0U
 #define SHADINGMODELID_DEFAULT_LIT 1U
+#define SHADINGMODELID_EMISSIVE 2U
 
 highp vec3 EncodeNormal(highp vec3 N) { return N * 0.5 + 0.5; }
 
@@ -40,19 +42,20 @@ void EncodeGBufferData(PGBufferData   InGBuffer,
                        out highp vec4 OutGBufferB,
                        out highp vec4 OutGBufferC)
 {
-    OutGBufferA.rgb = EncodeNormal(InGBuffer.worldNormal);
+    OutGBufferA = vec4(EncodeNormal(InGBuffer.worldNormal), InGBuffer.occlusion);
 
     OutGBufferB.r = InGBuffer.metallic;
     OutGBufferB.g = InGBuffer.specular;
     OutGBufferB.b = InGBuffer.roughness;
     OutGBufferB.a = EncodeShadingModelId(InGBuffer.shadingModelID);
 
-    OutGBufferC.rgb = EncodeBaseColor(InGBuffer.baseColor);
+    OutGBufferC = vec4(EncodeBaseColor(InGBuffer.baseColor), 1.0);
 }
 
 void DecodeGBufferData(out PGBufferData OutGBuffer, highp vec4 InGBufferA, highp vec4 InGBufferB, highp vec4 InGBufferC)
 {
     OutGBuffer.worldNormal = DecodeNormal(InGBufferA.xyz);
+    OutGBuffer.occlusion   = InGBufferA.a;
 
     OutGBuffer.metallic       = InGBufferB.r;
     OutGBuffer.specular       = InGBufferB.g;

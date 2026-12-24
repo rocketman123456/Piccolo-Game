@@ -25,6 +25,7 @@ namespace Piccolo
         void               initialize(WindowCreateInfo create_info);
         void               pollEvents() const;
         bool               shouldClose() const;
+        void               cancelClose();
         void               setTitle(const char* title);
         GLFWwindow*        getWindow() const;
         std::array<int, 2> getWindowSize() const;

@@ -22,7 +22,14 @@ namespace Piccolo
         m_height = create_info.height;
 
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+#ifdef __APPLE__
+        // Let the Metal surface receive its first complete scene before it becomes visible.
+        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+#endif
         m_window = glfwCreateWindow(create_info.width, create_info.height, create_info.title, nullptr, nullptr);
+#ifdef __APPLE__
+        glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE);
+#endif
         if (!m_window)
         {
             LOG_FATAL(__FUNCTION__, "failed to create window");
@@ -50,6 +57,14 @@ namespace Piccolo
 
     bool WindowSystem::shouldClose() const { return glfwWindowShouldClose(m_window); }
 
+    void WindowSystem::cancelClose()
+    {
+        glfwSetWindowShouldClose(m_window, GLFW_FALSE);
+        // Restoring a maximized (not minimized) window would unmaximize it.
+        if (glfwGetWindowAttrib(m_window, GLFW_ICONIFIED))
+            glfwRestoreWindow(m_window);
+    }
+
     void WindowSystem::setTitle(const char* title) { glfwSetWindowTitle(m_window, title); }
 
     GLFWwindow* WindowSystem::getWindow() const { return m_window; }
@@ -58,7 +73,10 @@ namespace Piccolo
 
     void WindowSystem::setFocusMode(bool mode)
     {
+        if (m_is_focus_mode == mode)
+            return;
         m_is_focus_mode = mode;
         glfwSetInputMode(m_window, GLFW_CURSOR, m_is_focus_mode ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+        onReset();
     }
 } // namespace Piccolo

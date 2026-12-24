@@ -25,7 +25,7 @@ namespace Generator
             for (int index = 0; index < class_temp->m_base_classes.size(); ++index)
             {
                 Mustache::data class_base_class_def;
-                class_base_class_def.set("class_base_class_name", class_temp->m_base_classes[index]->name);
+                class_base_class_def.set("class_base_class_name", class_temp->m_base_classes[index]);
                 class_base_class_def.set("class_base_class_index", std::to_string(index));
                 class_base_class_defines.push_back(class_base_class_def);
             }
@@ -45,16 +45,14 @@ namespace Generator
     {
         static const std::string vector_prefix = "std::vector<";
 
-        for (auto& field : class_temp->m_fields)
+        for (const auto& field : class_temp->m_fields)
         {
-            if (!field->shouldCompile())
-                continue;
             Mustache::data filed_define;
 
-            filed_define.set("class_field_name", field->m_name);
-            filed_define.set("class_field_type", field->m_type);
-            filed_define.set("class_field_display_name", field->m_display_name);
-            bool is_vector = field->m_type.find(vector_prefix) == 0;
+            filed_define.set("class_field_name", field.m_name);
+            filed_define.set("class_field_type", field.m_type);
+            filed_define.set("class_field_display_name", field.m_display_name);
+            bool is_vector = field.m_type.find(vector_prefix) == 0;
             filed_define.set("class_field_is_vector", is_vector);
             feild_defs.push_back(filed_define);
         }
@@ -62,13 +60,11 @@ namespace Generator
 
     void GeneratorInterface::genClassMethodRenderData(std::shared_ptr<Class> class_temp, Mustache::data& method_defs)
     {
-       for (auto& method : class_temp->m_methods)
+        for (const auto& method : class_temp->m_methods)
         {
-            if (!method->shouldCompile())
-                continue;
             Mustache::data method_define;
 
-            method_define.set("class_method_name", method->m_name);   
+            method_define.set("class_method_name", method);
             method_defs.push_back(method_define);
         }
     }

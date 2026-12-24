@@ -1,6 +1,7 @@
 #include "runtime/function/render/render_system.h"
 
 #include "runtime/core/base/macro.h"
+#include "runtime/engine.h"
 
 #include "runtime/resource/asset_manager/asset_manager.h"
 #include "runtime/resource/config_manager/config_manager.h"
@@ -17,11 +18,60 @@
 
 #include "runtime/function/render/passes/main_camera_pass.h"
 #include "runtime/function/render/passes/particle_pass.h"
+#include "runtime/function/render/passes/shadow_pass.h"
 
 #include "runtime/function/render/interface/vulkan/vulkan_rhi.h"
 
 namespace Piccolo
 {
+    namespace
+    {
+        LevelResourceDesc describeEnvironment(const GlobalRenderingRes& config)
+        {
+            return {{config.m_skybox_irradiance_map, config.m_skybox_specular_map, config.m_brdf_map},
+                    {config.m_color_grading_map, config.m_color_grading_strength}};
+        }
+
+        void configureView(const GlobalRenderingRes& config, RenderScene& scene, RenderCamera& camera)
+        {
+            const auto& view = config.m_camera_config;
+            camera.lookAt(view.m_pose.m_position, view.m_pose.m_target, view.m_pose.m_up);
+            camera.m_zfar = view.m_z_far;
+            camera.m_znear = view.m_z_near;
+            scene.m_ambient_light = {config.m_ambient_light.toVector3()};
+            const auto& sun = config.m_directional_light;
+            scene.m_directional_light = {sun.m_direction.squaredLength() > 1e-10f ? sun.m_direction.normalisedCopy() :
+                                                                                  Vector3::UNIT_Z,
+                                         sun.m_color.toVector3(), sun.m_cast_shadows};
+        }
+    } // namespace
+
+    bool RenderSystem::applyRenderingProfile(const std::string& url)
+    {
+        if (!m_render_resource || !m_render_pipeline || !m_render_camera || !m_render_scene)
+            return false;
+        GlobalRenderingRes profile {};
+        if (!g_runtime_global_context.m_asset_manager->loadAsset(url, profile))
+            return false;
+        const auto& view = profile.m_camera_config;
+        const auto& pose = view.m_pose;
+        const auto right = (pose.m_target - pose.m_position).crossProduct(pose.m_up);
+        if (!(right.squaredLength() > 1e-10f && std::isfinite(right.squaredLength()) &&
+              std::isfinite(view.m_z_far) && view.m_z_far > view.m_z_near && view.m_z_near > 0.f))
+            return false;
+
+        if (url != m_rendering_profile)
+        {
+            auto& resource = static_cast<RenderResource&>(*m_render_resource);
+            if (!resource.replaceEnvironment(m_rhi, describeEnvironment(profile)))
+                return false;
+            static_cast<RenderPipeline&>(*m_render_pipeline).refreshEnvironment(profile.m_enable_fxaa);
+            m_rendering_profile = url;
+        }
+        configureView(profile, *m_render_scene, *m_render_camera);
+        return true;
+    }
+
     RenderSystem::~RenderSystem()
     {
         clear();
@@ -46,40 +96,23 @@ namespace Piccolo
         const std::string& global_rendering_res_url = config_manager->getGlobalRenderingResUrl();
         asset_manager->loadAsset(global_rendering_res_url, global_rendering_res);
 
-        // upload ibl, color grading textures
-        LevelResourceDesc level_resource_desc;
-        level_resource_desc.m_ibl_resource_desc.m_skybox_irradiance_map = global_rendering_res.m_skybox_irradiance_map;
-        level_resource_desc.m_ibl_resource_desc.m_skybox_specular_map   = global_rendering_res.m_skybox_specular_map;
-        level_resource_desc.m_ibl_resource_desc.m_brdf_map              = global_rendering_res.m_brdf_map;
-        level_resource_desc.m_color_grading_resource_desc.m_color_grading_map =
-            global_rendering_res.m_color_grading_map;
-        level_resource_desc.m_color_grading_resource_desc.m_color_grading_strength =
-            global_rendering_res.m_color_grading_strength;
-
+        m_rendering_profile = global_rendering_res_url;
         m_render_resource = std::make_shared<RenderResource>();
-        m_render_resource->uploadGlobalRenderResource(m_rhi, level_resource_desc);
-
-        // setup render camera
-        const CameraPose& camera_pose = global_rendering_res.m_camera_config.m_pose;
-        m_render_camera               = std::make_shared<RenderCamera>();
-        m_render_camera->lookAt(camera_pose.m_position, camera_pose.m_target, camera_pose.m_up);
-        m_render_camera->m_zfar  = global_rendering_res.m_camera_config.m_z_far;
-        m_render_camera->m_znear = global_rendering_res.m_camera_config.m_z_near;
-        m_render_camera->setAspect(global_rendering_res.m_camera_config.m_aspect.x /
-                                   global_rendering_res.m_camera_config.m_aspect.y);
-
-        // setup render scene
-        m_render_scene                  = std::make_shared<RenderScene>();
-        m_render_scene->m_ambient_light = {global_rendering_res.m_ambient_light.toVector3()};
-        m_render_scene->m_directional_light.m_direction =
-            global_rendering_res.m_directional_light.m_direction.normalisedCopy();
-        m_render_scene->m_directional_light.m_color = global_rendering_res.m_directional_light.m_color.toVector3();
+        m_render_resource->uploadGlobalRenderResource(m_rhi, describeEnvironment(global_rendering_res));
+        m_render_camera = std::make_shared<RenderCamera>();
+        m_render_scene = std::make_shared<RenderScene>();
+        configureView(global_rendering_res, *m_render_scene, *m_render_camera);
+        const auto& aspect = global_rendering_res.m_camera_config.m_aspect;
+        m_render_camera->setAspect(aspect.x / aspect.y);
         m_render_scene->setVisibleNodesReference();
 
         // initialize render pipeline
         RenderPipelineInitInfo pipeline_init_info;
+        pipeline_init_info.dynamic_fxaa    = g_is_editor_mode;
         pipeline_init_info.enable_fxaa     = global_rendering_res.m_enable_fxaa;
         pipeline_init_info.render_resource = m_render_resource;
+        pipeline_init_info.scene = m_render_scene;
+        pipeline_init_info.camera = m_render_camera;
 
         m_render_pipeline        = std::make_shared<RenderPipeline>();
         m_render_pipeline->m_rhi = m_rhi;
@@ -101,59 +134,27 @@ namespace Piccolo
         // process swap data between logic and render contexts
         processSwapData();
 
-        // prepare render command context
-        m_rhi->prepareContext();
-
-        // update per-frame buffer
-        m_render_resource->updatePerFrameBuffer(m_render_scene, m_render_camera);
-
-        // update per-frame visible objects
-        m_render_scene->updateVisibleObjects(std::static_pointer_cast<RenderResource>(m_render_resource),
-                                             m_render_camera);
-
-        // prepare pipeline's render passes data
-        m_render_pipeline->preparePassData(m_render_resource);
-
-        g_runtime_global_context.m_debugdraw_manager->tick(delta_time);
-
-        // render one frame
-        if (m_render_pipeline_type == RENDER_PIPELINE_TYPE::FORWARD_PIPELINE)
-        {
-            m_render_pipeline->forwardRender(m_rhi, m_render_resource);
-        }
-        else if (m_render_pipeline_type == RENDER_PIPELINE_TYPE::DEFERRED_PIPELINE)
-        {
-            m_render_pipeline->deferredRender(m_rhi, m_render_resource);
-        }
-        else
-        {
-            LOG_ERROR(__FUNCTION__, "unsupported render pipeline type");
-        }
+        m_render_pipeline->render(m_render_pipeline_type, delta_time);
     }
 
     void RenderSystem::clear()
     {
         if (m_render_pipeline)
             m_render_pipeline->clear();
-        if (m_rhi)
-        {
-            m_rhi->clear();
-        }
-        m_rhi.reset();
-
-        if (m_render_scene)
-        {
-            m_render_scene->clear();
-        }
-        m_render_scene.reset();
-
-        if (m_render_resource)
-        {
-            m_render_resource->clear();
-        }
-        m_render_resource.reset();
-        
         m_render_pipeline.reset();
+        if (m_render_scene)
+            m_render_scene->clear();
+        m_render_scene.reset();
+        if (m_render_resource)
+            m_render_resource->clear();
+        m_render_resource.reset();
+        m_meshes.clear();
+        m_candidate_meshes.reset();
+        m_render_camera.reset();
+        m_rendering_profile.clear();
+        if (m_rhi)
+            m_rhi->clear();
+        m_rhi.reset();
     }
 
     void RenderSystem::swapLogicRenderData() { m_swap_context.swapLogicRenderData(); }
@@ -163,6 +164,25 @@ namespace Piccolo
     std::shared_ptr<RenderCamera> RenderSystem::getRenderCamera() const { return m_render_camera; }
 
     std::shared_ptr<RHI>          RenderSystem::getRHI() const { return m_rhi; }
+
+    bool RenderSystem::pointShadowsEnabled() const { return m_render_scene->m_point_light_list.m_shadows_enabled; }
+
+    void RenderSystem::setPointShadowsEnabled(bool enabled)
+    {
+        m_render_scene->m_point_light_list.m_shadows_enabled = enabled;
+    }
+
+    PointLightStats RenderSystem::pointLightStats() const
+    {
+        return static_cast<const RenderResource&>(*m_render_resource).m_point_light_stats;
+    }
+
+    bool RenderSystem::directionalShadowsEnabled() const { return m_render_scene->m_directional_light.m_cast_shadows; }
+
+    void RenderSystem::setDirectionalShadowsEnabled(bool enabled)
+    {
+        m_render_scene->m_directional_light.m_cast_shadows = enabled;
+    }
 
     void RenderSystem::updateEngineContentViewport(float offset_x, float offset_y, float width, float height)
     {
@@ -195,11 +215,17 @@ namespace Piccolo
         return m_render_scene->getGObjectIDByMeshID(mesh_id);
     }
 
+    std::optional<AxisAlignedBox> RenderSystem::getObjectWorldBounds(GObjectID go_id) const
+    {
+        return m_render_scene->getObjectWorldBounds(go_id);
+    }
+
     void RenderSystem::createAxis(std::array<RenderEntity, 3> axis_entities, std::array<RenderMeshData, 3> mesh_datas)
     {
         for (int i = 0; i < axis_entities.size(); i++)
         {
             m_render_resource->uploadGameObjectRenderResource(m_rhi, axis_entities[i], mesh_datas[i]);
+            m_render_scene->m_axis_mesh_ids[i] = axis_entities[i].m_mesh_asset_id;
         }
     }
 
@@ -232,9 +258,47 @@ namespace Piccolo
         return m_render_scene->getMeshAssetIdAllocator();
     }
 
+    void RenderSystem::beginMeshPreparation() { m_candidate_meshes.emplace(); }
+
+    void RenderSystem::finishMeshPreparation(bool loaded)
+    {
+        if (loaded)
+            m_meshes.swap(*m_candidate_meshes);
+        m_candidate_meshes.reset();
+    }
+
+    const AxisAlignedBox& RenderSystem::prepareMesh(const MeshSourceDesc& source)
+    {
+        auto& cache = m_candidate_meshes ? *m_candidate_meshes : m_meshes;
+        const auto found = cache.find(source);
+        if (found != cache.end())
+            return found->second.bounds;
+
+        PreparedMesh mesh;
+        mesh.data = RenderResourceBase::loadMeshData(source, mesh.bounds);
+        return cache.emplace(source, std::move(mesh)).first->second.bounds;
+    }
+
     void RenderSystem::clearForLevelReloading()
     {
-        m_render_scene->clearForLevelReloading();
+        if (m_render_scene)
+        {
+            m_render_scene->clearForLevelReloading();
+            // Replacement meshes can reuse both the caster ID and the old GPU wrapper's address.
+            static_cast<ShadowPass&>(*m_render_pipeline->m_point_light_shadow_pass).invalidateCache();
+            static_cast<RenderResource&>(*m_render_resource).clearLevelAssets(m_render_scene->m_axis_mesh_ids);
+            m_render_scene->m_point_light_list.m_lights.clear();
+        }
+
+        // Level activation already queued its new emitters on the logic side.
+        // Invalidate only the previous render frame, even if the new level is empty.
+        m_swap_context.getRenderSwapData() = {};
+        if (m_render_pipeline)
+        {
+            const auto& pending = m_swap_context.getLogicSwapData().m_particle_submit_request;
+            static_cast<ParticlePass&>(*m_render_pipeline->m_particle_pass)
+                .clearForLevelReloading(pending ? pending->m_emitter_descs.size() : 0);
+        }
     }
 
     void RenderSystem::setRenderPipelineType(RENDER_PIPELINE_TYPE pipeline_type)
@@ -251,15 +315,19 @@ namespace Piccolo
     {
         RenderSwapData& swap_data = m_swap_context.getRenderSwapData();
 
+        m_render_scene->m_point_light_list.m_lights.swap(swap_data.m_point_lights);
+        swap_data.m_point_lights.clear();
+
         std::shared_ptr<AssetManager> asset_manager = g_runtime_global_context.m_asset_manager;
         ASSERT(asset_manager);
 
-        // TODO: update global resources if needed
         if (swap_data.m_level_resource_desc.has_value())
         {
-            m_render_resource->uploadGlobalRenderResource(m_rhi, *swap_data.m_level_resource_desc);
-
-            // reset level resource swap data to a clean state
+            if (static_cast<RenderResource&>(*m_render_resource).replaceEnvironment(m_rhi, *swap_data.m_level_resource_desc))
+            {
+                static_cast<RenderPipeline&>(*m_render_pipeline).refreshEnvironment();
+                m_rendering_profile.clear();
+            }
             m_swap_context.resetLevelRsourceSwapData();
         }
 
@@ -268,37 +336,26 @@ namespace Piccolo
         {
             while (!swap_data.m_game_object_resource_desc->isEmpty())
             {
-                GameObjectDesc gobject = swap_data.m_game_object_resource_desc->getNextProcessObject();
+                const auto& gobject = swap_data.m_game_object_resource_desc->getNextProcessObject();
 
                 for (size_t part_index = 0; part_index < gobject.getObjectParts().size(); part_index++)
                 {
                     const auto&      game_object_part = gobject.getObjectParts()[part_index];
                     GameObjectPartId part_id          = {gobject.getId(), part_index};
 
-                    bool is_entity_in_scene = m_render_scene->getInstanceIdAllocator().hasElement(part_id);
-
-                    RenderEntity render_entity;
-                    render_entity.m_instance_id =
-                        static_cast<uint32_t>(m_render_scene->getInstanceIdAllocator().allocGuid(part_id));
+                    auto& render_entity = m_render_scene->getOrCreateEntity(part_id);
                     render_entity.m_model_matrix = game_object_part.m_transform_desc.m_transform_matrix;
-
-                    m_render_scene->addInstanceIdToMap(render_entity.m_instance_id, gobject.getId());
 
                     // mesh properties
                     MeshSourceDesc mesh_source    = {game_object_part.m_mesh_desc.m_mesh_file};
-                    bool           is_mesh_loaded = m_render_scene->getMeshAssetIdAllocator().hasElement(mesh_source);
+                    const bool is_mesh_loaded = m_render_scene->getMeshAssetIdAllocator().getElementGuid(
+                        mesh_source, render_entity.m_mesh_asset_id);
 
-                    RenderMeshData mesh_data;
+                    auto& mesh = m_meshes.at(mesh_source);
+                    render_entity.m_bounding_box = mesh.bounds;
                     if (!is_mesh_loaded)
-                    {
-                        mesh_data = m_render_resource->loadMeshData(mesh_source, render_entity.m_bounding_box);
-                    }
-                    else
-                    {
-                        render_entity.m_bounding_box = m_render_resource->getCachedBoudingBox(mesh_source);
-                    }
+                        render_entity.m_mesh_asset_id = m_render_scene->getMeshAssetIdAllocator().allocGuid(mesh_source);
 
-                    render_entity.m_mesh_asset_id = m_render_scene->getMeshAssetIdAllocator().allocGuid(mesh_source);
                     render_entity.m_enable_vertex_blending =
                         game_object_part.m_skeleton_animation_result.m_transforms.size() > 1; // take care
                     render_entity.m_joint_matrices.resize(
@@ -329,43 +386,26 @@ namespace Piccolo
                             "",
                             ""};
                     }
-                    bool is_material_loaded = m_render_scene->getMaterialAssetdAllocator().hasElement(material_source);
+                    const bool is_material_loaded = m_render_scene->getMaterialAssetdAllocator().getElementGuid(
+                        material_source, render_entity.m_material_asset_id);
 
                     RenderMaterialData material_data;
                     if (!is_material_loaded)
                     {
                         material_data = m_render_resource->loadMaterialData(material_source);
+                        render_entity.m_material_asset_id =
+                            m_render_scene->getMaterialAssetdAllocator().allocGuid(material_source);
                     }
-
-                    render_entity.m_material_asset_id =
-                        m_render_scene->getMaterialAssetdAllocator().allocGuid(material_source);
 
                     // create game object on the graphics api side
                     if (!is_mesh_loaded)
                     {
-                        m_render_resource->uploadGameObjectRenderResource(m_rhi, render_entity, mesh_data);
+                        m_render_resource->uploadGameObjectRenderResource(m_rhi, render_entity, std::move(mesh.data));
                     }
 
                     if (!is_material_loaded)
                     {
                         m_render_resource->uploadGameObjectRenderResource(m_rhi, render_entity, material_data);
-                    }
-
-                    // add object to render scene if needed
-                    if (!is_entity_in_scene)
-                    {
-                        m_render_scene->m_render_entities.push_back(render_entity);
-                    }
-                    else
-                    {
-                        for (auto& entity : m_render_scene->m_render_entities)
-                        {
-                            if (entity.m_instance_id == render_entity.m_instance_id)
-                            {
-                                entity = render_entity;
-                                break;
-                            }
-                        }
                     }
                 }
                 // after finished processing, pop this game object
@@ -379,17 +419,17 @@ namespace Piccolo
         // remove deleted objects
         if (swap_data.m_game_object_to_delete.has_value())
         {
-            while (!swap_data.m_game_object_to_delete->isEmpty())
-            {
-                GameObjectDesc gobject = swap_data.m_game_object_to_delete->getNextProcessObject();
-                m_render_scene->deleteEntityByGObjectID(gobject.getId());
-                swap_data.m_game_object_to_delete->pop();
-            }
-
+            std::unordered_set<GObjectID> removed;
+            for (const auto& object : swap_data.m_game_object_to_delete->m_game_object_descs)
+                removed.insert(object.getId());
+            m_render_scene->deleteEntities(removed);
             m_swap_context.resetGameObjectToDelete();
         }
 
         // process camera swap data
+        // Discard the old camera's mask when returning to the editor or switching camera modes.
+        m_render_scene->m_occlusion = swap_data.m_camera_swap_data ?
+                                          std::move(swap_data.m_camera_swap_data->m_occlusion) : CameraOcclusion {};
         if (swap_data.m_camera_swap_data.has_value())
         {
             if (swap_data.m_camera_swap_data->m_fov_x.has_value())
@@ -410,36 +450,9 @@ namespace Piccolo
             m_swap_context.resetCameraSwapData();
         }
 
-        if (swap_data.m_particle_submit_request.has_value())
-        {
-            std::shared_ptr<ParticlePass> particle_pass =
-                std::static_pointer_cast<ParticlePass>(m_render_pipeline->m_particle_pass);
-
-            int emitter_count = swap_data.m_particle_submit_request->getEmitterCount();
-            particle_pass->setEmitterCount(emitter_count);
-
-            for (int index = 0; index < emitter_count; ++index)
-            {
-                const ParticleEmitterDesc& desc = swap_data.m_particle_submit_request->getEmitterDesc(index);
-                particle_pass->createEmitter(index, desc);
-            }
-
-            particle_pass->initializeEmitters();
-
-            m_swap_context.resetPartilceBatchSwapData();
-        }
-        if (swap_data.m_emitter_tick_request.has_value())
-        {
-            std::static_pointer_cast<ParticlePass>(m_render_pipeline->m_particle_pass)
-                ->setTickIndices(swap_data.m_emitter_tick_request->m_emitter_indices);
-            m_swap_context.resetEmitterTickSwapData();
-        }
-
-        if (swap_data.m_emitter_transform_request.has_value())
-        {
-            std::static_pointer_cast<ParticlePass>(m_render_pipeline->m_particle_pass)
-                ->setTransformIndices(swap_data.m_emitter_transform_request->m_transform_descs);
-            m_swap_context.resetEmitterTransformSwapData();
-        }
+        static_cast<ParticlePass&>(*m_render_pipeline->m_particle_pass).processEmitters(swap_data);
+        m_swap_context.resetPartilceBatchSwapData();
+        m_swap_context.resetEmitterTickSwapData();
+        m_swap_context.resetEmitterTransformSwapData();
     }
 } // namespace Piccolo

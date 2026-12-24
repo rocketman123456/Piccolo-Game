@@ -89,6 +89,10 @@ namespace Piccolo
         void drawPhysicsScene(JPH::DebugRenderer* debug_renderer);
 #endif
 
+    private:
+        friend class RigidBodyComponent;
+        void removeRigidBodyNow(uint32_t body_id);
+
     protected:
         // we use single Jolt physics system for each scene
         JoltPhysics m_physics;

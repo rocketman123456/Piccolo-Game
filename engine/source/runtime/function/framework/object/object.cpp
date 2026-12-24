@@ -1,145 +1,183 @@
 #include "runtime/function/framework/object/object.h"
 
 #include "runtime/engine.h"
-
-#include "runtime/core/meta/reflection/reflection.h"
-
-#include "runtime/resource/asset_manager/asset_manager.h"
-
-#include "runtime/function/framework/component/component.h"
+#include "runtime/function/framework/component/component_meta.h"
 #include "runtime/function/framework/component/transform/transform_component.h"
 #include "runtime/function/global/global_context.h"
+#include "runtime/resource/asset_manager/asset_manager.h"
 
-#include <cassert>
 #include <algorithm>
+#include <cmath>
 #include <unordered_set>
-
-#include "_generated/serializer/all_serializer.h"
 
 namespace Piccolo
 {
-    bool shouldComponentTick(std::string component_type_name)
+    namespace
     {
-        if (g_is_editor_mode)
+        // Script paths can only reach scalar fields, never container elements. Component
+        // storage is in-place and the undo list dies with its entity, even on deletion.
+        template<typename T>
+        struct ScriptEdits
         {
-            return g_editor_tick_component_types.find(component_type_name) != g_editor_tick_component_types.end();
+            std::vector<std::pair<T*, T>> originals;
+        };
+
+        template<typename T>
+        void restoreFields(entt::registry& registry)
+        {
+            registry.view<ScriptEdits<T>>().each([](ScriptEdits<T>& edits) {
+                for (auto [field, original] : edits.originals)
+                    *field = original;
+            });
+            registry.clear<ScriptEdits<T>>();
         }
-        else
+
+        bool finiteNumbers(const Json& value)
         {
+            if (value.is_number())
+                return std::isfinite(value.number_value());
+            if (value.is_array())
+                return std::all_of(value.array_items().begin(), value.array_items().end(), finiteNumbers);
+            for (const auto& [key, child] : value.object_items())
+                if (!finiteNumbers(child))
+                    return false;
             return true;
         }
+    } // namespace
+
+    template<typename T>
+    void GObject::setScriptField(T& field, T value)
+    {
+        if (field == value)
+            return;
+        if (!g_is_editor_mode)
+        {
+            auto& edits = m_registry.lock()->get_or_emplace<ScriptEdits<T>>(m_entity).originals;
+            if (std::none_of(edits.begin(), edits.end(), [&](const auto& entry) { return entry.first == &field; }))
+                edits.emplace_back(&field, field);
+        }
+        field = value;
     }
 
-    GObject::~GObject()
+    template void GObject::setScriptField(float&, float);
+    template void GObject::setScriptField(bool&, bool);
+
+    void GObject::restoreScriptEdits(entt::registry& registry)
     {
-        for (auto& component : m_components)
-        {
-            PICCOLO_REFLECTION_DELETE(component);
-        }
-        m_components.clear();
+        restoreFields<float>(registry);
+        restoreFields<bool>(registry);
     }
 
-    void GObject::tick(float delta_time)
+    Component* GObject::findComponent(const std::string& type) const
     {
-        for (auto i : m_tick_order)
-        {
-            auto& component = m_components[i];
-            if (shouldComponentTick(component.getTypeName()))
-            {
-                component->tick(delta_time);
-            }
-        }
+        auto        registry = m_registry.lock();
+        const auto* meta     = ComponentMeta::find(type);
+        return meta && registry && registry->valid(m_entity) ? meta->get(*registry, m_entity) : nullptr;
     }
 
-    bool GObject::hasComponent(const std::string& compenent_type_name) const
+    std::vector<Reflection::ReflectionPtr<Component>> GObject::getComponents() const
     {
-        for (const auto& component : m_components)
+        std::vector<Reflection::ReflectionPtr<Component>> result;
+        auto                                              registry = m_registry.lock();
+        if (registry && registry->valid(m_entity))
         {
-            if (component.getTypeName() == compenent_type_name)
-                return true;
+            result.reserve(m_bindings.size());
+            for (const auto& binding : m_bindings)
+                if (auto* component = binding.meta->get(*registry, m_entity))
+                    result.emplace_back(binding.meta->name, component);
         }
-
-        return false;
+        return result;
     }
 
-    bool GObject::load(const ObjectInstanceRes& object_instance_res)
+    void GObject::bindComponent(const ComponentMeta& meta, const Json& context, bool inherited)
     {
-        // clear old components
-        m_components.clear();
+        auto registry = m_registry.lock();
+        meta.emplace(*registry, m_entity, context);
+        m_bindings.push_back({&meta, inherited, {}});
+    }
 
-        setName(object_instance_res.m_name);
-
-        // load object instanced components
-        m_components = object_instance_res.m_instanced_components;
-        for (auto component : m_components)
-        {
-            if (component)
-            {
-                component->postLoadResource(weak_from_this());
-            }
-        }
-
-        // load object definition components
-        m_definition_url = object_instance_res.m_definition;
-
-        ObjectDefinitionRes definition_res;
-
-        const bool is_loaded_success = g_runtime_global_context.m_asset_manager->loadAsset(m_definition_url, definition_res);
-        if (!is_loaded_success)
+    bool GObject::prepareComponents(const ObjectInstanceRes& instance)
+    {
+        m_name           = instance.m_name;
+        m_definition_url = instance.m_definition;
+        Json definition;
+        if (!g_runtime_global_context.m_asset_manager->loadJson(m_definition_url, definition) ||
+            !definition["components"].is_array())
             return false;
 
-        for (auto loaded_component : definition_res.m_components)
-        {
-            const std::string type_name = loaded_component.getTypeName();
-            // don't create component if it has been instanced
-            if (hasComponent(type_name))
-                continue;
-
-            loaded_component->postLoadResource(weak_from_this());
-
-            m_components.push_back(loaded_component);
-        }
-
-        // Keep definition references live when saving unchanged inherited components.
-        m_inherited_defaults.clear();
-        if (g_is_editor_mode)
-        {
-            m_inherited_defaults.resize(m_components.size());
-            for (size_t i = object_instance_res.m_instanced_components.size(); i < m_components.size(); ++i)
-                m_inherited_defaults[i] = Serializer::write(m_components[i]).dump();
-        }
-
-        // Commit transforms, resolve locomotion, sample the pose, then submit meshes.
-        // Keep the original vector order for serialization and editor inspection.
-        m_tick_order.clear();
-        for (size_t i = 0; i < m_components.size(); ++i)
-            m_tick_order.push_back(i);
-        auto phase = [this](size_t i) {
-            const auto& type = m_components[i].getTypeName();
-            if (type == "TransformComponent") return 0;
-            if (type == "MotorComponent") return 1;
-            if (type == "AnimationComponent") return 3;
-            if (type == "MeshComponent") return 4;
-            return 2;
+        auto registry = m_registry.lock();
+        auto import   = [&](const Json::array& entries, bool inherited) {
+            std::unordered_set<entt::id_type> seen;
+            for (const auto& entry : entries)
+            {
+                const auto& name = entry["$typeName"].string_value();
+                const auto* meta = ComponentMeta::find(name);
+                if (!meta || !entry["$context"].is_object() || !seen.insert(meta->type).second)
+                {
+                    LOG_ERROR("Invalid or duplicate component '{}' in {}", name, m_name);
+                    return false;
+                }
+                // Instance overrides take precedence. Never construct shadowed components.
+                if (inherited && meta->get(*registry, m_entity))
+                    continue;
+                bindComponent(*meta, entry["$context"], inherited);
+            }
+            return true;
         };
-        std::stable_sort(m_tick_order.begin(), m_tick_order.end(), [&](auto a, auto b) { return phase(a) < phase(b); });
+        if (!import(instance.m_instanced_components, false) || !import(definition["components"].array_items(), true))
+            return false;
+
+        if (!registry->all_of<TransformComponent>(m_entity))
+        {
+            for (const auto& binding : m_bindings)
+                if (binding.meta->requires_transform)
+                {
+                    LOG_ERROR("{} requires a TransformComponent in {}", binding.meta->name, m_name);
+                    return false;
+                }
+        }
         return true;
     }
 
-    void GObject::save(ObjectInstanceRes& out_object_instance_res)
+    void GObject::activateComponents()
     {
-        out_object_instance_res.m_name       = m_name;
-        out_object_instance_res.m_definition = m_definition_url;
+        auto  registry  = m_registry.lock();
+        auto* transform = tryGetComponent(TransformComponent);
+        if (transform)
+            transform->postLoadResource(weak_from_this());
 
-        auto& overrides = out_object_instance_res.m_instanced_components;
-        overrides.clear();
-        for (size_t i = 0; i < m_components.size(); ++i)
+        for (auto& binding : m_bindings)
         {
-            if (i < m_inherited_defaults.size() && !m_inherited_defaults[i].empty() &&
-                Serializer::write(m_components[i]).dump() == m_inherited_defaults[i])
-                continue;
-            overrides.push_back(m_components[i]);
+            auto* component = binding.meta->get(*registry, m_entity);
+            if (component != transform)
+                component->postLoadResource(weak_from_this());
+            if (binding.inherited)
+                binding.initial = Reflection::TypeMeta::writeByName(binding.meta->name, component);
         }
     }
 
+    void GObject::save(ObjectInstanceRes& output) const
+    {
+        output.m_name       = m_name;
+        output.m_definition = m_definition_url;
+        output.m_instanced_components.clear();
+        auto registry = m_registry.lock();
+        if (!registry || !registry->valid(m_entity))
+            return;
+        for (const auto& binding : m_bindings)
+        {
+            auto* component = binding.meta->get(*registry, m_entity);
+            if (!component)
+                continue;
+            const auto context = Reflection::TypeMeta::writeByName(binding.meta->name, component);
+            if (binding.inherited && binding.initial == context)
+                continue;
+            const char* error = !component->validateResource() ? component->resourceConstraint() :
+                                !finiteNumbers(context) ? "Non-finite number" : nullptr;
+            if (error)
+                throw SerializationError(m_name + " / " + binding.meta->name + ": " + error);
+            output.m_instanced_components.emplace_back(
+                Json::object {{"$typeName", binding.meta->name}, {"$context", context}});
+        }
+    }
 } // namespace Piccolo

@@ -12,9 +12,9 @@ namespace Reflection{
     public:
         static const char* getClassName(){ return "{{class_name}}";}
         static void* constructorWithJson(const Json& json_context){
-            {{class_name}}* ret_instance= new {{class_name}};
+            auto ret_instance = std::make_unique<{{class_name}}>();
             Serializer::read(json_context, *ret_instance);
-            return ret_instance;
+            return ret_instance.release();
         }
         static Json writeByName(void* instance){
             return Serializer::write(*({{class_name}}*)instance);
@@ -23,11 +23,10 @@ namespace Reflection{
         static int get{{class_name}}BaseClassReflectionInstanceList(ReflectionInstance* &out_list, void* instance){
             int count = {{class_base_class_size}};
             {{#class_has_base}}out_list = new ReflectionInstance[count];
-            for (int i=0;i<count;++i){
             {{#class_base_class_defines}}
-               out_list[i] = TypeMetaDef({{class_base_class_name}},static_cast<{{class_name}}*>(instance));
+            out_list[{{class_base_class_index}}] = TypeMetaDef({{class_base_class_name}}, static_cast<{{class_name}}*>(instance));
             {{/class_base_class_defines}}
-            }{{/class_has_base}}
+            {{/class_has_base}}
             return count;
         }
         // fields
@@ -53,15 +52,12 @@ namespace Reflection{
             static const char* getArrayTypeName(){ return "{{{vector_type_name}}}";}
             static const char* getElementTypeName(){ return "{{{vector_element_type_name}}}";}
             static int getSize(void* instance){
-                //todo: should check validation
                 return static_cast<int>(static_cast<{{{vector_type_name}}}*>(instance)->size());
             }
             static void* get(int index,void* instance){
-                //todo: should check validation
                 return static_cast<void*>(&((*static_cast<{{{vector_type_name}}}*>(instance))[index]));
             }
             static void set(int index, void* instance, void* element_value){
-                //todo: should check validation
                 (*static_cast<{{{vector_type_name}}}*>(instance))[index] = *static_cast<{{{vector_element_type_name}}}*>(element_value);
             }
     };
@@ -70,13 +66,17 @@ namespace Reflection{
 }//namespace ArrayReflectionOperator{{/vector_exist}}
 
     void TypeWrapperRegister_{{class_name}}(){
+        if (TypeMetaRegisterinterface::isRegistered("{{class_name}}"))
+            return;
+        ComponentMeta::registerType<{{class_name}}>("{{class_name}}");
         {{#class_field_defines}}FieldFunctionTuple* field_function_tuple_{{class_field_name}}=new FieldFunctionTuple(
             &TypeFieldReflectionOparator::Type{{class_name}}Operator::set_{{class_field_name}},
             &TypeFieldReflectionOparator::Type{{class_name}}Operator::get_{{class_field_name}},
             &TypeFieldReflectionOparator::Type{{class_name}}Operator::getClassName,
             &TypeFieldReflectionOparator::Type{{class_name}}Operator::getFieldName_{{class_field_name}},
             &TypeFieldReflectionOparator::Type{{class_name}}Operator::getFieldTypeName_{{class_field_name}},
-            &TypeFieldReflectionOparator::Type{{class_name}}Operator::isArray_{{class_field_name}});
+            &TypeFieldReflectionOparator::Type{{class_name}}Operator::isArray_{{class_field_name}},
+            PointeeAccessor<{{{class_field_type}}}>::get);
         REGISTER_FIELD_TO_MAP("{{class_name}}", field_function_tuple_{{class_field_name}});
         {{/class_field_defines}}
 

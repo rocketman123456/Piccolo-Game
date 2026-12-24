@@ -8,7 +8,10 @@
 #include "runtime/function/render/render_guid_allocator.h"
 #include "runtime/function/render/render_object.h"
 
+#include <array>
 #include <optional>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace Piccolo
@@ -26,9 +29,11 @@ namespace Piccolo
 
         // render entities
         std::vector<RenderEntity> m_render_entities;
+        CameraOcclusion           m_occlusion;
 
         // axis, for editor
         std::optional<RenderEntity> m_render_axis;
+        std::array<size_t, 3>       m_axis_mesh_ids {};
 
         // visible objects (updated per frame)
         std::vector<RenderMeshNode> m_directional_light_visible_mesh_nodes;
@@ -50,9 +55,11 @@ namespace Piccolo
         GuidAllocator<MeshSourceDesc>&     getMeshAssetIdAllocator();
         GuidAllocator<MaterialSourceDesc>& getMaterialAssetdAllocator();
 
-        void      addInstanceIdToMap(uint32_t instance_id, GObjectID go_id);
+        RenderEntity& getOrCreateEntity(GameObjectPartId part);
         GObjectID getGObjectIDByMeshID(uint32_t mesh_id) const;
-        void      deleteEntityByGObjectID(GObjectID go_id);
+        std::optional<AxisAlignedBox> getObjectWorldBounds(GObjectID go_id) const;
+        void deleteEntities(const std::unordered_set<GObjectID>& ids);
+        void deleteEntityByGObjectID(GObjectID id) { deleteEntities({id}); }
 
         void clearForLevelReloading();
 
@@ -61,14 +68,13 @@ namespace Piccolo
         GuidAllocator<MeshSourceDesc>     m_mesh_asset_id_allocator;
         GuidAllocator<MaterialSourceDesc> m_material_asset_id_allocator;
 
-        std::unordered_map<uint32_t, GObjectID> m_mesh_object_id_map;
+        struct Instance
+        {
+            GObjectID owner;
+            size_t    index;
+        };
+        std::unordered_map<uint32_t, Instance> m_instances;
 
-        void updateVisibleObjectsDirectionalLight(std::shared_ptr<RenderResource> render_resource,
-                                                  std::shared_ptr<RenderCamera>   camera);
-        void updateVisibleObjectsPointLight(std::shared_ptr<RenderResource> render_resource);
-        void updateVisibleObjectsMainCamera(std::shared_ptr<RenderResource> render_resource,
-                                            std::shared_ptr<RenderCamera>   camera);
-        void updateVisibleObjectsAxis(std::shared_ptr<RenderResource> render_resource);
-        void updateVisibleObjectsParticle(std::shared_ptr<RenderResource> render_resource);
+        void updateVisibleObjectsAxis(RenderResource& resource);
     };
 } // namespace Piccolo

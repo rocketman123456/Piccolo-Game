@@ -7,6 +7,7 @@ namespace Piccolo
 {
     class LogSystem;
     class InputSystem;
+    class AudioSystem;
     class PhysicsManager;
     class FileSystem;
     class AssetManager;
@@ -32,6 +33,7 @@ namespace Piccolo
     public:
         std::shared_ptr<LogSystem>         m_logger_system;
         std::shared_ptr<InputSystem>       m_input_system;
+        std::shared_ptr<AudioSystem>       m_audio_system;
         std::shared_ptr<FileSystem>        m_file_system;
         std::shared_ptr<AssetManager>      m_asset_manager;
         std::shared_ptr<ConfigManager>     m_config_manager;

@@ -4,7 +4,15 @@
 namespace Piccolo
 {
     class GObject;
-    // Component
+    enum class ComponentPhase
+    {
+        Transform,
+        Movement,
+        Gameplay,
+        Animation,
+        Render
+    };
+
     REFLECTION_TYPE(Component)
     CLASS(Component, WhiteListFields)
     {
@@ -15,19 +23,26 @@ namespace Piccolo
         bool                   m_is_scale_dirty {false};
 
     public:
-        Component() = default;
-        virtual ~Component() {}
+        // Resource-owning components and borrowed reflection references cannot move on swap-and-pop.
+        static constexpr bool           in_place_delete    = true;
+        static constexpr bool           requires_transform = false;
+        static constexpr ComponentPhase phase              = ComponentPhase::Gameplay;
 
-        // Instantiating the component after definition loaded
+        Component()                            = default;
+        Component(const Component&)            = delete;
+        Component& operator=(const Component&) = delete;
+        virtual ~Component()                   = default;
+
+        // The same constraints apply to decoded resources and edited instance overrides.
+        virtual bool validateResource() const { return true; }
+        virtual const char* resourceConstraint() const { return "Invalid resource"; }
         virtual void postLoadResource(std::weak_ptr<GObject> parent_object) { m_parent_object = parent_object; }
 
-        virtual void tick(float delta_time) {};
+        virtual void tick(float) {}
 
         bool isDirty() const { return m_is_dirty; }
 
         void setDirtyFlag(bool is_dirty) { m_is_dirty = is_dirty; }
-
-        bool m_tick_in_editor_mode {false};
     };
 
 } // namespace Piccolo

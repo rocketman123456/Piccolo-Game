@@ -6,7 +6,11 @@
 #include "runtime/function/interaction/interaction_system.h"
 #include <memory>
 #include <string>
-#include <unordered_map>
+
+#include <vector>
+
+#ifndef __REFLECTION_PARSER__
+#include <entt/entity/registry.hpp>
 
 namespace Piccolo
 {
@@ -15,51 +19,88 @@ namespace Piccolo
     class ObjectInstanceRes;
     class PhysicsScene;
 
-    using LevelObjectsMap = std::unordered_map<GObjectID, std::shared_ptr<GObject>>;
+    using ObjectRecord = std::pair<GObjectID, std::shared_ptr<GObject>>;
+
+    // Borrow the level's records without exposing or copying the EnTT storage.
+    struct ObjectRange
+    {
+        const entt::registry::storage_for_type<ObjectRecord>& records;
+        auto begin() const { return records.begin(); }
+        auto end() const { return records.end(); }
+        auto size() const { return records.size(); }
+        bool empty() const { return records.empty(); }
+    };
 
     /// The main class to manage all game objects
     class Level
     {
     public:
-        virtual ~Level(){};
+        Level()                        = default;
+        Level(const Level&)            = delete;
+        Level& operator=(const Level&) = delete;
 
         bool load(const std::string& level_res_url);
         void unload();
 
         bool save(const std::string& project_root = {});
+        const std::string& getSaveError() const { return m_save_error; }
 
-        void tick(float delta_time);
-        const std::string& getInteractionPrompt() const { return m_interactions.prompt(); }
-        const auto& getInteractionEvents() const { return m_interactions.events(); }
+        void                     tick(float delta_time);
+        void                     setAlternateLayer(bool alternate) { m_alternate = alternate; }
+        bool                     isAlternateLayer() const { return m_alternate; }
+        const InteractionSystem& interactions() const { return m_interactions; }
+        const std::string&       getInteractionPrompt() const { return m_interactions.prompt(); }
+        const auto&              getInteractionEvents() const { return m_interactions.events(); }
 
         const std::string& getLevelResUrl() const { return m_level_res_url; }
+        const std::string& getStoryUrl() const { return m_story_url; }
+        const std::string& getTimeOfDay() const { return m_time_of_day; }
 
-        const LevelObjectsMap& getAllGObjects() const { return m_gobjects; }
+        const entt::registry& registry() const { return *m_registry; }
+        template<typename... T>
+        auto view()
+        {
+            return m_registry->view<T...>();
+        }
+        ObjectRange                   getAllGObjects() const { return {m_registry->storage<ObjectRecord>()}; }
+        const std::vector<GObjectID>& getObjectIDs() const { return m_object_ids; }
 
         std::weak_ptr<GObject>   getGObjectByID(GObjectID go_id) const;
         std::weak_ptr<Character> getCurrentActiveCharacter() const { return m_current_active_character; }
 
         GObjectID createObject(const ObjectInstanceRes& object_instance_res);
-        void      deleteGObjectByID(GObjectID go_id);
+        bool      canDeleteGObject(GObjectID go_id) const;
+        bool      deleteGObjectByID(GObjectID go_id);
 
         std::weak_ptr<PhysicsScene> getPhysicsScene() const { return m_physics_scene; }
 
     protected:
-        void clear();
-        void updatePlayMode();
-        bool m_playing {false};
-        InteractionSystem m_interactions;
-        Vector3 m_gravity;
-        std::string m_character_name;
+        std::shared_ptr<GObject> stageObject(const ObjectInstanceRes& instance);
+        void                     clear();
+        void                     updatePlayMode();
+        void                     syncWorldLayer();
+        void                     submitPointLights();
+        bool                     m_playing {false};
+        bool                     m_alternate {false};
+        InteractionSystem        m_interactions;
+        Vector3                  m_gravity;
+        std::string              m_character_name;
+        std::string              m_story_url;
+        std::string              m_time_of_day;
+        std::string              m_save_error;
 
         bool        m_is_loaded {false};
         std::string m_level_res_url;
 
-        // all game objects in this level, key: object id, value: object instance
-        LevelObjectsMap m_gobjects;
+        std::shared_ptr<entt::registry> m_registry = std::make_shared<entt::registry>();
+        // Creation order is also the hierarchy and serialized instance order.
+        std::vector<GObjectID> m_object_ids;
+        // Keep the same order for lights without scanning every non-light each frame.
+        std::vector<entt::entity> m_point_light_entities;
 
         std::shared_ptr<Character> m_current_active_character;
 
         std::weak_ptr<PhysicsScene> m_physics_scene;
     };
 } // namespace Piccolo
+#endif

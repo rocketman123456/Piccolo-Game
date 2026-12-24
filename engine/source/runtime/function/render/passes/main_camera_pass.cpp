@@ -6,6 +6,7 @@
 #include "runtime/function/render/interface/vulkan/vulkan_rhi.h"
 #include "runtime/function/render/interface/vulkan/vulkan_util.h"
 
+#include <cstring>
 #include <map>
 #include <stdexcept>
 
@@ -25,9 +26,6 @@ namespace Piccolo
     {
         RenderPass::initialize(nullptr);
 
-        const MainCameraPassInitInfo* _init_info = static_cast<const MainCameraPassInitInfo*>(init_info);
-        m_enable_fxaa                            = _init_info->enble_fxaa;
-
         setupAttachments();
         setupRenderPass();
         setupDescriptorSetLayout();
@@ -41,448 +39,82 @@ namespace Piccolo
 
     void MainCameraPass::preparePassData(std::shared_ptr<RenderResourceBase> render_resource)
     {
-        const RenderResource* vulkan_resource = static_cast<const RenderResource*>(render_resource.get());
-        if (vulkan_resource)
+        const auto& resource = static_cast<const RenderResource&>(*render_resource);
+
+        // Upload once before any shadow draws. All camera subpasses share the
+        // same dynamic offset and the same header, light records and cluster data.
+        auto&        storage     = m_global_render_resource->_storage_buffer;
+        const auto   frame       = m_rhi->getCurrentFrameIndex();
+        const auto&  header      = resource.m_mesh_perframe_storage_buffer_object;
+        const auto&  lights      = resource.m_point_lights;
+        const auto&  indices     = resource.m_light_clusters.indices;
+        const size_t light_bytes = lights.size() * sizeof(VulkanScenePointLight);
+        const size_t index_bytes = indices.size() * sizeof(uint32_t);
+        const size_t bytes       = sizeof(header) + light_bytes + ((index_bytes + 15) / 16) * 16;
+        const auto   offset      = storage.reserveFrameBytes(frame, bytes, storage.cameraRange());
+
+        auto* dst = static_cast<uint8_t*>(storage._global_upload_ringbuffer_memory_pointer) + offset;
+        std::memcpy(dst, &header, sizeof(header));
+        if (light_bytes)
+            std::memcpy(dst + sizeof(header), lights.data(), light_bytes);
+        if (index_bytes)
         {
-            m_mesh_perframe_storage_buffer_object = vulkan_resource->m_mesh_perframe_storage_buffer_object;
-            m_axis_storage_buffer_object          = vulkan_resource->m_axis_storage_buffer_object;
+            auto* table = dst + sizeof(header) + light_bytes;
+            std::memcpy(table, indices.data(), index_bytes);
+            std::memset(table + index_bytes, 0, bytes - sizeof(header) - light_bytes - index_bytes);
         }
+        m_perframe_dynamic_offset = offset;
     }
 
     void MainCameraPass::setupAttachments()
     {
-        m_framebuffer.attachments.resize(_main_camera_pass_custom_attachment_count +
-                                         _main_camera_pass_post_process_attachment_count);
-
-        m_framebuffer.attachments[_main_camera_pass_gbuffer_a].format          = RHI_FORMAT_R8G8B8A8_UNORM;
-        m_framebuffer.attachments[_main_camera_pass_gbuffer_b].format          = RHI_FORMAT_R8G8B8A8_UNORM;
-        m_framebuffer.attachments[_main_camera_pass_gbuffer_c].format          = RHI_FORMAT_R8G8B8A8_SRGB;
-        m_framebuffer.attachments[_main_camera_pass_backup_buffer_odd].format  = RHI_FORMAT_R16G16B16A16_SFLOAT;
-        m_framebuffer.attachments[_main_camera_pass_backup_buffer_even].format = RHI_FORMAT_R16G16B16A16_SFLOAT;
-
-        for (int buffer_index = 0; buffer_index < _main_camera_pass_custom_attachment_count; ++buffer_index)
+        // Depth and the acquired image are imported from the RHI.
+        const auto extent = m_rhi->getSwapchainInfo().extent;
+        m_framebuffer.attachments.resize(_main_camera_pass_depth);
+        for (auto slot : m_graph.attachments())
         {
-            if (buffer_index == _main_camera_pass_gbuffer_a)
+            if (slot == _main_camera_pass_depth || slot == _main_camera_pass_swap_chain_image)
+                continue;
+            auto& target = m_framebuffer.attachments[slot];
+            switch (slot)
             {
-                m_rhi->createImage(m_rhi->getSwapchainInfo().extent.width,
-                                   m_rhi->getSwapchainInfo().extent.height,
-                                   m_framebuffer.attachments[_main_camera_pass_gbuffer_a].format,
-                                   RHI_IMAGE_TILING_OPTIMAL,
-                                   RHI_IMAGE_USAGE_INPUT_ATTACHMENT_BIT | RHI_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-                                   RHI_IMAGE_USAGE_TRANSFER_SRC_BIT,
-                                   RHI_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                                   m_framebuffer.attachments[_main_camera_pass_gbuffer_a].image,
-                                   m_framebuffer.attachments[_main_camera_pass_gbuffer_a].mem,
-                                   0,
-                                   1,
-                                   1);
+                case _main_camera_pass_gbuffer_a:
+                case _main_camera_pass_gbuffer_b: target.format = RHI_FORMAT_R8G8B8A8_UNORM; break;
+                case _main_camera_pass_gbuffer_c: target.format = RHI_FORMAT_R8G8B8A8_SRGB; break;
+                default: target.format = RHI_FORMAT_R16G16B16A16_SFLOAT; break;
             }
-            else
-            {
-                m_rhi->createImage(m_rhi->getSwapchainInfo().extent.width,
-                                   m_rhi->getSwapchainInfo().extent.height,
-                                   m_framebuffer.attachments[buffer_index].format,
-                                   RHI_IMAGE_TILING_OPTIMAL,
-                                   RHI_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | RHI_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
-                                   (buffer_index == _main_camera_pass_backup_buffer_odd ?
-                                        RHI_IMAGE_USAGE_SAMPLED_BIT : RHI_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT),
-                                   RHI_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                                   m_framebuffer.attachments[buffer_index].image,
-                                   m_framebuffer.attachments[buffer_index].mem,
-                                   0,
-                                   1,
-                                   1);
-            }
-
-            m_rhi->createImageView(m_framebuffer.attachments[buffer_index].image,
-                                   m_framebuffer.attachments[buffer_index].format,
-                                   RHI_IMAGE_ASPECT_COLOR_BIT,
-                                   RHI_IMAGE_VIEW_TYPE_2D,
-                                   1,
-                                   1,
-                                   m_framebuffer.attachments[buffer_index].view);
-        }
-
-        m_framebuffer.attachments[_main_camera_pass_post_process_buffer_odd].format  = RHI_FORMAT_R16G16B16A16_SFLOAT;
-        m_framebuffer.attachments[_main_camera_pass_post_process_buffer_even].format = RHI_FORMAT_R16G16B16A16_SFLOAT;
-        for (int attachment_index = _main_camera_pass_custom_attachment_count;
-             attachment_index <
-             _main_camera_pass_custom_attachment_count + _main_camera_pass_post_process_attachment_count;
-             ++attachment_index)
-        {
-            m_rhi->createImage(m_rhi->getSwapchainInfo().extent.width,
-                               m_rhi->getSwapchainInfo().extent.height,
-                               m_framebuffer.attachments[attachment_index].format,
-                               RHI_IMAGE_TILING_OPTIMAL,
-                               RHI_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | RHI_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
-                               RHI_IMAGE_USAGE_SAMPLED_BIT,
-                               RHI_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
-                               m_framebuffer.attachments[attachment_index].image,
-                               m_framebuffer.attachments[attachment_index].mem,
-                               0,
-                               1,
-                               1);
-
-            m_rhi->createImageView(m_framebuffer.attachments[attachment_index].image,
-                                   m_framebuffer.attachments[attachment_index].format,
-                                   RHI_IMAGE_ASPECT_COLOR_BIT,
-                                   RHI_IMAGE_VIEW_TYPE_2D,
-                                   1,
-                                   1,
-                                   m_framebuffer.attachments[attachment_index].view);
+            m_rhi->createImage(extent.width, extent.height, target.format, RHI_IMAGE_TILING_OPTIMAL,
+                               m_graph.usage(slot), RHI_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                               target.image, target.mem, 0, 1, 1);
+            m_rhi->createImageView(target.image, target.format, RHI_IMAGE_ASPECT_COLOR_BIT,
+                                   RHI_IMAGE_VIEW_TYPE_2D, 1, 1, target.view);
         }
     }
 
     void MainCameraPass::setupRenderPass()
     {
-        RHIAttachmentDescription attachments[_main_camera_pass_attachment_count] = {};
-
-        RHIAttachmentDescription& gbuffer_normal_attachment_description = attachments[_main_camera_pass_gbuffer_a];
-        gbuffer_normal_attachment_description.format  = m_framebuffer.attachments[_main_camera_pass_gbuffer_a].format;
-        gbuffer_normal_attachment_description.samples = RHI_SAMPLE_COUNT_1_BIT;
-        gbuffer_normal_attachment_description.loadOp  = RHI_ATTACHMENT_LOAD_OP_CLEAR;
-        gbuffer_normal_attachment_description.storeOp = RHI_ATTACHMENT_STORE_OP_STORE;
-        gbuffer_normal_attachment_description.stencilLoadOp  = RHI_ATTACHMENT_LOAD_OP_DONT_CARE;
-        gbuffer_normal_attachment_description.stencilStoreOp = RHI_ATTACHMENT_STORE_OP_DONT_CARE;
-        gbuffer_normal_attachment_description.initialLayout  = RHI_IMAGE_LAYOUT_UNDEFINED;
-        gbuffer_normal_attachment_description.finalLayout    = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-
-        RHIAttachmentDescription& gbuffer_metallic_roughness_shadingmodeid_attachment_description =
-            attachments[_main_camera_pass_gbuffer_b];
-        gbuffer_metallic_roughness_shadingmodeid_attachment_description.format =
-            m_framebuffer.attachments[_main_camera_pass_gbuffer_b].format;
-        gbuffer_metallic_roughness_shadingmodeid_attachment_description.samples = RHI_SAMPLE_COUNT_1_BIT;
-        gbuffer_metallic_roughness_shadingmodeid_attachment_description.loadOp  = RHI_ATTACHMENT_LOAD_OP_CLEAR;
-        gbuffer_metallic_roughness_shadingmodeid_attachment_description.storeOp = RHI_ATTACHMENT_STORE_OP_DONT_CARE;
-        gbuffer_metallic_roughness_shadingmodeid_attachment_description.stencilLoadOp = RHI_ATTACHMENT_LOAD_OP_DONT_CARE;
-        gbuffer_metallic_roughness_shadingmodeid_attachment_description.stencilStoreOp =
-            RHI_ATTACHMENT_STORE_OP_DONT_CARE;
-        gbuffer_metallic_roughness_shadingmodeid_attachment_description.initialLayout = RHI_IMAGE_LAYOUT_UNDEFINED;
-        gbuffer_metallic_roughness_shadingmodeid_attachment_description.finalLayout =
-            RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-
-        RHIAttachmentDescription& gbuffer_albedo_attachment_description = attachments[_main_camera_pass_gbuffer_c];
-        gbuffer_albedo_attachment_description.format  = m_framebuffer.attachments[_main_camera_pass_gbuffer_c].format;
-        gbuffer_albedo_attachment_description.samples = RHI_SAMPLE_COUNT_1_BIT;
-        gbuffer_albedo_attachment_description.loadOp  = RHI_ATTACHMENT_LOAD_OP_CLEAR;
-        gbuffer_albedo_attachment_description.storeOp = RHI_ATTACHMENT_STORE_OP_DONT_CARE;
-        gbuffer_albedo_attachment_description.stencilLoadOp  = RHI_ATTACHMENT_LOAD_OP_DONT_CARE;
-        gbuffer_albedo_attachment_description.stencilStoreOp = RHI_ATTACHMENT_STORE_OP_DONT_CARE;
-        gbuffer_albedo_attachment_description.initialLayout  = RHI_IMAGE_LAYOUT_UNDEFINED;
-        gbuffer_albedo_attachment_description.finalLayout    = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-
-        RHIAttachmentDescription& backup_odd_color_attachment_description =
-            attachments[_main_camera_pass_backup_buffer_odd];
-        backup_odd_color_attachment_description.format =
-            m_framebuffer.attachments[_main_camera_pass_backup_buffer_odd].format;
-        backup_odd_color_attachment_description.samples        = RHI_SAMPLE_COUNT_1_BIT;
-        backup_odd_color_attachment_description.loadOp         = RHI_ATTACHMENT_LOAD_OP_CLEAR;
-        backup_odd_color_attachment_description.storeOp        = RHI_ATTACHMENT_STORE_OP_STORE;
-        backup_odd_color_attachment_description.stencilLoadOp  = RHI_ATTACHMENT_LOAD_OP_DONT_CARE;
-        backup_odd_color_attachment_description.stencilStoreOp = RHI_ATTACHMENT_STORE_OP_DONT_CARE;
-        backup_odd_color_attachment_description.initialLayout  = RHI_IMAGE_LAYOUT_UNDEFINED;
-        backup_odd_color_attachment_description.finalLayout    = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-
-        RHIAttachmentDescription& backup_even_color_attachment_description =
-            attachments[_main_camera_pass_backup_buffer_even];
-        backup_even_color_attachment_description.format =
-            m_framebuffer.attachments[_main_camera_pass_backup_buffer_even].format;
-        backup_even_color_attachment_description.samples        = RHI_SAMPLE_COUNT_1_BIT;
-        backup_even_color_attachment_description.loadOp         = RHI_ATTACHMENT_LOAD_OP_CLEAR;
-        backup_even_color_attachment_description.storeOp        = RHI_ATTACHMENT_STORE_OP_DONT_CARE;
-        backup_even_color_attachment_description.stencilLoadOp  = RHI_ATTACHMENT_LOAD_OP_DONT_CARE;
-        backup_even_color_attachment_description.stencilStoreOp = RHI_ATTACHMENT_STORE_OP_DONT_CARE;
-        backup_even_color_attachment_description.initialLayout  = RHI_IMAGE_LAYOUT_UNDEFINED;
-        backup_even_color_attachment_description.finalLayout    = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-
-        RHIAttachmentDescription& post_process_odd_color_attachment_description =
-            attachments[_main_camera_pass_post_process_buffer_odd];
-        post_process_odd_color_attachment_description.format =
-            m_framebuffer.attachments[_main_camera_pass_post_process_buffer_odd].format;
-        post_process_odd_color_attachment_description.samples        = RHI_SAMPLE_COUNT_1_BIT;
-        post_process_odd_color_attachment_description.loadOp         = RHI_ATTACHMENT_LOAD_OP_CLEAR;
-        post_process_odd_color_attachment_description.storeOp        = RHI_ATTACHMENT_STORE_OP_DONT_CARE;
-        post_process_odd_color_attachment_description.stencilLoadOp  = RHI_ATTACHMENT_LOAD_OP_DONT_CARE;
-        post_process_odd_color_attachment_description.stencilStoreOp = RHI_ATTACHMENT_STORE_OP_DONT_CARE;
-        post_process_odd_color_attachment_description.initialLayout  = RHI_IMAGE_LAYOUT_UNDEFINED;
-        post_process_odd_color_attachment_description.finalLayout    = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-
-        RHIAttachmentDescription& post_process_even_color_attachment_description =
-            attachments[_main_camera_pass_post_process_buffer_even];
-        post_process_even_color_attachment_description.format =
-            m_framebuffer.attachments[_main_camera_pass_post_process_buffer_even].format;
-        post_process_even_color_attachment_description.samples        = RHI_SAMPLE_COUNT_1_BIT;
-        post_process_even_color_attachment_description.loadOp         = RHI_ATTACHMENT_LOAD_OP_CLEAR;
-        post_process_even_color_attachment_description.storeOp        = RHI_ATTACHMENT_STORE_OP_DONT_CARE;
-        post_process_even_color_attachment_description.stencilLoadOp  = RHI_ATTACHMENT_LOAD_OP_DONT_CARE;
-        post_process_even_color_attachment_description.stencilStoreOp = RHI_ATTACHMENT_STORE_OP_DONT_CARE;
-        post_process_even_color_attachment_description.initialLayout  = RHI_IMAGE_LAYOUT_UNDEFINED;
-        post_process_even_color_attachment_description.finalLayout    = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-
-        RHIAttachmentDescription& depth_attachment_description = attachments[_main_camera_pass_depth];
-        depth_attachment_description.format                   = m_rhi->getDepthImageInfo().depth_image_format;
-        depth_attachment_description.samples                  = RHI_SAMPLE_COUNT_1_BIT;
-        depth_attachment_description.loadOp                   = RHI_ATTACHMENT_LOAD_OP_CLEAR;
-        depth_attachment_description.storeOp                  = RHI_ATTACHMENT_STORE_OP_STORE;
-        depth_attachment_description.stencilLoadOp            = RHI_ATTACHMENT_LOAD_OP_DONT_CARE;
-        depth_attachment_description.stencilStoreOp           = RHI_ATTACHMENT_STORE_OP_DONT_CARE;
-        depth_attachment_description.initialLayout            = RHI_IMAGE_LAYOUT_UNDEFINED;
-        depth_attachment_description.finalLayout              = RHI_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-
-        RHIAttachmentDescription& swapchain_image_attachment_description =
-            attachments[_main_camera_pass_swap_chain_image];
-        swapchain_image_attachment_description.format         = m_rhi->getSwapchainInfo().image_format;
-        swapchain_image_attachment_description.samples        = RHI_SAMPLE_COUNT_1_BIT;
-        swapchain_image_attachment_description.loadOp         = RHI_ATTACHMENT_LOAD_OP_CLEAR;
-        swapchain_image_attachment_description.storeOp        = RHI_ATTACHMENT_STORE_OP_STORE;
-        swapchain_image_attachment_description.stencilLoadOp  = RHI_ATTACHMENT_LOAD_OP_DONT_CARE;
-        swapchain_image_attachment_description.stencilStoreOp = RHI_ATTACHMENT_STORE_OP_DONT_CARE;
-        swapchain_image_attachment_description.initialLayout  = RHI_IMAGE_LAYOUT_UNDEFINED;
-        swapchain_image_attachment_description.finalLayout    = RHI_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-
-        RHISubpassDescription subpasses[_main_camera_subpass_count] = {};
-
-        RHIAttachmentReference base_pass_color_attachments_reference[3] = {};
-        base_pass_color_attachments_reference[0].attachment = &gbuffer_normal_attachment_description - attachments;
-        base_pass_color_attachments_reference[0].layout     = RHI_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        base_pass_color_attachments_reference[1].attachment =
-            &gbuffer_metallic_roughness_shadingmodeid_attachment_description - attachments;
-        base_pass_color_attachments_reference[1].layout     = RHI_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-        base_pass_color_attachments_reference[2].attachment = &gbuffer_albedo_attachment_description - attachments;
-        base_pass_color_attachments_reference[2].layout     = RHI_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-
-        RHIAttachmentReference base_pass_depth_attachment_reference {};
-        base_pass_depth_attachment_reference.attachment = &depth_attachment_description - attachments;
-        base_pass_depth_attachment_reference.layout     = RHI_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-
-        RHISubpassDescription& base_pass = subpasses[_main_camera_subpass_basepass];
-        base_pass.pipelineBindPoint     = RHI_PIPELINE_BIND_POINT_GRAPHICS;
-        base_pass.colorAttachmentCount =
-            sizeof(base_pass_color_attachments_reference) / sizeof(base_pass_color_attachments_reference[0]);
-        base_pass.pColorAttachments       = &base_pass_color_attachments_reference[0];
-        base_pass.pDepthStencilAttachment = &base_pass_depth_attachment_reference;
-        base_pass.preserveAttachmentCount = 0;
-        base_pass.pPreserveAttachments    = NULL;
-
-        RHIAttachmentReference deferred_lighting_pass_input_attachments_reference[4] = {};
-        deferred_lighting_pass_input_attachments_reference[0].attachment =
-            &gbuffer_normal_attachment_description - attachments;
-        deferred_lighting_pass_input_attachments_reference[0].layout = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        deferred_lighting_pass_input_attachments_reference[1].attachment =
-            &gbuffer_metallic_roughness_shadingmodeid_attachment_description - attachments;
-        deferred_lighting_pass_input_attachments_reference[1].layout = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        deferred_lighting_pass_input_attachments_reference[2].attachment =
-            &gbuffer_albedo_attachment_description - attachments;
-        deferred_lighting_pass_input_attachments_reference[2].layout     = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        deferred_lighting_pass_input_attachments_reference[3].attachment = &depth_attachment_description - attachments;
-        deferred_lighting_pass_input_attachments_reference[3].layout     = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-
-        RHIAttachmentReference deferred_lighting_pass_color_attachment_reference[1] = {};
-        deferred_lighting_pass_color_attachment_reference[0].attachment =
-            &backup_odd_color_attachment_description - attachments;
-        deferred_lighting_pass_color_attachment_reference[0].layout = RHI_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-
-        RHISubpassDescription& deferred_lighting_pass = subpasses[_main_camera_subpass_deferred_lighting];
-        deferred_lighting_pass.pipelineBindPoint     = RHI_PIPELINE_BIND_POINT_GRAPHICS;
-        deferred_lighting_pass.inputAttachmentCount  = sizeof(deferred_lighting_pass_input_attachments_reference) /
-                                                      sizeof(deferred_lighting_pass_input_attachments_reference[0]);
-        deferred_lighting_pass.pInputAttachments    = &deferred_lighting_pass_input_attachments_reference[0];
-        deferred_lighting_pass.colorAttachmentCount = sizeof(deferred_lighting_pass_color_attachment_reference) /
-                                                      sizeof(deferred_lighting_pass_color_attachment_reference[0]);
-        deferred_lighting_pass.pColorAttachments       = &deferred_lighting_pass_color_attachment_reference[0];
-        deferred_lighting_pass.pDepthStencilAttachment = NULL;
-        deferred_lighting_pass.preserveAttachmentCount = 0;
-        deferred_lighting_pass.pPreserveAttachments    = NULL;
-
-        RHIAttachmentReference forward_lighting_pass_color_attachments_reference[1] = {};
-        forward_lighting_pass_color_attachments_reference[0].attachment =
-            &backup_odd_color_attachment_description - attachments;
-        forward_lighting_pass_color_attachments_reference[0].layout = RHI_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-
-        RHIAttachmentReference forward_lighting_pass_depth_attachment_reference {};
-        forward_lighting_pass_depth_attachment_reference.attachment = &depth_attachment_description - attachments;
-        forward_lighting_pass_depth_attachment_reference.layout     = RHI_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-
-        RHISubpassDescription& forward_lighting_pass = subpasses[_main_camera_subpass_forward_lighting];
-        forward_lighting_pass.pipelineBindPoint     = RHI_PIPELINE_BIND_POINT_GRAPHICS;
-        forward_lighting_pass.inputAttachmentCount  = 0U;
-        forward_lighting_pass.pInputAttachments     = NULL;
-        forward_lighting_pass.colorAttachmentCount  = sizeof(forward_lighting_pass_color_attachments_reference) /
-                                                     sizeof(forward_lighting_pass_color_attachments_reference[0]);
-        forward_lighting_pass.pColorAttachments       = &forward_lighting_pass_color_attachments_reference[0];
-        forward_lighting_pass.pDepthStencilAttachment = &forward_lighting_pass_depth_attachment_reference;
-        forward_lighting_pass.preserveAttachmentCount = 0;
-        forward_lighting_pass.pPreserveAttachments    = NULL;
-
-        RHIAttachmentReference tone_mapping_pass_input_attachment_reference {};
-        tone_mapping_pass_input_attachment_reference.attachment =
-            &backup_odd_color_attachment_description - attachments;
-        tone_mapping_pass_input_attachment_reference.layout = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-
-        RHIAttachmentReference tone_mapping_pass_color_attachment_reference {};
-        tone_mapping_pass_color_attachment_reference.attachment =
-            &backup_even_color_attachment_description - attachments;
-        tone_mapping_pass_color_attachment_reference.layout = RHI_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-
-        RHISubpassDescription& tone_mapping_pass   = subpasses[_main_camera_subpass_tone_mapping];
-        tone_mapping_pass.pipelineBindPoint       = RHI_PIPELINE_BIND_POINT_GRAPHICS;
-        tone_mapping_pass.inputAttachmentCount    = 1;
-        tone_mapping_pass.pInputAttachments       = &tone_mapping_pass_input_attachment_reference;
-        tone_mapping_pass.colorAttachmentCount    = 1;
-        tone_mapping_pass.pColorAttachments       = &tone_mapping_pass_color_attachment_reference;
-        tone_mapping_pass.pDepthStencilAttachment = NULL;
-        tone_mapping_pass.preserveAttachmentCount = 0;
-        tone_mapping_pass.pPreserveAttachments    = NULL;
-
-        RHIAttachmentReference color_grading_pass_input_attachment_reference {};
-        color_grading_pass_input_attachment_reference.attachment =
-            &backup_even_color_attachment_description - attachments;
-        color_grading_pass_input_attachment_reference.layout = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-
-        RHIAttachmentReference color_grading_pass_color_attachment_reference {};
-        if (m_enable_fxaa)
+        const auto& slots = m_graph.attachments();
+        std::vector<RenderGraph::Target> targets(_main_camera_pass_attachment_count);
+        m_clear_values.resize(slots.size());
+        for (size_t i = 0; i < slots.size(); ++i)
         {
-            color_grading_pass_color_attachment_reference.attachment =
-                &post_process_odd_color_attachment_description - attachments;
+            const auto slot = slots[i];
+            auto& clear = m_clear_values[i];
+            if (slot == _main_camera_pass_depth)
+                clear.depthStencil = {1.f, 0};
+            else if (slot == _main_camera_pass_backup_buffer_odd || slot == _main_camera_pass_backup_buffer_even ||
+                     slot == _main_camera_pass_post_process_buffer_odd || slot == _main_camera_pass_swap_chain_image)
+                clear.color = {{0.f, 0.f, 0.f, 1.f}};
+
+            if (slot == _main_camera_pass_swap_chain_image)
+                targets[slot] = {m_rhi->getSwapchainInfo().image_format, RHI_IMAGE_LAYOUT_PRESENT_SRC_KHR};
+            else if (slot == _main_camera_pass_depth)
+                targets[slot] = {m_rhi->getDepthImageInfo().depth_image_format,
+                                 RHI_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+            else
+                targets[slot] = {m_framebuffer.attachments[slot].format, RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         }
-        else
-        {
-            color_grading_pass_color_attachment_reference.attachment =
-                &backup_odd_color_attachment_description - attachments;
-        }
-        color_grading_pass_color_attachment_reference.layout = RHI_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-
-        RHISubpassDescription& color_grading_pass   = subpasses[_main_camera_subpass_color_grading];
-        color_grading_pass.pipelineBindPoint       = RHI_PIPELINE_BIND_POINT_GRAPHICS;
-        color_grading_pass.inputAttachmentCount    = 1;
-        color_grading_pass.pInputAttachments       = &color_grading_pass_input_attachment_reference;
-        color_grading_pass.colorAttachmentCount    = 1;
-        color_grading_pass.pColorAttachments       = &color_grading_pass_color_attachment_reference;
-        color_grading_pass.pDepthStencilAttachment = NULL;
-        color_grading_pass.preserveAttachmentCount = 0;
-        color_grading_pass.pPreserveAttachments    = NULL;
-
-        RHIAttachmentReference fxaa_pass_input_attachment_reference {};
-        if (m_enable_fxaa)
-        {
-            fxaa_pass_input_attachment_reference.attachment =
-                &post_process_odd_color_attachment_description - attachments;
-        }
-        else
-        {
-            fxaa_pass_input_attachment_reference.attachment = &backup_even_color_attachment_description - attachments;
-        }
-        fxaa_pass_input_attachment_reference.layout = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-
-        RHIAttachmentReference fxaa_pass_color_attachment_reference {};
-        // An inactive FXAA subpass must not bind the completed scene as its output.
-        fxaa_pass_color_attachment_reference.attachment = m_enable_fxaa ?
-            _main_camera_pass_backup_buffer_odd : _main_camera_pass_post_process_buffer_odd;
-        fxaa_pass_color_attachment_reference.layout     = RHI_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-
-        RHISubpassDescription& fxaa_pass   = subpasses[_main_camera_subpass_fxaa];
-        fxaa_pass.pipelineBindPoint       = RHI_PIPELINE_BIND_POINT_GRAPHICS;
-        fxaa_pass.inputAttachmentCount    = 1;
-        fxaa_pass.pInputAttachments       = &fxaa_pass_input_attachment_reference;
-        fxaa_pass.colorAttachmentCount    = 1;
-        fxaa_pass.pColorAttachments       = &fxaa_pass_color_attachment_reference;
-        fxaa_pass.pDepthStencilAttachment = NULL;
-        uint32_t scene_attachment = _main_camera_pass_backup_buffer_odd;
-        fxaa_pass.preserveAttachmentCount = m_enable_fxaa ? 0 : 1;
-        fxaa_pass.pPreserveAttachments    = m_enable_fxaa ? nullptr : &scene_attachment;
-
-        RHIAttachmentReference ui_pass_color_attachment_reference {};
-        ui_pass_color_attachment_reference.attachment = _main_camera_pass_post_process_buffer_even;
-        ui_pass_color_attachment_reference.layout     = RHI_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-
-        uint32_t ui_pass_preserve_attachment = &backup_odd_color_attachment_description - attachments;
-
-        RHISubpassDescription& ui_pass  = subpasses[_main_camera_subpass_ui];
-        ui_pass.pipelineBindPoint       = RHI_PIPELINE_BIND_POINT_GRAPHICS;
-        ui_pass.inputAttachmentCount    = 0;
-        ui_pass.pInputAttachments       = NULL;
-        ui_pass.colorAttachmentCount    = 1;
-        ui_pass.pColorAttachments       = &ui_pass_color_attachment_reference;
-        ui_pass.pDepthStencilAttachment = NULL;
-        ui_pass.preserveAttachmentCount = 1;
-        ui_pass.pPreserveAttachments    = &ui_pass_preserve_attachment;
-
-        RHIAttachmentReference combine_ui_pass_input_attachments_reference[2] = {};
-        combine_ui_pass_input_attachments_reference[0].attachment =
-            &backup_odd_color_attachment_description - attachments;
-        combine_ui_pass_input_attachments_reference[0].layout = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        combine_ui_pass_input_attachments_reference[1].attachment = _main_camera_pass_post_process_buffer_even;
-        combine_ui_pass_input_attachments_reference[1].layout = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-
-        RHIAttachmentReference combine_ui_pass_color_attachment_reference {};
-        combine_ui_pass_color_attachment_reference.attachment = &swapchain_image_attachment_description - attachments;
-        combine_ui_pass_color_attachment_reference.layout     = RHI_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-
-        RHISubpassDescription& combine_ui_pass = subpasses[_main_camera_subpass_combine_ui];
-        combine_ui_pass.pipelineBindPoint      = RHI_PIPELINE_BIND_POINT_GRAPHICS;
-        combine_ui_pass.inputAttachmentCount   = sizeof(combine_ui_pass_input_attachments_reference) /
-                                                 sizeof(combine_ui_pass_input_attachments_reference[0]);
-        combine_ui_pass.pInputAttachments       = combine_ui_pass_input_attachments_reference;
-        combine_ui_pass.colorAttachmentCount    = 1;
-        combine_ui_pass.pColorAttachments       = &combine_ui_pass_color_attachment_reference;
-        combine_ui_pass.pDepthStencilAttachment = NULL;
-        combine_ui_pass.preserveAttachmentCount = 0;
-        combine_ui_pass.pPreserveAttachments    = NULL;
-
-        // Color targets alternate between input and output. Include attachment reads
-        // (subpassLoad), clears and stores, not just sampled texture accesses.
-        constexpr auto color = RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        constexpr auto fragment = RHI_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-        constexpr auto depth = RHI_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | RHI_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-        constexpr auto color_write = RHI_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        constexpr auto depth_write = RHI_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-        constexpr auto input_read = RHI_ACCESS_INPUT_ATTACHMENT_READ_BIT;
-        constexpr auto local = RHI_DEPENDENCY_BY_REGION_BIT;
-
-        const RHISubpassDependency dependencies[] = {
-            // Synchronize shared targets between frames and shadow sampling across pixels.
-            {RHI_SUBPASS_EXTERNAL, _main_camera_subpass_basepass, color | fragment | depth, color | depth,
-             color_write | depth_write, color_write | depth_write, 0},
-            {RHI_SUBPASS_EXTERNAL, _main_camera_subpass_deferred_lighting, color | fragment, fragment | color,
-             color_write, RHI_ACCESS_SHADER_READ_BIT | color_write, 0},
-            {_main_camera_subpass_basepass, _main_camera_subpass_deferred_lighting,
-             color | depth, fragment | color, color_write | depth_write, input_read | color_write, local},
-            {_main_camera_subpass_deferred_lighting, _main_camera_subpass_forward_lighting,
-             fragment | color, color | depth, color_write,
-             RHI_ACCESS_COLOR_ATTACHMENT_READ_BIT | color_write | RHI_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | depth_write, local},
-            {_main_camera_subpass_forward_lighting, _main_camera_subpass_tone_mapping,
-             color, fragment | color, color_write, input_read | color_write, local},
-            {_main_camera_subpass_tone_mapping, _main_camera_subpass_color_grading,
-             fragment | color, fragment | color, color_write, input_read | color_write, local},
-            // FXAA samples neighbouring pixels, so this dependency is not framebuffer-local.
-            {_main_camera_subpass_color_grading, _main_camera_subpass_fxaa,
-             fragment | color, fragment | color, color_write, RHI_ACCESS_SHADER_READ_BIT | input_read | color_write, 0},
-            {_main_camera_subpass_fxaa, _main_camera_subpass_ui,
-             fragment | color, color, color_write, color_write, local},
-            {m_enable_fxaa ? _main_camera_subpass_fxaa : _main_camera_subpass_color_grading, _main_camera_subpass_combine_ui,
-             color, fragment | color, color_write, input_read | color_write, local},
-            {_main_camera_subpass_ui, _main_camera_subpass_combine_ui,
-             color, fragment | color, color_write, input_read | color_write, local},
-            // Detached ImGui windows sample the scene on the graphics queue after this pass.
-            {_main_camera_subpass_combine_ui, RHI_SUBPASS_EXTERNAL,
-             color | fragment, fragment, color_write | input_read, RHI_ACCESS_SHADER_READ_BIT, 0},
-            // The swapchain image is first touched by the final composition.
-            {RHI_SUBPASS_EXTERNAL, _main_camera_subpass_combine_ui, color, color, 0, color_write, 0},
-        };
-
-        RHIRenderPassCreateInfo renderpass_create_info {};
-        renderpass_create_info.sType           = RHI_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-        renderpass_create_info.attachmentCount = (sizeof(attachments) / sizeof(attachments[0]));
-        renderpass_create_info.pAttachments    = attachments;
-        renderpass_create_info.subpassCount    = (sizeof(subpasses) / sizeof(subpasses[0]));
-        renderpass_create_info.pSubpasses      = subpasses;
-        renderpass_create_info.dependencyCount = (sizeof(dependencies) / sizeof(dependencies[0]));
-        renderpass_create_info.pDependencies   = dependencies;
-
-        if (m_rhi->createRenderPass(&renderpass_create_info, m_framebuffer.render_pass) != RHI_SUCCESS)
-        {
-            throw std::runtime_error("failed to create render pass");
-        }
+        m_framebuffer.render_pass = m_graph.createRenderPass(*m_rhi, targets);
     }
 
     void MainCameraPass::setupDescriptorSetLayout()
@@ -680,7 +312,7 @@ namespace Piccolo
 
             RHIDescriptorSetLayoutBinding& axis_layout_storage_buffer_binding = axis_layout_bindings[1];
             axis_layout_storage_buffer_binding.binding                       = 1;
-            axis_layout_storage_buffer_binding.descriptorType                = RHI_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            axis_layout_storage_buffer_binding.descriptorType                = RHI_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
             axis_layout_storage_buffer_binding.descriptorCount               = 1;
             axis_layout_storage_buffer_binding.stageFlags                    = RHI_SHADER_STAGE_VERTEX_BIT;
             axis_layout_storage_buffer_binding.pImmutableSamplers            = NULL;
@@ -889,7 +521,7 @@ namespace Piccolo
             pipelineInfo.pDepthStencilState  = &depth_stencil_create_info;
             pipelineInfo.layout              = m_render_pipelines[_render_pipeline_type_mesh_gbuffer].layout;
             pipelineInfo.renderPass          = m_framebuffer.render_pass;
-            pipelineInfo.subpass             = _main_camera_subpass_basepass;
+            pipelineInfo.subpass             = m_graph.subpass(_main_camera_subpass_basepass);
             pipelineInfo.basePipelineHandle  = RHI_NULL_HANDLE;
             pipelineInfo.pDynamicState       = &dynamic_state_create_info;
 
@@ -1030,7 +662,7 @@ namespace Piccolo
             pipelineInfo.pDepthStencilState  = &depth_stencil_create_info;
             pipelineInfo.layout              = m_render_pipelines[_render_pipeline_type_deferred_lighting].layout;
             pipelineInfo.renderPass          = m_framebuffer.render_pass;
-            pipelineInfo.subpass             = _main_camera_subpass_deferred_lighting;
+            pipelineInfo.subpass             = m_graph.subpass(_main_camera_subpass_deferred_lighting);
             pipelineInfo.basePipelineHandle  = RHI_NULL_HANDLE;
             pipelineInfo.pDynamicState       = &dynamic_state_create_info;
 
@@ -1168,7 +800,7 @@ namespace Piccolo
             pipelineInfo.pDepthStencilState  = &depth_stencil_create_info;
             pipelineInfo.layout              = m_render_pipelines[_render_pipeline_type_mesh_lighting].layout;
             pipelineInfo.renderPass          = m_framebuffer.render_pass;
-            pipelineInfo.subpass             = _main_camera_subpass_forward_lighting;
+            pipelineInfo.subpass             = m_graph.subpass(_main_camera_subpass_forward_lighting);
             pipelineInfo.basePipelineHandle  = RHI_NULL_HANDLE;
             pipelineInfo.pDynamicState       = &dynamic_state_create_info;
 
@@ -1306,7 +938,7 @@ namespace Piccolo
             pipelineInfo.pDepthStencilState  = &depth_stencil_create_info;
             pipelineInfo.layout              = m_render_pipelines[_render_pipeline_type_skybox].layout;
             pipelineInfo.renderPass          = m_framebuffer.render_pass;
-            pipelineInfo.subpass             = _main_camera_subpass_forward_lighting;
+            pipelineInfo.subpass             = m_graph.subpass(_main_camera_subpass_forward_lighting);
             pipelineInfo.basePipelineHandle  = RHI_NULL_HANDLE;
             pipelineInfo.pDynamicState       = &dynamic_state_create_info;
 
@@ -1442,7 +1074,7 @@ namespace Piccolo
             pipelineInfo.pDepthStencilState  = &depth_stencil_create_info;
             pipelineInfo.layout              = m_render_pipelines[_render_pipeline_type_axis].layout;
             pipelineInfo.renderPass          = m_framebuffer.render_pass;
-            pipelineInfo.subpass             = _main_camera_subpass_ui;
+            pipelineInfo.subpass             = m_graph.subpass(_main_camera_subpass_ui);
             pipelineInfo.basePipelineHandle  = RHI_NULL_HANDLE;
             pipelineInfo.pDynamicState       = &dynamic_state_create_info;
 
@@ -1463,8 +1095,15 @@ namespace Piccolo
     {
         setupModelGlobalDescriptorSet();
         setupSkyboxDescriptorSet();
+        updateEnvironmentDescriptors();
         setupAxisDescriptorSet();
         setupGbufferLightingDescriptorSet();
+    }
+
+    void MainCameraPass::updateEnvironmentDescriptors()
+    {
+        writeModelGlobalDescriptors();
+        writeSkyboxDescriptors();
     }
 
     void MainCameraPass::setupModelGlobalDescriptorSet()
@@ -1482,13 +1121,17 @@ namespace Piccolo
             throw std::runtime_error("allocate mesh global descriptor set");
         }
 
+    }
+
+    void MainCameraPass::writeModelGlobalDescriptors()
+    {
         RHIDescriptorBufferInfo mesh_perframe_storage_buffer_info = {};
         // this offset plus dynamic_offset should not be greater than the size of the buffer
         mesh_perframe_storage_buffer_info.offset = 0;
         // the range means the size actually used by the shader per draw call
-        mesh_perframe_storage_buffer_info.range  = sizeof(MeshPerframeStorageBufferObject);
+        mesh_perframe_storage_buffer_info.range  = m_global_render_resource->_storage_buffer.cameraRange();
         mesh_perframe_storage_buffer_info.buffer = m_global_render_resource->_storage_buffer._global_upload_ringbuffer;
-        assert(mesh_perframe_storage_buffer_info.range <
+        assert(mesh_perframe_storage_buffer_info.range <=
                m_global_render_resource->_storage_buffer._max_storage_buffer_range);
 
         RHIDescriptorBufferInfo mesh_perdrawcall_storage_buffer_info = {};
@@ -1610,6 +1253,10 @@ namespace Piccolo
             throw std::runtime_error("allocate skybox descriptor set");
         }
 
+    }
+
+    void MainCameraPass::writeSkyboxDescriptors()
+    {
         RHIDescriptorBufferInfo mesh_perframe_storage_buffer_info = {};
         mesh_perframe_storage_buffer_info.offset                 = 0;
         mesh_perframe_storage_buffer_info.range                  = sizeof(MeshPerframeStorageBufferObject);
@@ -1669,7 +1316,7 @@ namespace Piccolo
         RHIDescriptorBufferInfo axis_storage_buffer_info = {};
         axis_storage_buffer_info.offset                 = 0;
         axis_storage_buffer_info.range                  = sizeof(AxisStorageBufferObject);
-        axis_storage_buffer_info.buffer = m_global_render_resource->_storage_buffer._axis_inefficient_storage_buffer;
+        axis_storage_buffer_info.buffer = m_global_render_resource->_storage_buffer._global_upload_ringbuffer;
 
         RHIWriteDescriptorSet axis_descriptor_writes_info[2];
 
@@ -1687,7 +1334,7 @@ namespace Piccolo
         axis_descriptor_writes_info[1].dstSet          = m_descriptor_infos[_axis].descriptor_set;
         axis_descriptor_writes_info[1].dstBinding      = 1;
         axis_descriptor_writes_info[1].dstArrayElement = 0;
-        axis_descriptor_writes_info[1].descriptorType  = RHI_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        axis_descriptor_writes_info[1].descriptorType  = RHI_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
         axis_descriptor_writes_info[1].descriptorCount = 1;
         axis_descriptor_writes_info[1].pBufferInfo     = &axis_storage_buffer_info;
 
@@ -1716,24 +1363,23 @@ namespace Piccolo
     {
         RHIDescriptorImageInfo gbuffer_normal_input_attachment_info = {};
         gbuffer_normal_input_attachment_info.sampler = m_rhi->getOrCreateDefaultSampler(Default_Sampler_Nearest);
-        gbuffer_normal_input_attachment_info.imageView   = m_framebuffer.attachments[_main_camera_pass_gbuffer_a].view;
+        gbuffer_normal_input_attachment_info.imageView   = inputView(_main_camera_subpass_deferred_lighting, 0);
         gbuffer_normal_input_attachment_info.imageLayout = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
         RHIDescriptorImageInfo gbuffer_metallic_roughness_shadingmodeid_input_attachment_info = {};
         gbuffer_metallic_roughness_shadingmodeid_input_attachment_info.sampler = m_rhi->getOrCreateDefaultSampler(Default_Sampler_Nearest);
-        gbuffer_metallic_roughness_shadingmodeid_input_attachment_info.imageView =
-            m_framebuffer.attachments[_main_camera_pass_gbuffer_b].view;
+        gbuffer_metallic_roughness_shadingmodeid_input_attachment_info.imageView = inputView(_main_camera_subpass_deferred_lighting, 1);
         gbuffer_metallic_roughness_shadingmodeid_input_attachment_info.imageLayout =
             RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
         RHIDescriptorImageInfo gbuffer_albedo_input_attachment_info = {};
         gbuffer_albedo_input_attachment_info.sampler = m_rhi->getOrCreateDefaultSampler(Default_Sampler_Nearest);
-        gbuffer_albedo_input_attachment_info.imageView   = m_framebuffer.attachments[_main_camera_pass_gbuffer_c].view;
+        gbuffer_albedo_input_attachment_info.imageView   = inputView(_main_camera_subpass_deferred_lighting, 2);
         gbuffer_albedo_input_attachment_info.imageLayout = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
         RHIDescriptorImageInfo depth_input_attachment_info = {};
         depth_input_attachment_info.sampler = m_rhi->getOrCreateDefaultSampler(Default_Sampler_Nearest);
-        depth_input_attachment_info.imageView   = m_rhi->getDepthImageInfo().depth_image_view;
+        depth_input_attachment_info.imageView   = inputView(_main_camera_subpass_deferred_lighting, 3);
         depth_input_attachment_info.imageLayout = RHI_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
         RHIWriteDescriptorSet deferred_lighting_descriptor_writes_info[4];
@@ -1797,34 +1443,34 @@ namespace Piccolo
 
     void MainCameraPass::setupSwapchainFramebuffers()
     {
-        m_swapchain_framebuffers.resize(m_rhi->getSwapchainInfo().imageViews.size());
+        const auto swapchain = m_rhi->getSwapchainInfo();
+        m_swapchain_framebuffers.resize(swapchain.imageViews.size());
 
         // create frame buffer for every imageview
-        for (size_t i = 0; i < m_rhi->getSwapchainInfo().imageViews.size(); i++)
+        for (size_t i = 0; i < swapchain.imageViews.size(); i++)
         {
-            RHIImageView* framebuffer_attachments_for_image_view[_main_camera_pass_attachment_count] = {
-                m_framebuffer.attachments[_main_camera_pass_gbuffer_a].view,
-                m_framebuffer.attachments[_main_camera_pass_gbuffer_b].view,
-                m_framebuffer.attachments[_main_camera_pass_gbuffer_c].view,
-                m_framebuffer.attachments[_main_camera_pass_backup_buffer_odd].view,
-                m_framebuffer.attachments[_main_camera_pass_backup_buffer_even].view,
-                m_framebuffer.attachments[_main_camera_pass_post_process_buffer_odd].view,
-                m_framebuffer.attachments[_main_camera_pass_post_process_buffer_even].view,
-                m_rhi->getDepthImageInfo().depth_image_view,
-                m_rhi->getSwapchainInfo().imageViews[i] };
+            std::vector<RHIImageView*> views;
+            views.reserve(m_graph.attachments().size());
+            for (auto slot : m_graph.attachments())
+            {
+                if (slot == _main_camera_pass_swap_chain_image)
+                    views.push_back(swapchain.imageViews[i]);
+                else if (slot == _main_camera_pass_depth)
+                    views.push_back(m_rhi->getDepthImageInfo().depth_image_view);
+                else
+                    views.push_back(m_framebuffer.attachments[slot].view);
+            }
 
             RHIFramebufferCreateInfo framebuffer_create_info {};
             framebuffer_create_info.sType      = RHI_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
             framebuffer_create_info.flags      = 0U;
             framebuffer_create_info.renderPass = m_framebuffer.render_pass;
-            framebuffer_create_info.attachmentCount =
-                (sizeof(framebuffer_attachments_for_image_view) / sizeof(framebuffer_attachments_for_image_view[0]));
-            framebuffer_create_info.pAttachments = framebuffer_attachments_for_image_view;
-            framebuffer_create_info.width        = m_rhi->getSwapchainInfo().extent.width;
-            framebuffer_create_info.height       = m_rhi->getSwapchainInfo().extent.height;
+            framebuffer_create_info.attachmentCount = static_cast<uint32_t>(views.size());
+            framebuffer_create_info.pAttachments    = views.data();
+            framebuffer_create_info.width        = swapchain.extent.width;
+            framebuffer_create_info.height       = swapchain.extent.height;
             framebuffer_create_info.layers       = 1;
 
-            m_swapchain_framebuffers[i] = new VulkanFramebuffer();
             if (RHI_SUCCESS != m_rhi->createFramebuffer(&framebuffer_create_info, m_swapchain_framebuffers[i]))
             {
                 throw std::runtime_error("create main camera framebuffer");
@@ -1834,403 +1480,143 @@ namespace Piccolo
 
     void MainCameraPass::updateAfterFramebufferRecreate()
     {
-        for (size_t i = 0; i < m_framebuffer.attachments.size(); i++)
-        {
-            m_rhi->destroyImage(m_framebuffer.attachments[i].image);
-            m_rhi->destroyImageView(m_framebuffer.attachments[i].view);
-            m_rhi->freeMemory(m_framebuffer.attachments[i].mem);
-        }
-
         for (auto framebuffer : m_swapchain_framebuffers)
         {
             m_rhi->destroyFramebuffer(framebuffer);
         }
+        m_swapchain_framebuffers.clear();
+
+        for (auto& attachment : m_framebuffer.attachments)
+        {
+            if (!attachment.view)
+                continue;
+            m_rhi->destroyImageView(attachment.view);
+            delete static_cast<VulkanImageView*>(attachment.view);
+            m_rhi->destroyImage(attachment.image);
+            delete static_cast<VulkanImage*>(attachment.image);
+            m_rhi->freeMemory(attachment.mem);
+        }
+        m_framebuffer.attachments.clear();
 
         setupAttachments();
-
         setupFramebufferDescriptorSet();
-
         setupSwapchainFramebuffers();
-
         setupParticlePass();
     }
 
-    void MainCameraPass::draw(ColorGradingPass& color_grading_pass,
-                              FXAAPass&         fxaa_pass,
-                              ToneMappingPass&  tone_mapping_pass,
-                              UIPass&           ui_pass,
-                              CombineUIPass&    combine_ui_pass,
-                              ParticlePass&     particle_pass,
-                              uint32_t          current_swapchain_image_index)
+    void MainCameraPass::drawFrame(uint32_t image_index, bool deferred, ToneMappingPass& tone_mapping,
+                                   ColorGradingPass& color_grading, FXAAPass& fxaa, UIPass& ui, CombineUIPass& combine)
     {
+        auto* command = m_rhi->getCurrentCommandBuffer();
+        m_particle_pass->setRenderCommandBufferHandle(command);
+        RHIRenderPassBeginInfo info {};
+        info.sType             = RHI_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+        info.renderPass        = m_framebuffer.render_pass;
+        info.framebuffer       = m_swapchain_framebuffers[image_index];
+        info.renderArea.extent = m_rhi->getSwapchainInfo().extent;
+        info.clearValueCount   = static_cast<uint32_t>(m_clear_values.size());
+        info.pClearValues      = m_clear_values.data();
+
+        m_rhi->cmdBeginRenderPassPFN(command, &info, RHI_SUBPASS_CONTENTS_INLINE);
+        float color[4] = {1.f, 1.f, 1.f, 1.f};
+        const auto& passes = m_graph.passes();
+        for (size_t i = 0; i < passes.size(); ++i)
         {
-            RHIRenderPassBeginInfo renderpass_begin_info {};
-            renderpass_begin_info.sType             = RHI_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-            renderpass_begin_info.renderPass        = m_framebuffer.render_pass;
-            renderpass_begin_info.framebuffer       = m_swapchain_framebuffers[current_swapchain_image_index];
-            renderpass_begin_info.renderArea.offset = {0, 0};
-            renderpass_begin_info.renderArea.extent = m_rhi->getSwapchainInfo().extent;
-
-            RHIClearValue clear_values[_main_camera_pass_attachment_count] {};
-            clear_values[_main_camera_pass_gbuffer_a].color                = {{0.0f, 0.0f, 0.0f, 0.0f}};
-            clear_values[_main_camera_pass_gbuffer_b].color                = {{0.0f, 0.0f, 0.0f, 0.0f}};
-            clear_values[_main_camera_pass_gbuffer_c].color                = {{0.0f, 0.0f, 0.0f, 0.0f}};
-            clear_values[_main_camera_pass_backup_buffer_odd].color        = {{0.0f, 0.0f, 0.0f, 1.0f}};
-            clear_values[_main_camera_pass_backup_buffer_even].color       = {{0.0f, 0.0f, 0.0f, 1.0f}};
-            clear_values[_main_camera_pass_post_process_buffer_odd].color  = {{0.0f, 0.0f, 0.0f, 1.0f}};
-            clear_values[_main_camera_pass_depth].depthStencil             = {1.0f, 0};
-            clear_values[_main_camera_pass_swap_chain_image].color         = {{0.0f, 0.0f, 0.0f, 1.0f}};
-            renderpass_begin_info.clearValueCount = (sizeof(clear_values) / sizeof(clear_values[0]));
-            renderpass_begin_info.pClearValues    = clear_values;
-
-            m_rhi->cmdBeginRenderPassPFN(m_rhi->getCurrentCommandBuffer(), &renderpass_begin_info, RHI_SUBPASS_CONTENTS_INLINE);
-        }
-
-        float color[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
-        m_rhi->pushEvent(m_rhi->getCurrentCommandBuffer(), "BasePass", color);
-
-        drawMeshGbuffer();
-
-        m_rhi->popEvent(m_rhi->getCurrentCommandBuffer());
-
-        m_rhi->cmdNextSubpassPFN(m_rhi->getCurrentCommandBuffer(), RHI_SUBPASS_CONTENTS_INLINE);
-
-        m_rhi->pushEvent(m_rhi->getCurrentCommandBuffer(), "Deferred Lighting", color);
-
-        drawDeferredLighting();
-
-        m_rhi->popEvent(m_rhi->getCurrentCommandBuffer());
-
-        m_rhi->cmdNextSubpassPFN(m_rhi->getCurrentCommandBuffer(), RHI_SUBPASS_CONTENTS_INLINE);
-
-        m_rhi->pushEvent(m_rhi->getCurrentCommandBuffer(), "Forward Lighting", color);
-
-        particle_pass.draw();
-
-        m_rhi->popEvent(m_rhi->getCurrentCommandBuffer());
-
-        m_rhi->cmdNextSubpassPFN(m_rhi->getCurrentCommandBuffer(), RHI_SUBPASS_CONTENTS_INLINE);
-
-        tone_mapping_pass.draw();
-
-        m_rhi->cmdNextSubpassPFN(m_rhi->getCurrentCommandBuffer(), RHI_SUBPASS_CONTENTS_INLINE);
-
-        color_grading_pass.draw();
-
-        m_rhi->cmdNextSubpassPFN(m_rhi->getCurrentCommandBuffer(), RHI_SUBPASS_CONTENTS_INLINE);
-
-        if (m_enable_fxaa)
-            fxaa_pass.draw();
-
-        m_rhi->cmdNextSubpassPFN(m_rhi->getCurrentCommandBuffer(), RHI_SUBPASS_CONTENTS_INLINE);
-
-        drawAxis();
-
-        ui_pass.draw();
-
-        m_rhi->cmdNextSubpassPFN(m_rhi->getCurrentCommandBuffer(), RHI_SUBPASS_CONTENTS_INLINE);
-
-        combine_ui_pass.draw();
-
-        m_rhi->cmdEndRenderPassPFN(m_rhi->getCurrentCommandBuffer());
-    }
-
-    void MainCameraPass::drawForward(ColorGradingPass& color_grading_pass,
-                                     FXAAPass&         fxaa_pass,
-                                     ToneMappingPass&  tone_mapping_pass,
-                                     UIPass&           ui_pass,
-                                     CombineUIPass&    combine_ui_pass,
-                                     ParticlePass&     particle_pass,
-                                     uint32_t          current_swapchain_image_index)
-    {
-        {
-            RHIRenderPassBeginInfo renderpass_begin_info {};
-            renderpass_begin_info.sType             = RHI_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-            renderpass_begin_info.renderPass        = m_framebuffer.render_pass;
-            renderpass_begin_info.framebuffer       = m_swapchain_framebuffers[current_swapchain_image_index];
-            renderpass_begin_info.renderArea.offset = {0, 0};
-            renderpass_begin_info.renderArea.extent = m_rhi->getSwapchainInfo().extent;
-
-            RHIClearValue clear_values[_main_camera_pass_attachment_count] {};
-            clear_values[_main_camera_pass_gbuffer_a].color          = {{0.0f, 0.0f, 0.0f, 0.0f}};
-            clear_values[_main_camera_pass_gbuffer_b].color          = {{0.0f, 0.0f, 0.0f, 0.0f}};
-            clear_values[_main_camera_pass_gbuffer_c].color          = {{0.0f, 0.0f, 0.0f, 0.0f}};
-            clear_values[_main_camera_pass_backup_buffer_odd].color  = {{0.0f, 0.0f, 0.0f, 1.0f}};
-            clear_values[_main_camera_pass_backup_buffer_even].color = {{0.0f, 0.0f, 0.0f, 1.0f}};
-            clear_values[_main_camera_pass_depth].depthStencil       = {1.0f, 0};
-            clear_values[_main_camera_pass_swap_chain_image].color   = {{0.0f, 0.0f, 0.0f, 1.0f}};
-            renderpass_begin_info.clearValueCount                    = (sizeof(clear_values) / sizeof(clear_values[0]));
-            renderpass_begin_info.pClearValues                       = clear_values;
-
-            m_rhi->cmdBeginRenderPassPFN(m_rhi->getCurrentCommandBuffer(), &renderpass_begin_info, RHI_SUBPASS_CONTENTS_INLINE);
-        }
-
-        m_rhi->cmdNextSubpassPFN(m_rhi->getCurrentCommandBuffer(), RHI_SUBPASS_CONTENTS_INLINE);
-
-        m_rhi->cmdNextSubpassPFN(m_rhi->getCurrentCommandBuffer(), RHI_SUBPASS_CONTENTS_INLINE);
-
-        float color[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
-        m_rhi->pushEvent(m_rhi->getCurrentCommandBuffer(), "Forward Lighting", color);
-
-        drawMeshLighting();
-        drawSkybox();
-        particle_pass.draw();
-
-        m_rhi->popEvent(m_rhi->getCurrentCommandBuffer());
-
-        m_rhi->cmdNextSubpassPFN(m_rhi->getCurrentCommandBuffer(), RHI_SUBPASS_CONTENTS_INLINE);
-
-        tone_mapping_pass.draw();
-
-        m_rhi->cmdNextSubpassPFN(m_rhi->getCurrentCommandBuffer(), RHI_SUBPASS_CONTENTS_INLINE);
-
-        color_grading_pass.draw();
-
-        m_rhi->cmdNextSubpassPFN(m_rhi->getCurrentCommandBuffer(), RHI_SUBPASS_CONTENTS_INLINE);
-
-        if (m_enable_fxaa)
-            fxaa_pass.draw();
-
-        m_rhi->cmdNextSubpassPFN(m_rhi->getCurrentCommandBuffer(), RHI_SUBPASS_CONTENTS_INLINE);
-
-        drawAxis();
-
-        ui_pass.draw();
-
-        m_rhi->cmdNextSubpassPFN(m_rhi->getCurrentCommandBuffer(), RHI_SUBPASS_CONTENTS_INLINE);
-
-        combine_ui_pass.draw();
-
-        m_rhi->cmdEndRenderPassPFN(m_rhi->getCurrentCommandBuffer());
-    }
-
-    void MainCameraPass::drawMeshGbuffer()
-    {
-        struct MeshNode
-        {
-            const Matrix4x4* model_matrix {nullptr};
-            const Matrix4x4* joint_matrices {nullptr};
-            uint32_t         joint_count {0};
-        };
-
-        std::map<VulkanPBRMaterial*, std::map<VulkanMesh*, std::vector<MeshNode>>> main_camera_mesh_drawcall_batch;
-
-        // reorganize mesh
-        for (RenderMeshNode& node : *(m_visiable_nodes.p_main_camera_visible_mesh_nodes))
-        {
-            auto& mesh_instanced = main_camera_mesh_drawcall_batch[node.ref_material];
-            auto& mesh_nodes     = mesh_instanced[node.ref_mesh];
-
-            MeshNode temp;
-            temp.model_matrix = node.model_matrix;
-            if (node.enable_vertex_blending)
+            if (i != 0)
+                m_rhi->cmdNextSubpassPFN(command, RHI_SUBPASS_CONTENTS_INLINE);
+            // Forward rendering shares the clear operations and pipeline layouts
+            // of the deferred path, but submits opaque geometry in Forward Lighting.
+            switch (passes[i].id)
             {
-                temp.joint_matrices = node.joint_matrices;
-                temp.joint_count    = node.joint_count;
-            }
-
-            mesh_nodes.push_back(temp);
-        }
-
-        float color[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
-        m_rhi->pushEvent(m_rhi->getCurrentCommandBuffer(), "Mesh GBuffer", color);
-
-        m_rhi->cmdBindPipelinePFN(m_rhi->getCurrentCommandBuffer(),
-                                  RHI_PIPELINE_BIND_POINT_GRAPHICS,
-                                  m_render_pipelines[_render_pipeline_type_mesh_gbuffer].pipeline);
-        m_rhi->cmdSetViewportPFN(m_rhi->getCurrentCommandBuffer(), 0, 1, m_rhi->getSwapchainInfo().viewport);
-        m_rhi->cmdSetScissorPFN(m_rhi->getCurrentCommandBuffer(), 0, 1, m_rhi->getSwapchainInfo().scissor);
-
-        // perframe storage buffer
-        uint32_t perframe_dynamic_offset =
-            roundUp(m_global_render_resource->_storage_buffer
-                        ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()],
-                    m_global_render_resource->_storage_buffer._min_storage_buffer_offset_alignment);
-
-        m_global_render_resource->_storage_buffer._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()] =
-            perframe_dynamic_offset + sizeof(MeshPerframeStorageBufferObject);
-        assert(m_global_render_resource->_storage_buffer
-                   ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()] <=
-               (m_global_render_resource->_storage_buffer
-                    ._global_upload_ringbuffers_begin[m_rhi->getCurrentFrameIndex()] +
-                m_global_render_resource->_storage_buffer
-                    ._global_upload_ringbuffers_size[m_rhi->getCurrentFrameIndex()]));
-
-        (*reinterpret_cast<MeshPerframeStorageBufferObject*>(
-            reinterpret_cast<uintptr_t>(
-                m_global_render_resource->_storage_buffer._global_upload_ringbuffer_memory_pointer) +
-            perframe_dynamic_offset)) = m_mesh_perframe_storage_buffer_object;
-
-        for (auto& pair1 : main_camera_mesh_drawcall_batch)
-        {
-            VulkanPBRMaterial& material       = (*pair1.first);
-            auto&              mesh_instanced = pair1.second;
-
-            // bind per material
-            m_rhi->cmdBindDescriptorSetsPFN(m_rhi->getCurrentCommandBuffer(),
-                                            RHI_PIPELINE_BIND_POINT_GRAPHICS,
-                                            m_render_pipelines[_render_pipeline_type_mesh_gbuffer].layout,
-                                            2,
-                                            1,
-                                            &material.material_descriptor_set,
-                                            0,
-                                            NULL);
-
-            // TODO: render from near to far
-
-            for (auto& pair2 : mesh_instanced)
-            {
-                VulkanMesh& mesh       = (*pair2.first);
-                auto&       mesh_nodes = pair2.second;
-
-                uint32_t total_instance_count = static_cast<uint32_t>(mesh_nodes.size());
-                if (total_instance_count > 0)
-                {
-                    // bind per mesh
-                    m_rhi->cmdBindDescriptorSetsPFN(m_rhi->getCurrentCommandBuffer(),
-                                                    RHI_PIPELINE_BIND_POINT_GRAPHICS,
-                                                    m_render_pipelines[_render_pipeline_type_mesh_gbuffer].layout,
-                                                    1,
-                                                    1,
-                                                    &mesh.mesh_vertex_blending_descriptor_set,
-                                                    0,
-                                                    NULL);
-
-
-                    RHIBuffer* vertex_buffers[] = {mesh.mesh_vertex_position_buffer,
-                                                 mesh.mesh_vertex_varying_enable_blending_buffer,
-                                                 mesh.mesh_vertex_varying_buffer};
-                    RHIDeviceSize offsets[]        = {0, 0, 0};
-                    m_rhi->cmdBindVertexBuffersPFN(m_rhi->getCurrentCommandBuffer(),
-                                                   0,
-                                                   (sizeof(vertex_buffers) / sizeof(vertex_buffers[0])),
-                                                   vertex_buffers,
-                                                   offsets);
-                    m_rhi->cmdBindIndexBufferPFN(m_rhi->getCurrentCommandBuffer(), mesh.mesh_index_buffer, 0, RHI_INDEX_TYPE_UINT16);
-
-                    uint32_t drawcall_max_instance_count =
-                        (sizeof(MeshPerdrawcallStorageBufferObject::mesh_instances) /
-                         sizeof(MeshPerdrawcallStorageBufferObject::mesh_instances[0]));
-                    uint32_t drawcall_count =
-                        roundUp(total_instance_count, drawcall_max_instance_count) / drawcall_max_instance_count;
-
-                    for (uint32_t drawcall_index = 0; drawcall_index < drawcall_count; ++drawcall_index)
+                case _main_camera_subpass_basepass:
+                    if (deferred)
                     {
-                        uint32_t current_instance_count =
-                            ((total_instance_count - drawcall_max_instance_count * drawcall_index) <
-                             drawcall_max_instance_count) ?
-                                (total_instance_count - drawcall_max_instance_count * drawcall_index) :
-                                drawcall_max_instance_count;
-
-                        // per drawcall storage buffer
-                        uint32_t perdrawcall_dynamic_offset =
-                            roundUp(m_global_render_resource->_storage_buffer
-                                        ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()],
-                                    m_global_render_resource->_storage_buffer._min_storage_buffer_offset_alignment);
-                        m_global_render_resource->_storage_buffer
-                            ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()] =
-                            perdrawcall_dynamic_offset + sizeof(MeshPerdrawcallStorageBufferObject);
-                        assert(m_global_render_resource->_storage_buffer
-                                   ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()] <=
-                               (m_global_render_resource->_storage_buffer
-                                    ._global_upload_ringbuffers_begin[m_rhi->getCurrentFrameIndex()] +
-                                m_global_render_resource->_storage_buffer
-                                    ._global_upload_ringbuffers_size[m_rhi->getCurrentFrameIndex()]));
-
-                        MeshPerdrawcallStorageBufferObject& perdrawcall_storage_buffer_object =
-                            (*reinterpret_cast<MeshPerdrawcallStorageBufferObject*>(
-                                reinterpret_cast<uintptr_t>(m_global_render_resource->_storage_buffer
-                                                                ._global_upload_ringbuffer_memory_pointer) +
-                                perdrawcall_dynamic_offset));
-                        for (uint32_t i = 0; i < current_instance_count; ++i)
-                        {
-                            perdrawcall_storage_buffer_object.mesh_instances[i].model_matrix =
-                                *mesh_nodes[drawcall_max_instance_count * drawcall_index + i].model_matrix;
-                            perdrawcall_storage_buffer_object.mesh_instances[i].enable_vertex_blending =
-                                mesh_nodes[drawcall_max_instance_count * drawcall_index + i].joint_matrices ? 1.0 :
-                                                                                                              -1.0;
-                        }
-
-                        // per drawcall vertex blending storage buffer
-                        uint32_t per_drawcall_vertex_blending_dynamic_offset;
-                        bool     least_one_enable_vertex_blending = true;
-                        for (uint32_t i = 0; i < current_instance_count; ++i)
-                        {
-                            if (!mesh_nodes[drawcall_max_instance_count * drawcall_index + i].joint_matrices)
-                            {
-                                least_one_enable_vertex_blending = false;
-                                break;
-                            }
-                        }
-                        if (least_one_enable_vertex_blending)
-                        {
-                            per_drawcall_vertex_blending_dynamic_offset =
-                                roundUp(m_global_render_resource->_storage_buffer
-                                            ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()],
-                                        m_global_render_resource->_storage_buffer._min_storage_buffer_offset_alignment);
-                            m_global_render_resource->_storage_buffer
-                                ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()] =
-                                per_drawcall_vertex_blending_dynamic_offset +
-                                sizeof(MeshPerdrawcallVertexBlendingStorageBufferObject);
-                            assert(m_global_render_resource->_storage_buffer
-                                       ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()] <=
-                                   (m_global_render_resource->_storage_buffer
-                                        ._global_upload_ringbuffers_begin[m_rhi->getCurrentFrameIndex()] +
-                                    m_global_render_resource->_storage_buffer
-                                        ._global_upload_ringbuffers_size[m_rhi->getCurrentFrameIndex()]));
-
-                            MeshPerdrawcallVertexBlendingStorageBufferObject&
-                                per_drawcall_vertex_blending_storage_buffer_object =
-                                    (*reinterpret_cast<MeshPerdrawcallVertexBlendingStorageBufferObject*>(
-                                        reinterpret_cast<uintptr_t>(m_global_render_resource->_storage_buffer
-                                                                        ._global_upload_ringbuffer_memory_pointer) +
-                                        per_drawcall_vertex_blending_dynamic_offset));
-                            for (uint32_t i = 0; i < current_instance_count; ++i)
-                            {
-                                if (mesh_nodes[drawcall_max_instance_count * drawcall_index + i].joint_matrices)
-                                {
-                                    for (uint32_t j = 0;
-                                         j < mesh_nodes[drawcall_max_instance_count * drawcall_index + i].joint_count;
-                                         ++j)
-                                    {
-                                        per_drawcall_vertex_blending_storage_buffer_object
-                                            .joint_matrices[s_mesh_vertex_blending_max_joint_count * i + j] =
-                                            mesh_nodes[drawcall_max_instance_count * drawcall_index + i]
-                                                .joint_matrices[j];
-                                    }
-                                }
-                            }
-                        }
-                        else
-                        {
-                            per_drawcall_vertex_blending_dynamic_offset = 0;
-                        }
-
-                        // bind perdrawcall
-                        uint32_t dynamic_offsets[3] = {perframe_dynamic_offset,
-                                                       perdrawcall_dynamic_offset,
-                                                       per_drawcall_vertex_blending_dynamic_offset};
-                        m_rhi->cmdBindDescriptorSetsPFN(m_rhi->getCurrentCommandBuffer(),
-                                                        RHI_PIPELINE_BIND_POINT_GRAPHICS,
-                                                        m_render_pipelines[_render_pipeline_type_mesh_gbuffer].layout,
-                                                        0,
-                                                        1,
-                                                        &m_descriptor_infos[_mesh_global].descriptor_set,
-                                                        3,
-                                                        dynamic_offsets);
-
-                        m_rhi->cmdDrawIndexedPFN(m_rhi->getCurrentCommandBuffer(),
-                                                 mesh.mesh_index_count,
-                                                 current_instance_count,
-                                                 0,
-                                                 0,
-                                                 0);
+                        m_rhi->pushEvent(command, "BasePass", color);
+                        drawMeshes(_render_pipeline_type_mesh_gbuffer);
+                        m_rhi->popEvent(command);
                     }
+                    break;
+                case _main_camera_subpass_deferred_lighting:
+                    if (deferred)
+                    {
+                        m_rhi->pushEvent(command, "Deferred Lighting", color);
+                        drawDeferredLighting();
+                        m_rhi->popEvent(command);
+                    }
+                    break;
+                case _main_camera_subpass_forward_lighting:
+                    m_rhi->pushEvent(command, "Forward Lighting", color);
+                    if (!deferred)
+                    {
+                        drawMeshes(_render_pipeline_type_mesh_lighting);
+                        drawSkybox();
+                    }
+                    m_particle_pass->draw();
+                    m_rhi->popEvent(command);
+                    break;
+                case _main_camera_subpass_tone_mapping: tone_mapping.draw(); break;
+                case _main_camera_subpass_color_grading: color_grading.draw(); break;
+                case _main_camera_subpass_fxaa: fxaa.draw(); break;
+                case _main_camera_subpass_ui:
+                    drawAxis();
+                    ui.draw();
+                    break;
+                case _main_camera_subpass_combine_ui: combine.draw(); break;
+                default: throw std::logic_error("Unbound main camera pass");
+            }
+        }
+        m_rhi->cmdEndRenderPassPFN(command);
+    }
+
+    void MainCameraPass::drawMeshes(RenderPipeLineType type)
+    {
+        // Forward and deferred geometry differ only in their pipeline.
+        std::map<VulkanPBRMaterial*, std::map<VulkanMesh*, std::vector<const RenderMeshNode*>>> batches;
+        for (const auto& node : *m_visiable_nodes.p_main_camera_visible_mesh_nodes)
+            batches[node.ref_material][node.ref_mesh].push_back(&node);
+
+        const auto&    pipeline = m_render_pipelines[type];
+        auto*          command  = m_rhi->getCurrentCommandBuffer();
+        const auto     frame    = m_rhi->getCurrentFrameIndex();
+        auto&          storage  = m_global_render_resource->_storage_buffer;
+        constexpr auto graphics = RHI_PIPELINE_BIND_POINT_GRAPHICS;
+        m_rhi->cmdBindPipelinePFN(command, graphics, pipeline.pipeline);
+        m_rhi->cmdSetViewportPFN(command, 0, 1, m_rhi->getSwapchainInfo().viewport);
+        m_rhi->cmdSetScissorPFN(command, 0, 1, m_rhi->getSwapchainInfo().scissor);
+
+        for (const auto& [material, meshes] : batches)
+        {
+            m_rhi->cmdBindDescriptorSetsPFN(
+                command, graphics, pipeline.layout, 2, 1, &material->material_descriptor_set, 0, nullptr);
+            for (const auto& [mesh, nodes] : meshes)
+            {
+                m_rhi->cmdBindDescriptorSetsPFN(
+                    command, graphics, pipeline.layout, 1, 1, &mesh->mesh_vertex_blending_descriptor_set, 0, nullptr);
+                RHIBuffer*          buffers[] = {mesh->mesh_vertex_position_buffer,
+                                                 mesh->mesh_vertex_varying_enable_blending_buffer,
+                                                 mesh->mesh_vertex_varying_buffer};
+                const RHIDeviceSize offsets[] = {0, 0, 0};
+                m_rhi->cmdBindVertexBuffersPFN(command, 0, 3, buffers, offsets);
+                m_rhi->cmdBindIndexBufferPFN(command, mesh->mesh_index_buffer, 0, RHI_INDEX_TYPE_UINT16);
+
+                constexpr auto capacity = s_mesh_per_drawcall_max_instance_count;
+                for (size_t first = 0; first < nodes.size(); first += capacity)
+                {
+                    const auto     count = static_cast<uint32_t>(std::min<size_t>(capacity, nodes.size() - first));
+                    const auto     batch = storage.uploadMeshBatch(frame, nodes.data() + first, count);
+                    const uint32_t dynamic_offsets[] = {m_perframe_dynamic_offset, batch.instances, batch.joints};
+                    m_rhi->cmdBindDescriptorSetsPFN(command,
+                                                    graphics,
+                                                    pipeline.layout,
+                                                    0,
+                                                    1,
+                                                    &m_descriptor_infos[_mesh_global].descriptor_set,
+                                                    3,
+                                                    dynamic_offsets);
+                    m_rhi->cmdDrawIndexedPFN(command, mesh->mesh_index_count, count, 0, 0, 0);
                 }
             }
         }
-
-        m_rhi->popEvent(m_rhi->getCurrentCommandBuffer());
     }
 
     void MainCameraPass::drawDeferredLighting()
@@ -2242,29 +1628,10 @@ namespace Piccolo
         m_rhi->cmdSetViewportPFN(m_rhi->getCurrentCommandBuffer(), 0, 1, m_rhi->getSwapchainInfo().viewport);
         m_rhi->cmdSetScissorPFN(m_rhi->getCurrentCommandBuffer(), 0, 1, m_rhi->getSwapchainInfo().scissor);
 
-        uint32_t perframe_dynamic_offset =
-            roundUp(m_global_render_resource->_storage_buffer
-                        ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()],
-                    m_global_render_resource->_storage_buffer._min_storage_buffer_offset_alignment);
-
-        m_global_render_resource->_storage_buffer._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()] =
-            perframe_dynamic_offset + sizeof(MeshPerframeStorageBufferObject);
-        assert(m_global_render_resource->_storage_buffer
-                   ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()] <=
-               (m_global_render_resource->_storage_buffer
-                    ._global_upload_ringbuffers_begin[m_rhi->getCurrentFrameIndex()] +
-                m_global_render_resource->_storage_buffer
-                    ._global_upload_ringbuffers_size[m_rhi->getCurrentFrameIndex()]));
-
-        (*reinterpret_cast<MeshPerframeStorageBufferObject*>(
-            reinterpret_cast<uintptr_t>(
-                m_global_render_resource->_storage_buffer._global_upload_ringbuffer_memory_pointer) +
-            perframe_dynamic_offset)) = m_mesh_perframe_storage_buffer_object;
-
         RHIDescriptorSet* descriptor_sets[3] = {m_descriptor_infos[_mesh_global].descriptor_set,
                                               m_descriptor_infos[_deferred_lighting].descriptor_set,
                                               m_descriptor_infos[_skybox].descriptor_set};
-        uint32_t        dynamic_offsets[4] = {perframe_dynamic_offset, perframe_dynamic_offset, 0, 0};
+        uint32_t        dynamic_offsets[4] = {m_perframe_dynamic_offset, 0, 0, m_perframe_dynamic_offset};
         m_rhi->cmdBindDescriptorSetsPFN(m_rhi->getCurrentCommandBuffer(),
                                         RHI_PIPELINE_BIND_POINT_GRAPHICS,
                                         m_render_pipelines[_render_pipeline_type_deferred_lighting].layout,
@@ -2277,255 +1644,8 @@ namespace Piccolo
         m_rhi->cmdDraw(m_rhi->getCurrentCommandBuffer(), 3, 1, 0, 0);
     }
 
-    void MainCameraPass::drawMeshLighting()
-    {
-        struct MeshNode
-        {
-            const Matrix4x4* model_matrix {nullptr};
-            const Matrix4x4* joint_matrices {nullptr};
-            uint32_t         joint_count {0};
-        };
-
-        std::map<VulkanPBRMaterial*, std::map<VulkanMesh*, std::vector<MeshNode>>> main_camera_mesh_drawcall_batch;
-
-        // reorganize mesh
-        for (RenderMeshNode& node : *(m_visiable_nodes.p_main_camera_visible_mesh_nodes))
-        {
-            auto& mesh_instanced = main_camera_mesh_drawcall_batch[node.ref_material];
-            auto& mesh_nodes     = mesh_instanced[node.ref_mesh];
-
-            MeshNode temp;
-            temp.model_matrix = node.model_matrix;
-            if (node.enable_vertex_blending)
-            {
-                temp.joint_matrices = node.joint_matrices;
-                temp.joint_count    = node.joint_count;
-            }
-
-            mesh_nodes.push_back(temp);
-        }
-
-        float color[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
-        m_rhi->pushEvent(m_rhi->getCurrentCommandBuffer(), "Model", color);
-
-        m_rhi->cmdBindPipelinePFN(m_rhi->getCurrentCommandBuffer(),
-                                  RHI_PIPELINE_BIND_POINT_GRAPHICS,
-                                  m_render_pipelines[_render_pipeline_type_mesh_lighting].pipeline);
-        m_rhi->cmdSetViewportPFN(m_rhi->getCurrentCommandBuffer(), 0, 1, m_rhi->getSwapchainInfo().viewport);
-        m_rhi->cmdSetScissorPFN(m_rhi->getCurrentCommandBuffer(), 0, 1, m_rhi->getSwapchainInfo().scissor);
-
-        // perframe storage buffer
-        uint32_t perframe_dynamic_offset =
-            roundUp(m_global_render_resource->_storage_buffer
-                        ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()],
-                    m_global_render_resource->_storage_buffer._min_storage_buffer_offset_alignment);
-
-        m_global_render_resource->_storage_buffer._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()] =
-            perframe_dynamic_offset + sizeof(MeshPerframeStorageBufferObject);
-        assert(m_global_render_resource->_storage_buffer
-                   ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()] <=
-               (m_global_render_resource->_storage_buffer
-                    ._global_upload_ringbuffers_begin[m_rhi->getCurrentFrameIndex()] +
-                m_global_render_resource->_storage_buffer
-                    ._global_upload_ringbuffers_size[m_rhi->getCurrentFrameIndex()]));
-
-        (*reinterpret_cast<MeshPerframeStorageBufferObject*>(
-            reinterpret_cast<uintptr_t>(
-                m_global_render_resource->_storage_buffer._global_upload_ringbuffer_memory_pointer) +
-            perframe_dynamic_offset)) = m_mesh_perframe_storage_buffer_object;
-
-        for (auto& pair1 : main_camera_mesh_drawcall_batch)
-        {
-            VulkanPBRMaterial& material       = (*pair1.first);
-            auto&              mesh_instanced = pair1.second;
-
-            // bind per material
-            m_rhi->cmdBindDescriptorSetsPFN(m_rhi->getCurrentCommandBuffer(),
-                                            RHI_PIPELINE_BIND_POINT_GRAPHICS,
-                                            m_render_pipelines[_render_pipeline_type_mesh_lighting].layout,
-                                            2,
-                                            1,
-                                            &material.material_descriptor_set,
-                                            0,
-                                            NULL);
-
-            // TODO: render from near to far
-
-            for (auto& pair2 : mesh_instanced)
-            {
-                VulkanMesh& mesh       = (*pair2.first);
-                auto&       mesh_nodes = pair2.second;
-
-                uint32_t total_instance_count = static_cast<uint32_t>(mesh_nodes.size());
-                if (total_instance_count > 0)
-                {
-                    // bind per mesh
-                    m_rhi->cmdBindDescriptorSetsPFN(m_rhi->getCurrentCommandBuffer(),
-                                                    RHI_PIPELINE_BIND_POINT_GRAPHICS,
-                                                    m_render_pipelines[_render_pipeline_type_mesh_lighting].layout,
-                                                    1,
-                                                    1,
-                                                    &mesh.mesh_vertex_blending_descriptor_set,
-                                                    0,
-                                                    NULL);
-
-                    RHIBuffer*     vertex_buffers[3] = {mesh.mesh_vertex_position_buffer,
-                                                 mesh.mesh_vertex_varying_enable_blending_buffer,
-                                                 mesh.mesh_vertex_varying_buffer};
-                    RHIDeviceSize offsets[]        = {0, 0, 0};
-                    m_rhi->cmdBindVertexBuffersPFN(m_rhi->getCurrentCommandBuffer(),
-                                                   0,
-                                                   (sizeof(vertex_buffers) / sizeof(vertex_buffers[0])),
-                                                   vertex_buffers,
-                                                   offsets);
-                    m_rhi->cmdBindIndexBufferPFN(m_rhi->getCurrentCommandBuffer(), mesh.mesh_index_buffer, 0, RHI_INDEX_TYPE_UINT16);
-
-                    uint32_t drawcall_max_instance_count =
-                        (sizeof(MeshPerdrawcallStorageBufferObject::mesh_instances) /
-                         sizeof(MeshPerdrawcallStorageBufferObject::mesh_instances[0]));
-                    uint32_t drawcall_count =
-                        roundUp(total_instance_count, drawcall_max_instance_count) / drawcall_max_instance_count;
-
-                    for (uint32_t drawcall_index = 0; drawcall_index < drawcall_count; ++drawcall_index)
-                    {
-                        uint32_t current_instance_count =
-                            ((total_instance_count - drawcall_max_instance_count * drawcall_index) <
-                             drawcall_max_instance_count) ?
-                                (total_instance_count - drawcall_max_instance_count * drawcall_index) :
-                                drawcall_max_instance_count;
-
-                        // per drawcall storage buffer
-                        uint32_t perdrawcall_dynamic_offset =
-                            roundUp(m_global_render_resource->_storage_buffer
-                                        ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()],
-                                    m_global_render_resource->_storage_buffer._min_storage_buffer_offset_alignment);
-                        m_global_render_resource->_storage_buffer
-                            ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()] =
-                            perdrawcall_dynamic_offset + sizeof(MeshPerdrawcallStorageBufferObject);
-                        assert(m_global_render_resource->_storage_buffer
-                                   ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()] <=
-                               (m_global_render_resource->_storage_buffer
-                                    ._global_upload_ringbuffers_begin[m_rhi->getCurrentFrameIndex()] +
-                                m_global_render_resource->_storage_buffer
-                                    ._global_upload_ringbuffers_size[m_rhi->getCurrentFrameIndex()]));
-
-                        MeshPerdrawcallStorageBufferObject& perdrawcall_storage_buffer_object =
-                            (*reinterpret_cast<MeshPerdrawcallStorageBufferObject*>(
-                                reinterpret_cast<uintptr_t>(m_global_render_resource->_storage_buffer
-                                                                ._global_upload_ringbuffer_memory_pointer) +
-                                perdrawcall_dynamic_offset));
-                        for (uint32_t i = 0; i < current_instance_count; ++i)
-                        {
-                            perdrawcall_storage_buffer_object.mesh_instances[i].model_matrix =
-                                *mesh_nodes[drawcall_max_instance_count * drawcall_index + i].model_matrix;
-                            perdrawcall_storage_buffer_object.mesh_instances[i].enable_vertex_blending =
-                                mesh_nodes[drawcall_max_instance_count * drawcall_index + i].joint_matrices ? 1.0 :
-                                                                                                              -1.0;
-                        }
-
-                        // per drawcall vertex blending storage buffer
-                        uint32_t per_drawcall_vertex_blending_dynamic_offset;
-                        bool     least_one_enable_vertex_blending = true;
-                        for (uint32_t i = 0; i < current_instance_count; ++i)
-                        {
-                            if (!mesh_nodes[drawcall_max_instance_count * drawcall_index + i].joint_matrices)
-                            {
-                                least_one_enable_vertex_blending = false;
-                                break;
-                            }
-                        }
-                        if (least_one_enable_vertex_blending)
-                        {
-                            per_drawcall_vertex_blending_dynamic_offset =
-                                roundUp(m_global_render_resource->_storage_buffer
-                                            ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()],
-                                        m_global_render_resource->_storage_buffer._min_storage_buffer_offset_alignment);
-                            m_global_render_resource->_storage_buffer
-                                ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()] =
-                                per_drawcall_vertex_blending_dynamic_offset +
-                                sizeof(MeshPerdrawcallVertexBlendingStorageBufferObject);
-                            assert(m_global_render_resource->_storage_buffer
-                                       ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()] <=
-                                   (m_global_render_resource->_storage_buffer
-                                        ._global_upload_ringbuffers_begin[m_rhi->getCurrentFrameIndex()] +
-                                    m_global_render_resource->_storage_buffer
-                                        ._global_upload_ringbuffers_size[m_rhi->getCurrentFrameIndex()]));
-
-                            MeshPerdrawcallVertexBlendingStorageBufferObject&
-                                per_drawcall_vertex_blending_storage_buffer_object =
-                                    (*reinterpret_cast<MeshPerdrawcallVertexBlendingStorageBufferObject*>(
-                                        reinterpret_cast<uintptr_t>(m_global_render_resource->_storage_buffer
-                                                                        ._global_upload_ringbuffer_memory_pointer) +
-                                        per_drawcall_vertex_blending_dynamic_offset));
-                            for (uint32_t i = 0; i < current_instance_count; ++i)
-                            {
-                                if (mesh_nodes[drawcall_max_instance_count * drawcall_index + i].joint_matrices)
-                                {
-                                    for (uint32_t j = 0;
-                                         j < mesh_nodes[drawcall_max_instance_count * drawcall_index + i].joint_count;
-                                         ++j)
-                                    {
-                                        per_drawcall_vertex_blending_storage_buffer_object
-                                            .joint_matrices[s_mesh_vertex_blending_max_joint_count * i + j] =
-                                            mesh_nodes[drawcall_max_instance_count * drawcall_index + i]
-                                                .joint_matrices[j];
-                                    }
-                                }
-                            }
-                        }
-                        else
-                        {
-                            per_drawcall_vertex_blending_dynamic_offset = 0;
-                        }
-
-                        // bind perdrawcall
-                        uint32_t dynamic_offsets[3] = {perframe_dynamic_offset,
-                                                       perdrawcall_dynamic_offset,
-                                                       per_drawcall_vertex_blending_dynamic_offset};
-                        m_rhi->cmdBindDescriptorSetsPFN(m_rhi->getCurrentCommandBuffer(),
-                                                        RHI_PIPELINE_BIND_POINT_GRAPHICS,
-                                                        m_render_pipelines[_render_pipeline_type_mesh_lighting].layout,
-                                                        0,
-                                                        1,
-                                                        &m_descriptor_infos[_mesh_global].descriptor_set,
-                                                        3,
-                                                        dynamic_offsets);
-
-                        m_rhi->cmdDrawIndexedPFN(m_rhi->getCurrentCommandBuffer(),
-                                                 mesh.mesh_index_count,
-                                                 current_instance_count,
-                                                 0,
-                                                 0,
-                                                 0);
-                    }
-                }
-            }
-        }
-
-        m_rhi->popEvent(m_rhi->getCurrentCommandBuffer());
-    }
-
     void MainCameraPass::drawSkybox()
     {
-        uint32_t perframe_dynamic_offset =
-            roundUp(m_global_render_resource->_storage_buffer
-                        ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()],
-                    m_global_render_resource->_storage_buffer._min_storage_buffer_offset_alignment);
-
-        m_global_render_resource->_storage_buffer._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()] =
-            perframe_dynamic_offset + sizeof(MeshPerframeStorageBufferObject);
-        assert(m_global_render_resource->_storage_buffer
-                   ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()] <=
-               (m_global_render_resource->_storage_buffer
-                    ._global_upload_ringbuffers_begin[m_rhi->getCurrentFrameIndex()] +
-                m_global_render_resource->_storage_buffer
-                    ._global_upload_ringbuffers_size[m_rhi->getCurrentFrameIndex()]));
-
-        (*reinterpret_cast<MeshPerframeStorageBufferObject*>(
-            reinterpret_cast<uintptr_t>(
-                m_global_render_resource->_storage_buffer._global_upload_ringbuffer_memory_pointer) +
-            perframe_dynamic_offset)) = m_mesh_perframe_storage_buffer_object;
-
         float color[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
         m_rhi->pushEvent(m_rhi->getCurrentCommandBuffer(), "Skybox", color);
 
@@ -2539,7 +1659,7 @@ namespace Piccolo
                                         1,
                                         &m_descriptor_infos[_skybox].descriptor_set,
                                         1,
-                                        &perframe_dynamic_offset);
+                                        &m_perframe_dynamic_offset);
         m_rhi->cmdDraw(m_rhi->getCurrentCommandBuffer(), 36, 1, 0, 0); // 2 triangles(6 vertex) each face, 6 faces
 
         m_rhi->popEvent(m_rhi->getCurrentCommandBuffer());
@@ -2550,25 +1670,6 @@ namespace Piccolo
         if (!m_is_show_axis)
             return;
 
-        uint32_t perframe_dynamic_offset =
-            roundUp(m_global_render_resource->_storage_buffer
-                        ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()],
-                    m_global_render_resource->_storage_buffer._min_storage_buffer_offset_alignment);
-
-        m_global_render_resource->_storage_buffer._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()] =
-            perframe_dynamic_offset + sizeof(MeshPerframeStorageBufferObject);
-        assert(m_global_render_resource->_storage_buffer
-                   ._global_upload_ringbuffers_end[m_rhi->getCurrentFrameIndex()] <=
-               (m_global_render_resource->_storage_buffer
-                    ._global_upload_ringbuffers_begin[m_rhi->getCurrentFrameIndex()] +
-                m_global_render_resource->_storage_buffer
-                    ._global_upload_ringbuffers_size[m_rhi->getCurrentFrameIndex()]));
-
-        (*reinterpret_cast<MeshPerframeStorageBufferObject*>(
-            reinterpret_cast<uintptr_t>(
-                m_global_render_resource->_storage_buffer._global_upload_ringbuffer_memory_pointer) +
-            perframe_dynamic_offset)) = m_mesh_perframe_storage_buffer_object;
-
         float color[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
         m_rhi->pushEvent(m_rhi->getCurrentCommandBuffer(), "Axis", color);
 
@@ -2577,21 +1678,27 @@ namespace Piccolo
                                   m_render_pipelines[_render_pipeline_type_axis].pipeline);
         m_rhi->cmdSetViewportPFN(m_rhi->getCurrentCommandBuffer(), 0, 1, m_rhi->getSwapchainInfo().viewport);
         m_rhi->cmdSetScissorPFN(m_rhi->getCurrentCommandBuffer(), 0, 1, m_rhi->getSwapchainInfo().scissor);
+        // The gizmo changes while dragging. Keep its data alive until this frame's fence signals.
+        const AxisStorageBufferObject axis {m_visiable_nodes.p_axis_node->model_matrix,
+                                            static_cast<uint32_t>(m_selected_axis)};
+        auto&                         storage = m_global_render_resource->_storage_buffer;
+        const auto offset = storage.reserveFrameBytes(m_rhi->getCurrentFrameIndex(), sizeof(axis), sizeof(axis));
+        std::memcpy(
+            static_cast<uint8_t*>(storage._global_upload_ringbuffer_memory_pointer) + offset, &axis, sizeof(axis));
+        const uint32_t dynamic_offsets[] = {m_perframe_dynamic_offset, offset};
         m_rhi->cmdBindDescriptorSetsPFN(m_rhi->getCurrentCommandBuffer(),
                                         RHI_PIPELINE_BIND_POINT_GRAPHICS,
                                         m_render_pipelines[_render_pipeline_type_axis].layout,
                                         0,
                                         1,
                                         &m_descriptor_infos[_axis].descriptor_set,
-                                        1,
-                                        &perframe_dynamic_offset);
+                                        2,
+                                        dynamic_offsets);
 
-        m_axis_storage_buffer_object.selected_axis = m_selected_axis;
-        m_axis_storage_buffer_object.model_matrix  = m_visiable_nodes.p_axis_node->model_matrix;
-
-        RHIBuffer*     vertex_buffers[3] = {m_visiable_nodes.p_axis_node->ref_mesh->mesh_vertex_position_buffer,
-                                     m_visiable_nodes.p_axis_node->ref_mesh->mesh_vertex_varying_enable_blending_buffer,
-                                     m_visiable_nodes.p_axis_node->ref_mesh->mesh_vertex_varying_buffer};
+        RHIBuffer* vertex_buffers[3] = {
+            m_visiable_nodes.p_axis_node->ref_mesh->mesh_vertex_position_buffer,
+            m_visiable_nodes.p_axis_node->ref_mesh->mesh_vertex_varying_enable_blending_buffer,
+            m_visiable_nodes.p_axis_node->ref_mesh->mesh_vertex_varying_buffer};
         RHIDeviceSize offsets[3]        = {0, 0, 0};
         m_rhi->cmdBindVertexBuffersPFN(m_rhi->getCurrentCommandBuffer(),
                                        0,
@@ -2602,10 +1709,6 @@ namespace Piccolo
                                      m_visiable_nodes.p_axis_node->ref_mesh->mesh_index_buffer,
                                      0,
                                      RHI_INDEX_TYPE_UINT16);
-        (*reinterpret_cast<AxisStorageBufferObject*>(reinterpret_cast<uintptr_t>(
-            m_global_render_resource->_storage_buffer._axis_inefficient_storage_buffer_memory_pointer))) =
-            m_axis_storage_buffer_object;
-
         m_rhi->cmdDrawIndexedPFN(m_rhi->getCurrentCommandBuffer(),
                                  m_visiable_nodes.p_axis_node->ref_mesh->mesh_index_count,
                                  1,
@@ -2615,8 +1718,6 @@ namespace Piccolo
 
         m_rhi->popEvent(m_rhi->getCurrentCommandBuffer());
     }
-
-    RHICommandBuffer* MainCameraPass::getRenderCommandBuffer() { return m_rhi->getCurrentCommandBuffer(); }
 
     void MainCameraPass::setupParticlePass()
     {

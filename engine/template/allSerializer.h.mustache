@@ -3,3 +3,17 @@
 {{#include_headfiles}}
 #include "{{headfile_name}}"
 {{/include_headfiles}}
+
+namespace Piccolo
+{
+    template<typename Base>
+    Base* Serializer::readDerived(const std::string& name, const Json& value)
+    {
+        // Only compatible classes produce branches in each instantiation.
+        {{#class_defines}}if constexpr (std::is_convertible_v<{{class_name}}*, Base*>)
+            if (name == "{{class_name}}")
+                return readNew<{{class_name}}>(value);
+        {{/class_defines}}
+        throw SerializationError("Unknown or incompatible reflected type '" + name + "'");
+    }
+}

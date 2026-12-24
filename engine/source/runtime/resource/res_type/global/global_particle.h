@@ -14,10 +14,10 @@ namespace Piccolo
         GlobalParticleRes() {}
 
         META(Enable)
-        int         m_emit_gap;
-        int         m_emit_count;
-        float       m_time_step;
-        float       m_max_life;
+        int         m_emit_gap {-1};
+        int         m_emit_count {0};
+        float       m_time_step {0.f};
+        float       m_max_life {0.f};
         Vector3     m_gravity;
         std::string m_particle_billboard_texture_path;
         std::string m_piccolo_logo_texture_path;

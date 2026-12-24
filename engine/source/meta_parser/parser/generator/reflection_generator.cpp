@@ -43,40 +43,29 @@ namespace Generator
         include_headfiles.push_back(
             Mustache::data("headfile_name", Utils::makeRelativePath(m_root_path, path).string()));
 
-        std::map<std::string, bool> class_names;
         // class defs
-        for (auto class_temp : schema.classes)
+        for (const auto& class_temp : schema.classes)
         {
-            if (!class_temp->shouldCompile())
-                continue;
-
-            class_names.insert_or_assign(class_temp->getClassName(), false);
-            class_names[class_temp->getClassName()] = true;
-
-            std::vector<std::string>                                   field_names;
             std::map<std::string, std::pair<std::string, std::string>> vector_map;
 
             Mustache::data class_def;
             Mustache::data vector_defines(Mustache::data::type::list);
 
             genClassRenderData(class_temp, class_def);
-            for (auto field : class_temp->m_fields)
+            for (const auto& field : class_temp->m_fields)
             {
-                if (!field->shouldCompile())
-                    continue;
-                field_names.emplace_back(field->m_name);
-                bool is_array = field->m_type.find(vector_prefix) == 0;
+                bool is_array = field.m_type.find(vector_prefix) == 0;
                 if (is_array)
                 {
-                    std::string array_useful_name = field->m_type;
+                    std::string array_useful_name = field.m_type;
 
                     Utils::formatQualifiedName(array_useful_name);
 
-                    std::string item_type = field->m_type;
+                    std::string item_type = field.m_type;
 
                     item_type = Utils::getNameWithoutContainer(item_type);
 
-                    vector_map[field->m_type] = std::make_pair(array_useful_name, item_type);
+                    vector_map[field.m_type] = std::make_pair(array_useful_name, item_type);
                 }
             }
 

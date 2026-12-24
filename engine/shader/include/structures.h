@@ -1,8 +1,8 @@
 struct VulkanMeshInstance
 {
     highp float enable_vertex_blending;
-    highp float _padding_enable_vertex_blending_1;
-    highp float _padding_enable_vertex_blending_2;
+    highp float occlusion_distance;
+    highp float occlusion_radius;
     highp float _padding_enable_vertex_blending_3;
     highp mat4  model_matrix;
 };

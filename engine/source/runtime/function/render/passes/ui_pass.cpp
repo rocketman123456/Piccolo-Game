@@ -13,7 +13,7 @@ namespace Piccolo
 {
     void UIPass::initialize(const RenderPassInitInfo* init_info)
     {
-        RenderPass::initialize(nullptr);
+        RenderPass::initialize(init_info);
         m_scene_view = static_cast<const UIPassInitInfo*>(init_info)->scene_view;
 
         m_framebuffer.render_pass = static_cast<const UIPassInitInfo*>(init_info)->render_pass;
@@ -33,19 +33,31 @@ namespace Piccolo
         init_info.Queue                       = ((VulkanQueue*)rhi->getGraphicsQueue())->getResource();
         init_info.ApiVersion                  = VK_API_VERSION_1_0;
         init_info.DescriptorPoolSize          = 64;
-        init_info.PipelineInfoMain.Subpass    = _main_camera_subpass_ui;
+        init_info.PipelineInfoMain.Subpass    = m_subpass;
         init_info.PipelineInfoMain.RenderPass = ((VulkanRenderPass*)m_framebuffer.render_pass)->getResource();
         init_info.MinImageCount               = 2;
         init_info.ImageCount                  = static_cast<uint32_t>(rhi->m_swapchain_images.size());
         ImGui_ImplVulkan_Init(&init_info);
     }
 
-    void UIPass::draw()
+    void UIPass::beginFrame()
     {
         if (m_window_ui)
         {
             ImGui_ImplVulkan_NewFrame();
             ImGui_ImplGlfw_NewFrame();
+            // GLFW can start with no monitor modes while the display is asleep.
+            // Use the main window until the backend reports real monitor bounds.
+            auto& monitors = ImGui::GetPlatformIO().Monitors;
+            if ((ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) && monitors.empty())
+            {
+                int x, y;
+                glfwGetWindowPos(static_cast<VulkanRHI&>(*m_rhi).m_window, &x, &y);
+                ImGuiPlatformMonitor fallback;
+                fallback.MainPos = fallback.WorkPos = ImVec2(static_cast<float>(x), static_cast<float>(y));
+                fallback.MainSize = fallback.WorkSize = ImGui::GetIO().DisplaySize;
+                monitors.push_back(fallback);
+            }
             ImGui::NewFrame();
 
             auto rhi = std::static_pointer_cast<VulkanRHI>(m_rhi);
@@ -56,7 +68,13 @@ namespace Piccolo
             }
             m_window_ui->setSceneTexture({m_scene_texture, rhi->m_swapchain_extent.width, rhi->m_swapchain_extent.height});
             m_window_ui->preRender();
+        }
+    }
 
+    void UIPass::draw()
+    {
+        if (m_window_ui)
+        {
             float color[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
             m_rhi->pushEvent(m_rhi->getCurrentCommandBuffer(), "ImGUI", color);
 

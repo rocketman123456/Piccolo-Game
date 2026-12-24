@@ -6,14 +6,6 @@
 namespace Piccolo
 {
 
-    struct DebugDrawFrameBufferAttachment
-    {
-        RHIImage* image = nullptr;
-        RHIDeviceMemory* mem = nullptr;
-        RHIImageView* view = nullptr;
-        RHIFormat       format;
-    };
-
     struct DebugDrawFramebuffer
     {
         int           width;
@@ -21,7 +13,6 @@ namespace Piccolo
         RHIRenderPass* render_pass = nullptr;
 
         std::vector<RHIFramebuffer*> framebuffers;
-        std::vector<DebugDrawFrameBufferAttachment> attachments;
     };
 
     struct DebugDrawPipelineBase
@@ -54,7 +45,6 @@ namespace Piccolo
         void recreateAfterSwapchain();
 
     private:
-        void setupAttachments();
         void setupFramebuffer();
         void setupRenderPass();
         void setupDescriptorLayout();

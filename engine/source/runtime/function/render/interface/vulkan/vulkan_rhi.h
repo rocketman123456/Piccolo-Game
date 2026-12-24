@@ -132,8 +132,9 @@ namespace Piccolo
         // command write
         RHICommandBuffer* beginSingleTimeCommands() override;
         void            endSingleTimeCommands(RHICommandBuffer* command_buffer) override;
+        // Returns true when the caller must skip recording and submitting this frame.
         bool prepareBeforePass(std::function<void()> passUpdateAfterRecreateSwapchain) override;
-        void submitRendering(std::function<void()> passUpdateAfterRecreateSwapchain) override;
+        void submitRendering() override;
         void pushEvent(RHICommandBuffer* commond_buffer, const char* name, const float* color) override;
         void popEvent(RHICommandBuffer* commond_buffer) override;
 
@@ -238,7 +239,7 @@ namespace Piccolo
         VkCommandPool        m_command_pools[k_max_frames_in_flight];
         VkCommandBuffer      m_vk_command_buffers[k_max_frames_in_flight];
         VkSemaphore          m_image_available_for_render_semaphores[k_max_frames_in_flight];
-        VkSemaphore          m_image_finished_for_presentation_semaphores[k_max_frames_in_flight];
+        std::vector<VkSemaphore> m_image_finished_for_presentation_semaphores;
         RHISemaphore*        m_image_available_for_texturescopy_semaphores[k_max_frames_in_flight];
         VkFence              m_is_frame_in_flight_fences[k_max_frames_in_flight];
 
@@ -246,8 +247,13 @@ namespace Piccolo
         VkCommandBuffer   m_vk_current_command_buffer;
 
         uint32_t m_current_swapchain_image_index;
+#ifdef __APPLE__
+        uint8_t m_startup_presents {0};
+#endif
 
     private:
+        bool m_swapchain_rebuild_pending {false};
+        int m_framebuffer_width {}, m_framebuffer_height {};
         const std::vector<char const*> m_validation_layers {"VK_LAYER_KHRONOS_validation"};
         uint32_t                       m_vulkan_api_version {VK_API_VERSION_1_0};
 
@@ -271,12 +277,10 @@ namespace Piccolo
         void createAssetAllocator();
 
     public:
-        bool isPointLightShadowEnabled() override;
 
     private:
         bool m_enable_validation_Layers{ true };
         bool m_enable_debug_utils_label{ true };
-        bool m_enable_point_light_shadow{ true };
 
         // used in descriptor pool creation
         uint32_t m_max_vertex_blending_mesh_count{ 256 };

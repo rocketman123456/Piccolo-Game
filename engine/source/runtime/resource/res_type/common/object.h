@@ -7,7 +7,7 @@
 
 namespace Piccolo
 {
-    class Component;
+    // Keep the polymorphic payload unconstructed until an entity and its typed storage exist.
 
     REFLECTION_TYPE(ComponentDefinitionRes)
     CLASS(ComponentDefinitionRes, Fields)
@@ -25,7 +25,7 @@ namespace Piccolo
         REFLECTION_BODY(ObjectDefinitionRes);
 
     public:
-        std::vector<Reflection::ReflectionPtr<Component>> m_components;
+        std::vector<Json> m_components;
     };
 
     REFLECTION_TYPE(ObjectInstanceRes)
@@ -37,6 +37,6 @@ namespace Piccolo
         std::string              m_name;
         std::string              m_definition;
 
-        std::vector<Reflection::ReflectionPtr<Component>> m_instanced_components;
+        std::vector<Json> m_instanced_components;
     };
 } // namespace Piccolo

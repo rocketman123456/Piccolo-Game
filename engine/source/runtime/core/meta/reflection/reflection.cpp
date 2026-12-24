@@ -1,386 +1,220 @@
 #include "reflection.h"
+
+#include <algorithm>
 #include <cstring>
 #include <map>
 
-namespace Piccolo
+namespace Piccolo::Reflection
 {
-    namespace Reflection
+    namespace
     {
-        const char* k_unknown_type = "UnknownType";
-        const char* k_unknown      = "Unknown";
+        constexpr const char* k_unknown_type = "UnknownType";
+        constexpr const char* k_unknown      = "Unknown";
 
-        static std::map<std::string, ClassFunctionTuple*>       m_class_map;
-        static std::multimap<std::string, FieldFunctionTuple*>  m_field_map;
-        static std::multimap<std::string, MethodFunctionTuple*> m_method_map;
-        static std::map<std::string, ArrayFunctionTuple*>       m_array_map;
+        std::map<std::string, std::unique_ptr<ClassFunctionTuple>>       class_map;
+        std::multimap<std::string, std::unique_ptr<FieldFunctionTuple>>  field_map;
+        std::multimap<std::string, std::unique_ptr<MethodFunctionTuple>> method_map;
+        std::map<std::string, std::unique_ptr<ArrayFunctionTuple>>       array_map;
+    } // namespace
 
-        void TypeMetaRegisterinterface::registerToFieldMap(const char* name, FieldFunctionTuple* value)
+    bool TypeMetaRegisterinterface::isRegistered(const std::string& name) { return class_map.count(name) != 0; }
+
+    void TypeMetaRegisterinterface::registerToFieldMap(const char* name, FieldFunctionTuple* value)
+    {
+        field_map.emplace(name, std::unique_ptr<FieldFunctionTuple>(value));
+    }
+
+    void TypeMetaRegisterinterface::registerToMethodMap(const char* name, MethodFunctionTuple* value)
+    {
+        method_map.emplace(name, std::unique_ptr<MethodFunctionTuple>(value));
+    }
+
+    void TypeMetaRegisterinterface::registerToArrayMap(const char* name, ArrayFunctionTuple* value)
+    {
+        array_map.try_emplace(name, std::unique_ptr<ArrayFunctionTuple>(value));
+    }
+
+    void TypeMetaRegisterinterface::registerToClassMap(const char* name, ClassFunctionTuple* value)
+    {
+        class_map.try_emplace(name, std::unique_ptr<ClassFunctionTuple>(value));
+    }
+
+    void TypeMetaRegisterinterface::unregisterAll()
+    {
+        field_map.clear();
+        method_map.clear();
+        class_map.clear();
+        array_map.clear();
+    }
+
+    TypeMeta::TypeMeta(std::string type_name) :
+        m_type_name(std::move(type_name)), m_is_valid(TypeMetaRegisterinterface::isRegistered(m_type_name))
+    {
+        auto [field, fields_end] = field_map.equal_range(m_type_name);
+        for (; field != fields_end; ++field)
+            m_fields.push_back(FieldAccessor(field->second.get()));
+
+        auto [method, methods_end] = method_map.equal_range(m_type_name);
+        for (; method != methods_end; ++method)
+            m_methods.push_back(MethodAccessor(method->second.get()));
+    }
+
+    TypeMeta::TypeMeta() : m_type_name(k_unknown_type), m_is_valid(false) {}
+
+    TypeMeta TypeMeta::newMetaFromName(std::string type_name) { return TypeMeta(std::move(type_name)); }
+
+    bool TypeMeta::newArrayAccessorFromName(std::string array_type_name, ArrayAccessor& accessor)
+    {
+        auto iter = array_map.find(array_type_name);
+        if (iter == array_map.end())
         {
-            m_field_map.insert(std::make_pair(name, value));
-        }
-        void TypeMetaRegisterinterface::registerToMethodMap(const char* name, MethodFunctionTuple* value)
-        {
-            m_method_map.insert(std::make_pair(name, value));
-        }
-        void TypeMetaRegisterinterface::registerToArrayMap(const char* name, ArrayFunctionTuple* value)
-        {
-            if (m_array_map.find(name) == m_array_map.end())
-            {
-                m_array_map.insert(std::make_pair(name, value));
-            }
-            else
-            {
-                delete value;
-            }
-        }
-
-        void TypeMetaRegisterinterface::registerToClassMap(const char* name, ClassFunctionTuple* value)
-        {
-            if (m_class_map.find(name) == m_class_map.end())
-            {
-                m_class_map.insert(std::make_pair(name, value));
-            }
-            else
-            {
-                delete value;
-            }
-        }
-
-        void TypeMetaRegisterinterface::unregisterAll()
-        {
-            for (const auto& itr : m_field_map)
-            {
-                delete itr.second;
-            }
-            m_field_map.clear();
-            for (const auto& itr : m_class_map)
-            {
-                delete itr.second;
-            }
-            m_class_map.clear();
-            for (const auto& itr : m_array_map)
-            {
-                delete itr.second;
-            }
-            m_array_map.clear();
-        }
-
-        TypeMeta::TypeMeta(std::string type_name) : m_type_name(type_name)
-        {
-            m_is_valid = false;
-            m_fields.clear();
-            m_methods.clear();
-
-            auto fileds_iter = m_field_map.equal_range(type_name);
-            while (fileds_iter.first != fileds_iter.second)
-            {
-                FieldAccessor f_field(fileds_iter.first->second);
-                m_fields.emplace_back(f_field);
-                m_is_valid = true;
-
-                ++fileds_iter.first;
-            }
-
-            auto methods_iter = m_method_map.equal_range(type_name);
-            while (methods_iter.first != methods_iter.second)
-            {
-                MethodAccessor f_method(methods_iter.first->second);
-                m_methods.emplace_back(f_method);
-                m_is_valid = true;
-
-                ++methods_iter.first;
-            }
-        }
-
-        TypeMeta::TypeMeta() : m_type_name(k_unknown_type), m_is_valid(false) { m_fields.clear(); m_methods.clear(); }
-
-        TypeMeta TypeMeta::newMetaFromName(std::string type_name)
-        {
-            TypeMeta f_type(type_name);
-            return f_type;
-        }
-
-        bool TypeMeta::newArrayAccessorFromName(std::string array_type_name, ArrayAccessor& accessor)
-        {
-            auto iter = m_array_map.find(array_type_name);
-
-            if (iter != m_array_map.end())
-            {
-                ArrayAccessor new_accessor(iter->second);
-                accessor = new_accessor;
-                return true;
-            }
-
+            accessor = ArrayAccessor();
             return false;
         }
+        accessor = ArrayAccessor(iter->second.get());
+        return true;
+    }
 
-        ReflectionInstance TypeMeta::newFromNameAndJson(std::string type_name, const Json& json_context)
-        {
-            auto iter = m_class_map.find(type_name);
+    ReflectionInstance TypeMeta::newFromNameAndJson(std::string type_name, const Json& json_context)
+    {
+        auto iter = class_map.find(type_name);
+        if (iter == class_map.end())
+            return {};
+        return {TypeMeta(std::move(type_name)), std::get<1>(*iter->second)(json_context)};
+    }
 
-            if (iter != m_class_map.end())
-            {
-                return ReflectionInstance(TypeMeta(type_name), (std::get<1>(*iter->second)(json_context)));
-            }
-            return ReflectionInstance();
-        }
+    Json TypeMeta::writeByName(std::string type_name, void* instance)
+    {
+        auto iter = class_map.find(type_name);
+        if (iter == class_map.end() || !instance)
+            return {};
+        return std::get<2>(*iter->second)(instance);
+    }
 
-        Json TypeMeta::writeByName(std::string type_name, void* instance)
-        {
-            auto iter = m_class_map.find(type_name);
+    std::string TypeMeta::getTypeName() const { return m_type_name; }
 
-            if (iter != m_class_map.end())
-            {
-                return std::get<2>(*iter->second)(instance);
-            }
-            return Json();
-        }
+    int TypeMeta::getFieldsList(FieldAccessor*& out_list)
+    {
+        out_list = new FieldAccessor[m_fields.size()];
+        std::copy(m_fields.begin(), m_fields.end(), out_list);
+        return static_cast<int>(m_fields.size());
+    }
 
-        std::string TypeMeta::getTypeName() { return m_type_name; }
+    int TypeMeta::getMethodsList(MethodAccessor*& out_list)
+    {
+        out_list = new MethodAccessor[m_methods.size()];
+        std::copy(m_methods.begin(), m_methods.end(), out_list);
+        return static_cast<int>(m_methods.size());
+    }
 
-        int TypeMeta::getFieldsList(FieldAccessor*& out_list)
-        {
-            int count = m_fields.size();
-            out_list  = new FieldAccessor[count];
-            for (int i = 0; i < count; ++i)
-            {
-                out_list[i] = m_fields[i];
-            }
-            return count;
-        }
-
-        int TypeMeta::getMethodsList(MethodAccessor*& out_list)
-        {
-            int count = m_methods.size();
-            out_list  = new MethodAccessor[count];
-            for (int i = 0; i < count; ++i)
-            {
-                out_list[i] = m_methods[i];
-            }
-            return count;
-        }
-
-        int TypeMeta::getBaseClassReflectionInstanceList(ReflectionInstance*& out_list, void* instance)
-        {
-            auto iter = m_class_map.find(m_type_name);
-
-            if (iter != m_class_map.end())
-            {
-                return (std::get<0>(*iter->second))(out_list, instance);
-            }
-
+    int TypeMeta::getBaseClassReflectionInstanceList(ReflectionInstance*& out_list, void* instance) const
+    {
+        out_list = nullptr;
+        auto iter = class_map.find(m_type_name);
+        if (iter == class_map.end() || !instance)
             return 0;
-        }
+        return std::get<0>(*iter->second)(out_list, instance);
+    }
 
-        FieldAccessor TypeMeta::getFieldByName(const char* name)
-        {
-            const auto it = std::find_if(m_fields.begin(), m_fields.end(), [&](const auto& i) {
-                return std::strcmp(i.getFieldName(), name) == 0;
-            });
-            if (it != m_fields.end())
-                return *it;
-            return FieldAccessor(nullptr);
-        }
+    FieldAccessor TypeMeta::getFieldByName(const char* name) const
+    {
+        for (const auto& field : m_fields)
+            if (name && std::strcmp(field.getFieldName(), name) == 0)
+                return field;
+        return {};
+    }
 
-        MethodAccessor TypeMeta::getMethodByName(const char* name)
-        {
-            const auto it = std::find_if(m_methods.begin(), m_methods.end(), [&](const auto& i) {
-                return std::strcmp(i.getMethodName(), name) == 0;
-            });
-            if (it != m_methods.end())
-                return *it;
-            return MethodAccessor(nullptr);
-        }
+    MethodAccessor TypeMeta::getMethodByName(const char* name) const
+    {
+        for (const auto& method : m_methods)
+            if (name && std::strcmp(method.getMethodName(), name) == 0)
+                return method;
+        return {};
+    }
 
-        TypeMeta& TypeMeta::operator=(const TypeMeta& dest)
-        {
-            if (this == &dest)
-            {
-                return *this;
-            }
-            m_fields.clear();
-            m_fields = dest.m_fields;
+    FieldAccessor::FieldAccessor() : FieldAccessor(nullptr) {}
 
-            
-            m_methods.clear();
-            m_methods = dest.m_methods;
+    FieldAccessor::FieldAccessor(FieldFunctionTuple* functions) :
+        m_functions(functions),
+        m_field_name(functions ? std::get<3>(*functions)() : k_unknown),
+        m_field_type_name(functions ? std::get<4>(*functions)() : k_unknown_type)
+    {}
 
-            m_type_name = dest.m_type_name;
-            m_is_valid  = dest.m_is_valid;
+    void* FieldAccessor::get(void* instance) const
+    {
+        return m_functions && instance ? std::get<1>(*m_functions)(instance) : nullptr;
+    }
 
-            return *this;
-        }
-        FieldAccessor::FieldAccessor()
-        {
-            m_field_type_name = k_unknown_type;
-            m_field_name      = k_unknown;
-            m_functions       = nullptr;
-        }
+    void FieldAccessor::set(void* instance, void* value) const
+    {
+        if (m_functions && instance && value)
+            std::get<0>(*m_functions)(instance, value);
+    }
 
-        FieldAccessor::FieldAccessor(FieldFunctionTuple* functions) : m_functions(functions)
-        {
-            m_field_type_name = k_unknown_type;
-            m_field_name      = k_unknown;
-            if (m_functions == nullptr)
-            {
-                return;
-            }
+    TypeMeta FieldAccessor::getOwnerTypeMeta() const
+    {
+        return m_functions ? TypeMeta(std::get<2>(*m_functions)()) : TypeMeta();
+    }
 
-            m_field_type_name = (std::get<4>(*m_functions))();
-            m_field_name      = (std::get<3>(*m_functions))();
-        }
+    bool FieldAccessor::getTypeMeta(TypeMeta& field_type) const
+    {
+        field_type = TypeMeta(m_field_type_name);
+        return field_type.isValid();
+    }
 
-        void* FieldAccessor::get(void* instance)
-        {
-            // todo: should check validation
-            return static_cast<void*>((std::get<1>(*m_functions))(instance));
-        }
+    const char* FieldAccessor::getFieldName() const { return m_field_name; }
+    const char* FieldAccessor::getFieldTypeName() const { return m_field_type_name; }
+    bool FieldAccessor::isArrayType() const { return m_functions && std::get<5>(*m_functions)(); }
+    bool FieldAccessor::isReflectionPtr() const { return m_functions && std::get<6>(*m_functions); }
 
-        void FieldAccessor::set(void* instance, void* value)
-        {
-            // todo: should check validation
-            (std::get<0>(*m_functions))(instance, value);
-        }
+    ReflectionInstance FieldAccessor::getPointee(void* instance) const
+    {
+        if (isReflectionPtr())
+            if (auto* field = get(instance))
+                return std::get<6>(*m_functions)(field);
+        return {};
+    }
 
-        TypeMeta FieldAccessor::getOwnerTypeMeta()
-        {
-            // todo: should check validation
-            TypeMeta f_type((std::get<2>(*m_functions))());
-            return f_type;
-        }
+    MethodAccessor::MethodAccessor() : MethodAccessor(nullptr) {}
 
-        bool FieldAccessor::getTypeMeta(TypeMeta& field_type)
-        {
-            TypeMeta f_type(m_field_type_name);
-            field_type = f_type;
-            return f_type.m_is_valid;
-        }
+    MethodAccessor::MethodAccessor(MethodFunctionTuple* functions) :
+        m_functions(functions), m_method_name(functions ? std::get<0>(*functions)() : k_unknown)
+    {}
 
-        const char* FieldAccessor::getFieldName() const { return m_field_name; }
-        const char* FieldAccessor::getFieldTypeName() { return m_field_type_name; }
+    const char* MethodAccessor::getMethodName() const { return m_method_name; }
 
-        bool FieldAccessor::isArrayType()
-        {
-            // todo: should check validation
-            return (std::get<5>(*m_functions))();
-        }
+    void MethodAccessor::invoke(void* instance) const
+    {
+        if (m_functions && instance)
+            std::get<1>(*m_functions)(instance);
+    }
 
-        FieldAccessor& FieldAccessor::operator=(const FieldAccessor& dest)
-        {
-            if (this == &dest)
-            {
-                return *this;
-            }
-            m_functions       = dest.m_functions;
-            m_field_name      = dest.m_field_name;
-            m_field_type_name = dest.m_field_type_name;
-            return *this;
-        }
+    ArrayAccessor::ArrayAccessor() : ArrayAccessor(nullptr) {}
 
-        MethodAccessor::MethodAccessor()
-        {
-            m_method_name = k_unknown;
-            m_functions   = nullptr;
-        }
+    ArrayAccessor::ArrayAccessor(ArrayFunctionTuple* functions) :
+        m_func(functions),
+        m_array_type_name(functions ? std::get<3>(*functions)() : k_unknown_type),
+        m_element_type_name(functions ? std::get<4>(*functions)() : k_unknown_type)
+    {}
 
-        MethodAccessor::MethodAccessor(MethodFunctionTuple* functions) : m_functions(functions)
-        {
-            m_method_name      = k_unknown;
-            if (m_functions == nullptr)
-            {
-                return;
-            }
+    const char* ArrayAccessor::getArrayTypeName() const { return m_array_type_name; }
+    const char* ArrayAccessor::getElementTypeName() const { return m_element_type_name; }
 
-            m_method_name      = (std::get<0>(*m_functions))();
-        }
-        const char* MethodAccessor::getMethodName() const{
-            return (std::get<0>(*m_functions))();
-        }
-        MethodAccessor& MethodAccessor::operator=(const MethodAccessor& dest)
-        {
-            if (this == &dest)
-            {
-                return *this;
-            }
-            m_functions       = dest.m_functions;
-            m_method_name      = dest.m_method_name;
-            return *this;
-        }
-        void MethodAccessor::invoke(void* instance) { (std::get<1>(*m_functions))(instance); }
-        ArrayAccessor::ArrayAccessor() :
-            m_func(nullptr), m_array_type_name("UnKnownType"), m_element_type_name("UnKnownType")
-        {}
+    void ArrayAccessor::set(int index, void* instance, void* element_value) const
+    {
+        if (element_value && index >= 0 && index < getSize(instance))
+            std::get<0>(*m_func)(index, instance, element_value);
+    }
 
-        ArrayAccessor::ArrayAccessor(ArrayFunctionTuple* array_func) : m_func(array_func)
-        {
-            m_array_type_name   = k_unknown_type;
-            m_element_type_name = k_unknown_type;
-            if (m_func == nullptr)
-            {
-                return;
-            }
+    void* ArrayAccessor::get(int index, void* instance) const
+    {
+        if (index < 0 || index >= getSize(instance))
+            return nullptr;
+        return std::get<1>(*m_func)(index, instance);
+    }
 
-            m_array_type_name   = std::get<3>(*m_func)();
-            m_element_type_name = std::get<4>(*m_func)();
-        }
-        const char* ArrayAccessor::getArrayTypeName() { return m_array_type_name; }
-        const char* ArrayAccessor::getElementTypeName() { return m_element_type_name; }
-        void        ArrayAccessor::set(int index, void* instance, void* element_value)
-        {
-            // todo: should check validation
-            size_t count = getSize(instance);
-            // todo: should check validation(index < count)
-            std::get<0> (*m_func)(index, instance, element_value);
-        }
-
-        void* ArrayAccessor::get(int index, void* instance)
-        {
-            // todo: should check validation
-            size_t count = getSize(instance);
-            // todo: should check validation(index < count)
-            return std::get<1>(*m_func)(index, instance);
-        }
-
-        int ArrayAccessor::getSize(void* instance)
-        {
-            // todo: should check validation
-            return std::get<2>(*m_func)(instance);
-        }
-
-        ArrayAccessor& ArrayAccessor::operator=(ArrayAccessor& dest)
-        {
-            if (this == &dest)
-            {
-                return *this;
-            }
-            m_func              = dest.m_func;
-            m_array_type_name   = dest.m_array_type_name;
-            m_element_type_name = dest.m_element_type_name;
-            return *this;
-        }
-
-        ReflectionInstance& ReflectionInstance::operator=(ReflectionInstance& dest)
-        {
-            if (this == &dest)
-            {
-                return *this;
-            }
-            m_instance = dest.m_instance;
-            m_meta     = dest.m_meta;
-
-            return *this;
-        }
-
-        ReflectionInstance& ReflectionInstance::operator=(ReflectionInstance&& dest)
-        {
-            if (this == &dest)
-            {
-                return *this;
-            }
-            m_instance = dest.m_instance;
-            m_meta     = dest.m_meta;
-
-            return *this;
-        }
-    } // namespace Reflection
-} // namespace Piccolo
+    int ArrayAccessor::getSize(void* instance) const
+    {
+        return m_func && instance ? std::get<2>(*m_func)(instance) : 0;
+    }
+} // namespace Piccolo::Reflection

@@ -5,11 +5,16 @@
 #include "runtime/resource/asset_manager/asset_manager.h"
 #include "runtime/resource/config_manager/config_manager.h"
 
+#include "runtime/function/animation/animation_system.h"
 #include "runtime/function/framework/level/level.h"
 #include "runtime/function/global/global_context.h"
+#include "runtime/function/render/render_system.h"
 #include "runtime/function/framework/level/level_debugger.h"
 
 #include "_generated/serializer/all_serializer.h"
+
+#include <exception>
+#include <utility>
 
 namespace Piccolo
 {
@@ -17,146 +22,115 @@ namespace Piccolo
 
     void WorldManager::initialize()
     {
-        m_is_world_loaded   = false;
+        clear();
         m_current_world_url = g_runtime_global_context.m_config_manager->getDefaultWorldUrl();
-
-        //debugger
         m_level_debugger = std::make_shared<LevelDebugger>();
     }
 
     void WorldManager::clear()
     {
-        // unload all loaded levels
-        for (auto level_pair : m_loaded_levels)
-        {
-            level_pair.second->unload();
-        }
-        m_loaded_levels.clear();
-
+        if (m_current_active_level)
+            m_current_active_level->unload();
         m_current_active_level.reset();
-
-        // clear world
+        AnimationManager::clearCache();
         m_current_world_resource.reset();
         m_current_world_url.clear();
-        m_is_world_loaded = false;
-
-        //clear debugger
         m_level_debugger.reset();
     }
 
     void WorldManager::tick(float delta_time)
     {
-        if (!m_is_world_loaded)
-        {
-            loadWorld(m_current_world_url);
-        }
+        if (!m_current_active_level && (m_current_world_url.empty() || !loadWorld(m_current_world_url)))
+            return;
 
-        // tick the active level
-        std::shared_ptr<Level> active_level = m_current_active_level.lock();
-        if (active_level)
-        {
-            active_level->tick(delta_time);
-            m_level_debugger->tick(active_level);
-        }
+        m_current_active_level->tick(delta_time);
+        if (m_level_debugger)
+            m_level_debugger->tick(m_current_active_level);
     }
 
     std::weak_ptr<PhysicsScene> WorldManager::getCurrentActivePhysicsScene() const
     {
-        std::shared_ptr<Level> active_level = m_current_active_level.lock();
-        if (!active_level)
-        {
-            return std::weak_ptr<PhysicsScene>();
-        }
-
-        return active_level->getPhysicsScene();
+        return m_current_active_level ? m_current_active_level->getPhysicsScene() : std::weak_ptr<PhysicsScene> {};
     }
 
     bool WorldManager::loadWorld(const std::string& world_url)
     {
         LOG_INFO("loading world: {}", world_url);
-        WorldRes   world_res;
-        const bool is_world_load_success = g_runtime_global_context.m_asset_manager->loadAsset(world_url, world_res);
-        if (!is_world_load_success)
-        {
+        auto world = std::make_shared<WorldRes>();
+        if (!g_runtime_global_context.m_asset_manager->loadAsset(world_url, *world) ||
+            !switchLevel(world->m_default_level_url))
             return false;
-        }
 
-        m_current_world_resource = std::make_shared<WorldRes>(world_res);
-
-        const bool is_level_load_success = loadLevel(world_res.m_default_level_url);
-        if (!is_level_load_success)
-        {
-            return false;
-        }
-
-        // set the default level to be active level
-        auto iter = m_loaded_levels.find(world_res.m_default_level_url);
-        ASSERT(iter != m_loaded_levels.end());
-
-        m_current_active_level = iter->second;
-
-        m_is_world_loaded = true;
-
+        m_current_world_resource = std::move(world);
         LOG_INFO("world load succeed!");
         return true;
     }
 
-    bool WorldManager::loadLevel(const std::string& level_url)
+    bool WorldManager::switchLevel(const std::string& level_url, const std::string& rendering_profile)
     {
-        std::shared_ptr<Level> level = std::make_shared<Level>();
-        // set current level temporary
-        m_current_active_level       = level;
+        if (level_url.empty())
+            return false;
 
-        const bool is_level_load_success = level->load(level_url);
-        if (is_level_load_success == false)
+        // Components resolve their scene through the active level during activation.
+        // Keep the old level alive until the entire replacement has loaded.
+        const auto previous = m_current_active_level;
+        m_current_active_level = std::make_shared<Level>();
+        // Activation can submit emitters. Keep the old queue and emitter IDs
+        // intact until both the candidate level and its environment are valid.
+        auto& render = g_runtime_global_context.m_render_system;
+        RenderSwapData pending;
+        if (render)
         {
+            std::swap(pending, render->getSwapContext().getLogicSwapData());
+            render->beginMeshPreparation();
+        }
+        // Active animation layers retain their own references during a failed switch.
+        AnimationManager::clearCache();
+        const auto emitter_id = ParticleEmitterIDAllocator::nextID();
+        bool loaded = false;
+        try
+        {
+            loaded = m_current_active_level->load(level_url) &&
+                     (rendering_profile.empty() || (render && render->applyRenderingProfile(rendering_profile)));
+        }
+        catch (const std::exception& error)
+        {
+            LOG_ERROR("Cannot load level {} ({})", level_url, error.what());
+        }
+        if (render)
+            render->finishMeshPreparation(loaded);
+        if (!loaded)
+        {
+            if (!m_current_active_level->getPhysicsScene().expired())
+                m_current_active_level->unload();
+            m_current_active_level = previous;
+            if (render)
+                render->getSwapContext().getLogicSwapData() = std::move(pending);
+            ParticleEmitterIDAllocator::reset(emitter_id);
             return false;
         }
-
-        m_loaded_levels.emplace(level_url, level);
-
+        if (previous)
+        {
+            previous->unload();
+            if (render)
+                render->clearForLevelReloading();
+        }
         return true;
     }
 
-    void WorldManager::reloadCurrentLevel()
+    bool WorldManager::reloadCurrentLevel()
     {
-        auto active_level = m_current_active_level.lock();
-        if (active_level == nullptr)
-        {
-            LOG_WARN("current level is nil");
-            return;
-        }
-
-        const std::string level_url = active_level->getLevelResUrl();
-        active_level->unload();
-        m_loaded_levels.erase(level_url);
-
-        const bool is_load_success = loadLevel(level_url);
-        if (!is_load_success)
-        {
-            LOG_ERROR("load level failed {}", level_url);
-            return;
-        }
-
-        // update the active level instance
-        auto iter = m_loaded_levels.find(level_url);
-        ASSERT(iter != m_loaded_levels.end());
-
-        m_current_active_level = iter->second;
-
-        LOG_INFO("reload current evel succeed");
+        return m_current_active_level && switchLevel(m_current_active_level->getLevelResUrl());
     }
 
-    void WorldManager::saveCurrentLevel()
+    bool WorldManager::saveCurrentLevel(const std::string& project_root)
     {
-        auto active_level = m_current_active_level.lock();
-
-        if (active_level == nullptr)
+        if (!m_current_active_level)
         {
             LOG_ERROR("save level failed, no active level");
-            return;
+            return false;
         }
 
-        active_level->save();
+        return m_current_active_level->save(project_root);
     }
 } // namespace Piccolo

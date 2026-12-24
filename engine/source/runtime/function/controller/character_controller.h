@@ -26,6 +26,7 @@ namespace Piccolo
     {
     public:
         CharacterController(const Capsule& capsule);
+        bool canTraverse(class PhysicsScene& scene, Vector3 from, Vector3 to) const;
         ~CharacterController() = default;
 
         Vector3 move(const Vector3& current_position, const Vector3& displacement) override;

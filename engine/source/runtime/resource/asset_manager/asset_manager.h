@@ -19,31 +19,22 @@ namespace Piccolo
         template<typename AssetType>
         bool loadAsset(const std::string& asset_url, AssetType& out_asset) const
         {
-            // read json file to string
-            std::filesystem::path asset_path = getFullPath(asset_url);
-            std::ifstream asset_json_file(asset_path);
-            if (!asset_json_file)
+            Json asset_json;
+            if (!loadJson(asset_url, asset_json))
+                return false;
+            try
             {
-                LOG_ERROR("open file: {} failed!", asset_path.generic_string());
+                Serializer::read(asset_json, out_asset);
+                return true;
+            }
+            catch (const SerializationError& error)
+            {
+                LOG_ERROR("Cannot decode {} ({})", asset_url, error.what());
                 return false;
             }
-
-            std::stringstream buffer;
-            buffer << asset_json_file.rdbuf();
-            std::string asset_json_text(buffer.str());
-
-            // parse to json object and read to runtime res object
-            std::string error;
-            auto&&      asset_json = Json::parse(asset_json_text, error);
-            if (!error.empty())
-            {
-                LOG_ERROR("parse json file {} failed!", asset_url);
-                return false;
-            }
-
-            Serializer::read(asset_json, out_asset);
-            return true;
         }
+
+        bool loadJson(const std::string& asset_url, Json& asset_json) const;
 
         template<typename AssetType>
         bool saveAsset(const AssetType& out_asset, const std::string& asset_url) const

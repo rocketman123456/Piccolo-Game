@@ -4,36 +4,10 @@
 
 #include "constants.h"
 
-struct DirectionalLight
+layout(std430, set = 0, binding = 0) readonly buffer Camera
 {
-    highp vec3 direction;
-    lowp float _padding_direction;
-    highp vec3 color;
-    lowp float _padding_color;
-};
-
-struct PointLight
-{
-    highp vec3  position;
-    highp float radius;
-    highp vec3  intensity;
-    lowp float  _padding_intensity;
-};
-
-layout(set = 0, binding = 0) readonly buffer _skybox_per_frame
-{
-    highp mat4       proj_view_matrix;
-    highp vec3       camera_position;
-    lowp float       _padding_camera_position;
-    highp vec3       ambient_light;
-    lowp float       _padding_ambient_light;
-    highp uint       point_light_num;
-    uint             _padding_point_light_num_1;
-    uint             _padding_point_light_num_2;
-    uint             _padding_point_light_num_3;
-    PointLight       scene_point_lights[m_max_point_light_count];
-    DirectionalLight scene_directional_light;
-    highp mat4       directional_light_proj_view;
+    highp mat4 proj_view_matrix;
+    highp vec3 camera_position;
 };
 
 layout(location = 0) out vec3 out_UVW;

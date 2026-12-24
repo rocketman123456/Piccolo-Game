@@ -14,6 +14,7 @@ namespace Piccolo
         REFLECTION_BODY(TransformComponent)
 
     public:
+        static constexpr ComponentPhase phase = ComponentPhase::Transform;
         TransformComponent() = default;
 
         void postLoadResource(std::weak_ptr<GObject> parent_object) override;
@@ -28,8 +29,13 @@ namespace Piccolo
 
         void setRotation(const Quaternion& new_rotation);
 
+        const Transform& getAuthoredTransform() const { return m_transform; }
         const Transform& getTransformConst() const { return m_transform_buffer[m_current_index]; }
-        Transform&       getTransform() { return m_transform_buffer[m_next_index]; }
+        Transform&       getTransform()
+        {
+            m_pending = true;
+            return m_transform_buffer[m_next_index];
+        }
 
         Matrix4x4 getMatrix() const { return m_transform_buffer[m_current_index].getMatrix(); }
 
@@ -43,6 +49,9 @@ namespace Piccolo
         Transform m_transform;
 
         Transform m_transform_buffer[2];
+        // Writers may run after the Transform phase. Keep their pending pose
+        // independent of the committed pose observed by this frame's readers.
+        bool      m_pending {true};
         size_t    m_current_index {0};
         size_t    m_next_index {1};
     };

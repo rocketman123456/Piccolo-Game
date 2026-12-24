@@ -1,69 +1,105 @@
 #pragma once
 
-#include "editor/include/axis.h"
-
-#include "runtime/core/math/vector2.h"
-
-#include "runtime/function/framework/object/object.h"
+#include "editor/include/editor_file_service.h"
+#include "editor/include/editor_history.h"
 #include "runtime/function/ui/window_ui.h"
 
-#include "editor/include/editor_file_service.h"
-
-#include <chrono>
-#include <map>
-#include <vector>
+#include <string>
+#include <functional>
 
 namespace Piccolo
 {
-    class PiccoloEditor;
-    class WindowSystem;
-    class RenderSystem;
+    class Level;
+    class GObject;
     class AnimationComponent;
 
-    class EditorUI : public WindowUI
+    class EditorUI final : public WindowUI
     {
     public:
-        EditorUI();
+        std::function<bool(float,float,float,float)> gameOverlay;
+        void initialize(WindowUIInitInfo init_info) override;
+        void preRender() override;
+        void beforeTick();
+        bool canClose();
+        void setSmokeTest(bool enabled, const std::string& target)
+        {
+            m_smoke = enabled;
+            m_smoke_target = target;
+        }
+        bool smokePassed() const { return m_smoke_passed && m_smoke_complete; }
 
     private:
-        void        onFileContentItemClicked(EditorFileNode* node);
-        void        buildEditorFileAssetsUITree(EditorFileNode* node);
-        void        drawAxisToggleButton(const char* string_id, bool check_state, int axis_mode);
-        void        createClassUI(Reflection::ReflectionInstance& instance);
-        void        createLeafNodeUI(Reflection::ReflectionInstance& instance);
-        std::string getLeafUINodeParentLabel();
+        enum class Layout
+        {
+            Saved,
+            Default,
+            Wide
+        };
+        enum class Confirm
+        {
+            None,
+            Delete,
+            Reload,
+            SwitchLevel,
+            Exit
+        };
 
-        void showEditorUI();
-        void showEditorMenu(bool* p_open);
-        void showEditorWorldObjectsWindow(bool* p_open);
-        void showEditorFileContentWindow(bool* p_open);
-        void showEditorGameWindow(bool* p_open);
-        void showEditorDetailWindow(bool* p_open);
+        void drawWorkspace();
+        void drawMenuBar();
+        void drawScene();
+        void drawHierarchy();
+        void drawAssets();
+        void drawInspector();
+        void drawConfirmation();
+        void drawLevelPicker();
+        void requestLevel(const std::string& url);
+        void loadPendingLevel();
+        void drawLevelDetails(const Level& level);
+        void drawObjectDetails(GObject& object);
         void drawAnimation(AnimationComponent& animation);
+        void handleShortcuts();
+        void togglePlay();
+        bool save(bool publish);
+        void requestDelete();
+        void replay(bool redo);
+        void addObject(const EditorFileNode& node);
+        void notify(std::string message, bool error = false);
+        void runSmokeStep();
+        bool modified() const { return m_other_changes || m_history.modified(); }
 
-        void setUIColorStyle();
+        std::string      m_ini_path;
+        Layout           m_layout {Layout::Saved};
+        bool             m_show_hierarchy {true}, m_show_scene {true}, m_show_inspector {true}, m_show_assets {true};
+        bool             m_scene_in_main_window {};
+        bool             m_show_triggers {};
+        bool             m_load_pending {};
+        bool             m_open_picker {};
+        bool             m_focus_scene {};
+        std::string      m_target_level;
+        char             m_level_search[128] {};
+        Confirm          m_confirm {Confirm::None};
+        bool             m_exit_confirmed {};
+        TransformHistory m_history;
+        bool             m_replaying {}, m_other_changes {};
+        std::string      m_status;
+        bool             m_error {};
+        double           m_status_until {};
+        Vector3          m_edit_camera_position {};
+        float            m_edit_fov {};
+        std::weak_ptr<Level> m_camera_level;
 
-    public:
-        virtual void initialize(WindowUIInitInfo init_info) override final;
-        virtual void preRender() override final;
+        char              m_object_search[128] {};
         bool              m_animated_only {};
+        GObjectID         m_last_selection {k_invalid_gobject_id};
+        EditorFileService m_files;
+        double            m_next_scan {};
+        char              m_asset_search[128] {};
+        std::string       m_folder, m_selected_path;
+        bool              m_objects_only {};
 
-    private:
-        std::unordered_map<std::string, std::function<void(std::string, void*)>> m_editor_ui_creator;
-        std::unordered_map<std::string, unsigned int>                            m_new_object_index_map;
-        EditorFileService                                                        m_editor_file_service;
-        std::chrono::time_point<std::chrono::steady_clock>                       m_last_file_tree_update;
-
-        enum class Layout { Saved, Default, Wide };
-        Layout m_layout {Layout::Saved};
-        std::string m_ini_path;
-        bool m_scene_in_main_window {false};
-        bool m_editor_menu_window_open       = true;
-        bool m_asset_window_open             = true;
-        bool m_game_engine_window_open       = true;
-        bool m_file_content_window_open      = true;
-        bool m_detail_window_open            = true;
-        bool m_scene_lights_window_open      = true;
-        bool m_scene_lights_data_window_open = true;
+        std::string m_smoke_origin, m_smoke_target;
+        bool m_smoke {}, m_smoke_passed {}, m_smoke_complete {};
+        int  m_smoke_frame {};
+        int  m_smoke_width {}, m_smoke_height {};
     };
 } // namespace Piccolo

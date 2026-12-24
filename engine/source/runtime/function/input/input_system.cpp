@@ -106,11 +106,15 @@ namespace Piccolo
 
     void InputSystem::onCursorPos(double current_cursor_x, double current_cursor_y)
     {
-        if (g_runtime_global_context.m_window_system->getFocusMode())
+        if (!g_runtime_global_context.m_window_system->getFocusMode())
+            return;
+        // The first sample after capture establishes the new GLFW virtual origin.
+        if (m_have_cursor_position)
         {
-            m_cursor_delta_x = m_last_cursor_x - current_cursor_x;
-            m_cursor_delta_y = m_last_cursor_y - current_cursor_y;
+            m_cursor_delta_x += m_last_cursor_x - current_cursor_x;
+            m_cursor_delta_y += m_last_cursor_y - current_cursor_y;
         }
+        m_have_cursor_position = true;
         m_last_cursor_x = current_cursor_x;
         m_last_cursor_y = current_cursor_y;
     }
@@ -127,6 +131,7 @@ namespace Piccolo
 
         if (window_size[0] < 1 || window_size[1] < 1)
         {
+            m_cursor_delta_yaw = m_cursor_delta_pitch = Radian(0.f);
             return;
         }
 
@@ -151,6 +156,10 @@ namespace Piccolo
                                                    std::placeholders::_2,
                                                    std::placeholders::_3,
                                                    std::placeholders::_4));
+        window_system->registerOnResetFunc([this] {
+            clear();
+            m_have_cursor_position = false;
+        });
         window_system->registerOnCursorPosFunc(
             std::bind(&InputSystem::onCursorPos, this, std::placeholders::_1, std::placeholders::_2));
     }

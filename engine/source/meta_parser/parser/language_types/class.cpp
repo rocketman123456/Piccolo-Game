@@ -1,54 +1,32 @@
-#include "common/precompiled.h"
-
 #include "class.h"
 
-BaseClass::BaseClass(const Cursor& cursor) : name(Utils::getTypeNameWithoutNamespace(cursor.getType())) {}
-
-Class::Class(const Cursor& cursor, const Namespace& current_namespace) :
-    TypeInfo(cursor, current_namespace), m_name(cursor.getDisplayName()),
-    m_qualified_name(Utils::getTypeNameWithoutNamespace(cursor.getType())),
-    m_display_name(Utils::getNameWithoutFirstM(m_qualified_name))
+Class::Class(const AstNode& declaration, const MetaInfo& meta) :
+    m_name(declaration["name"].string_value()), m_serialize(meta.hasFields())
 {
-    Utils::replaceAll(m_name, " ", "");
-    Utils::replaceAll(m_name, "Piccolo::", "");
+    for (const auto& base : declaration["bases"].array_items())
+        m_base_classes.emplace_back(base["type"]["qualType"].string_value());
 
-    for (auto& child : cursor.getChildren())
+    for (const auto& child : declaration["inner"].array_items())
     {
-        switch (child.getKind())
-        {
-            case CXCursor_CXXBaseSpecifier: {
-                auto base_class = new BaseClass(child);
+        const auto& kind = child["kind"].string_value();
+        if (child["isImplicit"].bool_value() || (kind != "FieldDecl" && kind != "CXXMethodDecl"))
+            continue;
 
-                m_base_classes.emplace_back(base_class);
-            }
-            break;
-            // field
-            case CXCursor_FieldDecl:
-                m_fields.emplace_back(new Field(child, current_namespace, this));
-                break;
-            // method
-            case CXCursor_CXXMethod:
-                m_methods.emplace_back(new Method(child, current_namespace, this));
-            default:
-                break;
+        const bool method = kind == "CXXMethodDecl";
+        if (!meta.includes(MetaInfo(child), method))
+            continue;
+
+        auto name = child["name"].string_value();
+        if (method)
+        {
+            m_methods.emplace_back(name);
+            continue;
         }
+        auto type = child["type"]["qualType"].string_value();
+        if (type.empty() || name.empty())
+            throw std::runtime_error("Missing reflected field type or name in " + m_name);
+        Utils::replaceAll(type, " ", "");
+        Utils::replaceAll(type, "Piccolo::", "");
+        m_fields.push_back({name, type, Utils::getNameWithoutFirstM(name)});
     }
 }
-
-bool Class::shouldCompile(void) const { return shouldCompileFields()|| shouldCompileMethods(); }
-
-bool Class::shouldCompileFields(void) const
-{
-    return m_meta_data.getFlag(NativeProperty::All) || m_meta_data.getFlag(NativeProperty::Fields) ||
-           m_meta_data.getFlag(NativeProperty::WhiteListFields);
-}
-
-bool Class::shouldCompileMethods(void) const{
-    
-    return m_meta_data.getFlag(NativeProperty::All) || m_meta_data.getFlag(NativeProperty::Methods) ||
-           m_meta_data.getFlag(NativeProperty::WhiteListMethods);
-}
-
-std::string Class::getClassName(void) { return m_name; }
-
-bool Class::isAccessible(void) const { return m_enabled; }

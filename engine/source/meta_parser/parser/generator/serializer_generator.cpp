@@ -46,7 +46,7 @@ namespace Generator
             // deal base class
             for (int index = 0; index < class_temp->m_base_classes.size(); ++index)
             {
-                auto include_file = m_get_include_func(class_temp->m_base_classes[index]->name);
+                auto include_file = m_get_include_func(class_temp->m_base_classes[index]);
                 if (!include_file.empty())
                 {
                     auto include_file_base = processFileName(include_file);
@@ -57,14 +57,12 @@ namespace Generator
                     }
                 }
             }
-            for (auto field : class_temp->m_fields)
+            for (const auto& field : class_temp->m_fields)
             {
-                if (!field->shouldCompile())
-                    continue;
                 // deal vector
-                if (field->m_type.find("std::vector") == 0)
+                if (field.m_type.find("std::vector") == 0)
                 {
-                    auto include_file = m_get_include_func(field->m_name);
+                    auto include_file = m_get_include_func(field.m_name);
                     if (!include_file.empty())
                     {
                         auto include_file_base = processFileName(include_file);

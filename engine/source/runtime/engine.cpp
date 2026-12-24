@@ -5,6 +5,7 @@
 #include "runtime/core/meta/reflection/reflection_register.h"
 
 #include "runtime/function/framework/world/world_manager.h"
+#include "runtime/function/audio/audio_system.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/input/input_system.h"
 #include "runtime/function/particle/particle_manager.h"
@@ -68,7 +69,11 @@ namespace Piccolo
 
     bool PiccoloEngine::tickOneFrame(float delta_time)
     {
-        g_runtime_global_context.m_window_system->pollEvents();
+        auto& window = *g_runtime_global_context.m_window_system;
+        window.pollEvents();
+        // An iconified surface may retain its size but stop supplying images.
+        if (window.shouldClose() && glfwGetWindowAttrib(window.getWindow(), GLFW_ICONIFIED))
+            return false;
         delta_time = std::clamp(delta_time, 0.000001f, 0.1f);
         logicalTick(delta_time);
         calculateFPS(delta_time);
@@ -79,6 +84,17 @@ namespace Piccolo
 
         rendererTick(delta_time);
 
+        // Use the active render view for both the editor and the motor camera.
+        if (auto& audio = g_runtime_global_context.m_audio_system; audio && audio->isInitialized())
+        {
+            const auto camera = g_runtime_global_context.m_render_system->getRenderCamera();
+            const auto view = camera->getViewMatrix();
+            audio->setListener(camera->position(),
+                               {-view[2][0], -view[2][1], -view[2][2]},
+                               {view[1][0], view[1][1], view[1][2]});
+            audio->tick();
+        }
+
 #ifdef ENABLE_PHYSICS_DEBUG_RENDERER
         g_runtime_global_context.m_physics_manager->renderPhysicsWorld(delta_time);
 #endif
@@ -87,8 +103,7 @@ namespace Piccolo
             g_runtime_global_context.m_window_system->setTitle(
                 std::string("Piccolo - " + std::to_string(getFPS()) + " FPS").c_str());
 
-        const bool should_window_close = g_runtime_global_context.m_window_system->shouldClose();
-        return !should_window_close;
+        return !window.shouldClose();
     }
 
     void PiccoloEngine::logicalTick(float delta_time)

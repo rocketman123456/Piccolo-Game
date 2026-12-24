@@ -3,10 +3,9 @@
 
 #include "runtime/function/render/passes/color_grading_pass.h"
 #include "runtime/function/render/passes/combine_ui_pass.h"
-#include "runtime/function/render/passes/directional_light_pass.h"
+#include "runtime/function/render/passes/shadow_pass.h"
 #include "runtime/function/render/passes/main_camera_pass.h"
 #include "runtime/function/render/passes/pick_pass.h"
-#include "runtime/function/render/passes/point_light_pass.h"
 #include "runtime/function/render/passes/tone_mapping_pass.h"
 #include "runtime/function/render/passes/ui_pass.h"
 #include "runtime/function/render/passes/particle_pass.h"
@@ -19,9 +18,9 @@ namespace Piccolo
 {
     void RenderPipeline::initialize(RenderPipelineInitInfo init_info)
     {
-        m_point_light_shadow_pass = std::make_shared<PointLightShadowPass>();
-        m_directional_light_pass  = std::make_shared<DirectionalLightShadowPass>();
-        m_main_camera_pass        = std::make_shared<MainCameraPass>();
+        m_point_light_shadow_pass = std::make_shared<ShadowPass>(ShadowPass::Light::Point);
+        m_directional_light_pass  = std::make_shared<ShadowPass>(ShadowPass::Light::Directional);
+        m_main_camera_pass        = std::make_shared<MainCameraPass>(init_info.enable_fxaa || init_info.dynamic_fxaa);
         m_tone_mapping_pass       = std::make_shared<ToneMappingPass>();
         m_color_grading_pass      = std::make_shared<ColorGradingPass>();
         m_ui_pass                 = std::make_shared<UIPass>();
@@ -49,209 +48,217 @@ namespace Piccolo
         m_directional_light_pass->initialize(nullptr);
 
         std::shared_ptr<MainCameraPass> main_camera_pass = std::static_pointer_cast<MainCameraPass>(m_main_camera_pass);
-        std::shared_ptr<RenderPass>     _main_camera_pass = std::static_pointer_cast<RenderPass>(m_main_camera_pass);
-        std::shared_ptr<ParticlePass> particle_pass = std::static_pointer_cast<ParticlePass>(m_particle_pass);
+        const auto&                     graph            = main_camera_pass->graph();
+        std::shared_ptr<ParticlePass>   particle_pass    = std::static_pointer_cast<ParticlePass>(m_particle_pass);
 
-        ParticlePassInitInfo particle_init_info{};
+        ParticlePassInitInfo particle_init_info {};
+        particle_init_info.subpass            = graph.subpass(_main_camera_subpass_forward_lighting);
         particle_init_info.m_particle_manager = g_runtime_global_context.m_particle_manager;
         m_particle_pass->initialize(&particle_init_info);
 
         main_camera_pass->m_point_light_shadow_color_image_view =
-            std::static_pointer_cast<RenderPass>(m_point_light_shadow_pass)->getFramebufferImageViews()[0];
+            static_cast<ShadowPass&>(*m_point_light_shadow_pass).shadowView();
         main_camera_pass->m_directional_light_shadow_color_image_view =
-            std::static_pointer_cast<RenderPass>(m_directional_light_pass)->m_framebuffer.attachments[0].view;
+            static_cast<ShadowPass&>(*m_directional_light_pass).shadowView();
 
-        MainCameraPassInitInfo main_camera_init_info;
-        main_camera_init_info.enble_fxaa = init_info.enable_fxaa;
         main_camera_pass->setParticlePass(particle_pass);
-        m_main_camera_pass->initialize(&main_camera_init_info);
+        m_main_camera_pass->initialize(nullptr);
 
         std::static_pointer_cast<ParticlePass>(m_particle_pass)->setupParticlePass();
 
-        std::vector<RHIDescriptorSetLayout*> descriptor_layouts = _main_camera_pass->getDescriptorSetLayouts();
-        std::static_pointer_cast<PointLightShadowPass>(m_point_light_shadow_pass)
+        std::vector<RHIDescriptorSetLayout*> descriptor_layouts = main_camera_pass->getDescriptorSetLayouts();
+        std::static_pointer_cast<ShadowPass>(m_point_light_shadow_pass)
             ->setPerMeshLayout(descriptor_layouts[MainCameraPass::LayoutType::_per_mesh]);
-        std::static_pointer_cast<DirectionalLightShadowPass>(m_directional_light_pass)
+        std::static_pointer_cast<ShadowPass>(m_directional_light_pass)
             ->setPerMeshLayout(descriptor_layouts[MainCameraPass::LayoutType::_per_mesh]);
 
         m_point_light_shadow_pass->postInitialize();
         m_directional_light_pass->postInitialize();
 
-        ToneMappingPassInitInfo tone_mapping_init_info;
-        tone_mapping_init_info.render_pass = _main_camera_pass->getRenderPass();
-        tone_mapping_init_info.input_attachment =
-            _main_camera_pass->getFramebufferImageViews()[_main_camera_pass_backup_buffer_odd];
-        m_tone_mapping_pass->initialize(&tone_mapping_init_info);
-
-        ColorGradingPassInitInfo color_grading_init_info;
-        color_grading_init_info.render_pass = _main_camera_pass->getRenderPass();
-        color_grading_init_info.input_attachment =
-            _main_camera_pass->getFramebufferImageViews()[_main_camera_pass_backup_buffer_even];
-        m_color_grading_pass->initialize(&color_grading_init_info);
-
-        UIPassInitInfo ui_init_info;
-        ui_init_info.render_pass = _main_camera_pass->getRenderPass();
-        ui_init_info.scene_view = _main_camera_pass->getFramebufferImageViews()[_main_camera_pass_backup_buffer_odd];
-        m_ui_pass->initialize(&ui_init_info);
-
-        CombineUIPassInitInfo combine_ui_init_info;
-        combine_ui_init_info.render_pass = _main_camera_pass->getRenderPass();
-        combine_ui_init_info.scene_input_attachment =
-            _main_camera_pass->getFramebufferImageViews()[_main_camera_pass_backup_buffer_odd];
-        combine_ui_init_info.ui_input_attachment =
-            _main_camera_pass->getFramebufferImageViews()[_main_camera_pass_post_process_buffer_even];
-        m_combine_ui_pass->initialize(&combine_ui_init_info);
-
-        PickPassInitInfo pick_init_info;
-        pick_init_info.per_mesh_layout = descriptor_layouts[MainCameraPass::LayoutType::_per_mesh];
-        m_pick_pass->initialize(&pick_init_info);
-
-        FXAAPassInitInfo fxaa_init_info;
-        fxaa_init_info.render_pass = _main_camera_pass->getRenderPass();
-        fxaa_init_info.input_attachment =
-            _main_camera_pass->getFramebufferImageViews()[_main_camera_pass_post_process_buffer_odd];
-        m_fxaa_pass->initialize(&fxaa_init_info);
-
-    }
-
-    void RenderPipeline::forwardRender(std::shared_ptr<RHI> rhi, std::shared_ptr<RenderResourceBase> render_resource)
-    {
-        VulkanRHI*      vulkan_rhi      = static_cast<VulkanRHI*>(rhi.get());
-        RenderResource* vulkan_resource = static_cast<RenderResource*>(render_resource.get());
-
-        vulkan_resource->resetRingBufferOffset(vulkan_rhi->m_current_frame_index);
-
-        vulkan_rhi->waitForFences();
-
-        vulkan_rhi->resetCommandPool();
-
-        bool recreate_swapchain =
-            vulkan_rhi->prepareBeforePass(std::bind(&RenderPipeline::passUpdateAfterRecreateSwapchain, this));
-        if (recreate_swapchain)
+        const auto init_post_process = [&](uint32_t id, auto& info, RenderPassBase& pass) {
+            info.render_pass      = main_camera_pass->getRenderPass();
+            info.subpass          = graph.subpass(id);
+            info.input_attachment = main_camera_pass->inputView(id);
+            pass.initialize(&info);
+        };
+        ToneMappingPassInitInfo tone {};
+        init_post_process(_main_camera_subpass_tone_mapping, tone, *m_tone_mapping_pass);
+        ColorGradingPassInitInfo grade {};
+        init_post_process(_main_camera_subpass_color_grading, grade, *m_color_grading_pass);
+        if (graph.contains(_main_camera_subpass_fxaa))
         {
-            return;
+            FXAAPassInitInfo fxaa {};
+            fxaa.allow_bypass = init_info.dynamic_fxaa;
+            init_post_process(_main_camera_subpass_fxaa, fxaa, *m_fxaa_pass);
+            static_cast<FXAAPass&>(*m_fxaa_pass).setEnabled(init_info.enable_fxaa);
         }
 
-        static_cast<DirectionalLightShadowPass*>(m_directional_light_pass.get())->draw();
+        UIPassInitInfo ui {};
+        ui.render_pass = main_camera_pass->getRenderPass();
+        ui.subpass     = graph.subpass(_main_camera_subpass_ui);
+        ui.scene_view  = main_camera_pass->sceneView();
+        m_ui_pass->initialize(&ui);
 
-        static_cast<PointLightShadowPass*>(m_point_light_shadow_pass.get())->draw();
+        CombineUIPassInitInfo combine {};
+        combine.render_pass            = main_camera_pass->getRenderPass();
+        combine.subpass                = graph.subpass(_main_camera_subpass_combine_ui);
+        combine.scene_input_attachment = main_camera_pass->sceneView();
+        combine.ui_input_attachment    = main_camera_pass->inputView(_main_camera_subpass_combine_ui, 1);
+        m_combine_ui_pass->initialize(&combine);
 
-        ColorGradingPass& color_grading_pass = *(static_cast<ColorGradingPass*>(m_color_grading_pass.get()));
-        FXAAPass&         fxaa_pass          = *(static_cast<FXAAPass*>(m_fxaa_pass.get()));
-        ToneMappingPass&  tone_mapping_pass  = *(static_cast<ToneMappingPass*>(m_tone_mapping_pass.get()));
-        UIPass&           ui_pass            = *(static_cast<UIPass*>(m_ui_pass.get()));
-        CombineUIPass&    combine_ui_pass    = *(static_cast<CombineUIPass*>(m_combine_ui_pass.get()));
-        ParticlePass&     particle_pass      = *(static_cast<ParticlePass*>(m_particle_pass.get()));
-
-        static_cast<ParticlePass*>(m_particle_pass.get())
-            ->setRenderCommandBufferHandle(
-                static_cast<MainCameraPass*>(m_main_camera_pass.get())->getRenderCommandBuffer());
-
-        static_cast<MainCameraPass*>(m_main_camera_pass.get())
-            ->drawForward(color_grading_pass,
-                          fxaa_pass,
-                          tone_mapping_pass,
-                          ui_pass,
-                          combine_ui_pass,
-                          particle_pass,
-                          vulkan_rhi->m_current_swapchain_image_index);
-
-        
-        g_runtime_global_context.m_debugdraw_manager->draw(vulkan_rhi->m_current_swapchain_image_index);
-
-        vulkan_rhi->submitRendering(std::bind(&RenderPipeline::passUpdateAfterRecreateSwapchain, this));
-        ui_pass.renderPlatformWindows();
-        static_cast<ParticlePass*>(m_particle_pass.get())->copyNormalAndDepthImage();
-        static_cast<ParticlePass*>(m_particle_pass.get())->simulate();
+        PickPassInitInfo pick {};
+        pick.per_mesh_layout = descriptor_layouts[MainCameraPass::LayoutType::_per_mesh];
+        m_pick_pass->initialize(&pick);
+        buildGraphs(init_info);
     }
 
-    void RenderPipeline::deferredRender(std::shared_ptr<RHI> rhi, std::shared_ptr<RenderResourceBase> render_resource)
+    void RenderPipeline::buildGraphs(const RenderPipelineInitInfo& info)
     {
-        VulkanRHI*      vulkan_rhi      = static_cast<VulkanRHI*>(rhi.get());
-        RenderResource* vulkan_resource = static_cast<RenderResource*>(render_resource.get());
+        using R = FrameResource;
+        auto& rhi = static_cast<VulkanRHI&>(*m_rhi);
+        auto& ui = static_cast<UIPass&>(*m_ui_pass);
+        auto& particles = static_cast<ParticlePass&>(*m_particle_pass);
+        auto& pick = static_cast<PickPass&>(*m_pick_pass);
+        auto& camera = static_cast<MainCameraPass&>(*m_main_camera_pass);
+        auto& directional = static_cast<ShadowPass&>(*m_directional_light_pass);
+        auto& point = static_cast<ShadowPass&>(*m_point_light_shadow_pass);
+        auto resource = std::static_pointer_cast<RenderResource>(info.render_resource);
 
-        vulkan_resource->resetRingBufferOffset(vulkan_rhi->m_current_frame_index);
+        // A pick is requested between frames. Draw from the last presented
+        // visibility set without acquiring or advancing the swapchain.
+        m_pick_graph = std::make_unique<FrameGraph>(std::vector<FrameGraph::Pass> {
+            {"Pick IDs", {}, {R::PickIds}, [&pick, resource] {
+                pick.preparePassData(resource);
+                pick.drawIds();
+                return true;
+            }, [&pick] { pick.recreateFramebuffer(); }},
+            {"Read pixel", {R::PickIds}, {R::PickResult}, [this, &pick] {
+                m_pick_result = pick.readId(m_pick_uv);
+                return true;
+            }}
+        }, std::vector<R> {R::PickResult});
 
-        vulkan_rhi->waitForFences();
+        std::vector<FrameGraph::Pass> passes {
+            {"Acquire", {}, {R::AcquiredImage}, [this, &rhi, resource] {
+                rhi.prepareContext();
+                rhi.waitForFences();
+                resource->resetRingBufferOffset(rhi.m_current_frame_index);
+                rhi.resetCommandPool();
+                return !rhi.prepareBeforePass([this] {
+                    m_frame_graph->resize();
+                    m_pick_graph->resize();
+                });
+            }},
+            {"Layout", {R::AcquiredImage}, {R::Viewport}, [&ui] {
+                ui.beginFrame();
+                return true;
+            }, [&ui] { ui.releaseSceneTexture(); }},
+            {"Visibility", {R::Viewport}, {R::VisibleScene}, [resource, scene=info.scene, view=info.camera, &camera] {
+                resource->updatePerFrameBuffer(scene, view);
+                scene->updateVisibleObjects(resource, view);
+                camera.preparePassData(resource);
+                return true;
+            }},
+            {"Directional shadow", {R::VisibleScene}, {R::DirectionalShadow}, [&directional] {
+                directional.draw();
+                return true;
+            }},
+            {"Point shadows", {R::VisibleScene}, {R::PointShadow}, [&point] {
+                point.draw();
+                return true;
+            }},
+            {"Main camera", {R::DirectionalShadow, R::PointShadow, R::AcquiredImage, R::VisibleScene},
+             {R::SceneColor, R::Depth, R::Normals, R::Composite}, [this, &rhi, &camera, &particles, &ui, resource] {
+                particles.preparePassData(resource);
+                camera.drawFrame(rhi.m_current_swapchain_image_index,
+                                 m_type == RENDER_PIPELINE_TYPE::DEFERRED_PIPELINE,
+                                 static_cast<ToneMappingPass&>(*m_tone_mapping_pass),
+                                 static_cast<ColorGradingPass&>(*m_color_grading_pass),
+                                 static_cast<FXAAPass&>(*m_fxaa_pass),
+                                 ui, static_cast<CombineUIPass&>(*m_combine_ui_pass));
+                return true;
+            }, [this] { rebuildCameraTargets(); }},
+            {"Debug overlays", {R::Composite, R::Depth}, {R::DebugColor, R::DebugDepth}, [this, &rhi, resource] {
+                auto& debug = *g_runtime_global_context.m_debugdraw_manager;
+                debug.preparePassData(resource);
+                debug.tick(m_delta_time);
+                debug.draw(rhi.m_current_swapchain_image_index);
+                return true;
+            }, [] { g_runtime_global_context.m_debugdraw_manager->updateAfterRecreateSwapchain(); }},
+            {"Submit and present", {R::DebugColor}, {R::Submitted}, [&rhi] {
+                rhi.submitRendering();
+                return true;
+            }},
+            {"Platform windows", {R::Submitted, R::SceneColor}, {R::PlatformWindows}, [&ui] {
+                ui.renderPlatformWindows();
+                return true;
+            }},
+            // The graphics submit always signals the copy semaphore. Consume it
+            // even for an empty simulation and wait for secondary scene readers.
+            {"Particle collisions", {R::Submitted, R::PlatformWindows, R::DebugDepth, R::Normals},
+             {R::CollisionImages}, [&particles] {
+                particles.copyNormalAndDepthImage();
+                return true;
+            }, [&particles] { particles.updateAfterFramebufferRecreate(); }},
+            {"Simulate particles", {R::CollisionImages}, {R::NextParticles}, [&particles] {
+                if (particles.needsSimulation())
+                    particles.simulate();
+                return true;
+            }}
+        };
+        m_frame_graph = std::make_unique<FrameGraph>(std::move(passes), std::vector<R> {R::Submitted, R::PlatformWindows, R::NextParticles});
+    }
 
-        vulkan_rhi->resetCommandPool();
-
-        bool recreate_swapchain =
-            vulkan_rhi->prepareBeforePass(std::bind(&RenderPipeline::passUpdateAfterRecreateSwapchain, this));
-        if (recreate_swapchain)
-        {
-            return;
-        }
-
-        static_cast<DirectionalLightShadowPass*>(m_directional_light_pass.get())->draw();
-
-        static_cast<PointLightShadowPass*>(m_point_light_shadow_pass.get())->draw();
-
-        ColorGradingPass& color_grading_pass = *(static_cast<ColorGradingPass*>(m_color_grading_pass.get()));
-        FXAAPass&         fxaa_pass          = *(static_cast<FXAAPass*>(m_fxaa_pass.get()));
-        ToneMappingPass&  tone_mapping_pass  = *(static_cast<ToneMappingPass*>(m_tone_mapping_pass.get()));
-        UIPass&           ui_pass            = *(static_cast<UIPass*>(m_ui_pass.get()));
-        CombineUIPass&    combine_ui_pass    = *(static_cast<CombineUIPass*>(m_combine_ui_pass.get()));
-        ParticlePass&     particle_pass      = *(static_cast<ParticlePass*>(m_particle_pass.get()));
-
-        static_cast<ParticlePass*>(m_particle_pass.get())
-            ->setRenderCommandBufferHandle(
-                static_cast<MainCameraPass*>(m_main_camera_pass.get())->getRenderCommandBuffer());
-
-        static_cast<MainCameraPass*>(m_main_camera_pass.get())
-            ->draw(color_grading_pass,
-                   fxaa_pass,
-                   tone_mapping_pass,
-                   ui_pass,
-                   combine_ui_pass,
-                   particle_pass,
-                   vulkan_rhi->m_current_swapchain_image_index);
-                   
-        g_runtime_global_context.m_debugdraw_manager->draw(vulkan_rhi->m_current_swapchain_image_index);
-
-        vulkan_rhi->submitRendering(std::bind(&RenderPipeline::passUpdateAfterRecreateSwapchain, this));
-        ui_pass.renderPlatformWindows();
-        static_cast<ParticlePass*>(m_particle_pass.get())->copyNormalAndDepthImage();
-        static_cast<ParticlePass*>(m_particle_pass.get())->simulate();
+    void RenderPipeline::render(RENDER_PIPELINE_TYPE type, float delta_time)
+    {
+        m_type = type;
+        m_delta_time = delta_time;
+        m_can_pick = false;
+        m_can_pick = m_frame_graph->execute();
     }
 
     void RenderPipeline::clear()
     {
+        m_can_pick = false;
+        m_pick_graph.reset();
+        m_frame_graph.reset();
+        if (m_particle_pass)
+            static_cast<ParticlePass&>(*m_particle_pass).clearForLevelReloading(0);
         if (m_ui_pass)
-            static_cast<UIPass*>(m_ui_pass.get())->shutdown();
+            static_cast<UIPass&>(*m_ui_pass).shutdown();
     }
 
-    void RenderPipeline::passUpdateAfterRecreateSwapchain()
+    void RenderPipeline::refreshEnvironment(std::optional<bool> enable_fxaa)
     {
-        MainCameraPass&   main_camera_pass   = *(static_cast<MainCameraPass*>(m_main_camera_pass.get()));
-        ColorGradingPass& color_grading_pass = *(static_cast<ColorGradingPass*>(m_color_grading_pass.get()));
-        FXAAPass&         fxaa_pass          = *(static_cast<FXAAPass*>(m_fxaa_pass.get()));
-        ToneMappingPass&  tone_mapping_pass  = *(static_cast<ToneMappingPass*>(m_tone_mapping_pass.get()));
-        CombineUIPass&    combine_ui_pass    = *(static_cast<CombineUIPass*>(m_combine_ui_pass.get()));
-        PickPass&         pick_pass          = *(static_cast<PickPass*>(m_pick_pass.get()));
-        ParticlePass&     particle_pass      = *(static_cast<ParticlePass*>(m_particle_pass.get()));
-
-        auto& ui_pass = *static_cast<UIPass*>(m_ui_pass.get());
-        ui_pass.releaseSceneTexture();
-        main_camera_pass.updateAfterFramebufferRecreate();
-        ui_pass.setSceneView(main_camera_pass.getFramebufferImageViews()[_main_camera_pass_backup_buffer_odd]);
-        tone_mapping_pass.updateAfterFramebufferRecreate(
-            main_camera_pass.getFramebufferImageViews()[_main_camera_pass_backup_buffer_odd]);
-        color_grading_pass.updateAfterFramebufferRecreate(
-            main_camera_pass.getFramebufferImageViews()[_main_camera_pass_backup_buffer_even]);
-        fxaa_pass.updateAfterFramebufferRecreate(
-            main_camera_pass.getFramebufferImageViews()[_main_camera_pass_post_process_buffer_odd]);
-        combine_ui_pass.updateAfterFramebufferRecreate(
-            main_camera_pass.getFramebufferImageViews()[_main_camera_pass_backup_buffer_odd],
-            main_camera_pass.getFramebufferImageViews()[_main_camera_pass_post_process_buffer_even]);
-        pick_pass.recreateFramebuffer();
-        particle_pass.updateAfterFramebufferRecreate();
-        g_runtime_global_context.m_debugdraw_manager->updateAfterRecreateSwapchain();
+        auto& camera = static_cast<MainCameraPass&>(*m_main_camera_pass);
+        camera.updateEnvironmentDescriptors();
+        static_cast<ColorGradingPass&>(*m_color_grading_pass).updateAfterFramebufferRecreate(
+            camera.inputView(_main_camera_subpass_color_grading));
+        if (enable_fxaa.has_value())
+            static_cast<FXAAPass&>(*m_fxaa_pass).setEnabled(*enable_fxaa);
     }
+
+    void RenderPipeline::rebuildCameraTargets()
+    {
+        auto& camera = static_cast<MainCameraPass&>(*m_main_camera_pass);
+        camera.updateAfterFramebufferRecreate();
+        static_cast<UIPass&>(*m_ui_pass).setSceneView(camera.sceneView());
+        static_cast<ToneMappingPass&>(*m_tone_mapping_pass).updateAfterFramebufferRecreate(
+            camera.inputView(_main_camera_subpass_tone_mapping));
+        static_cast<ColorGradingPass&>(*m_color_grading_pass).updateAfterFramebufferRecreate(
+            camera.inputView(_main_camera_subpass_color_grading));
+        if (camera.graph().contains(_main_camera_subpass_fxaa))
+            static_cast<FXAAPass&>(*m_fxaa_pass).updateAfterFramebufferRecreate(camera.inputView(_main_camera_subpass_fxaa));
+        static_cast<CombineUIPass&>(*m_combine_ui_pass).updateAfterFramebufferRecreate(
+            camera.sceneView(), camera.inputView(_main_camera_subpass_combine_ui, 1));
+    }
+
     uint32_t RenderPipeline::getGuidOfPickedMesh(const Vector2& picked_uv)
     {
-        PickPass& pick_pass = *(static_cast<PickPass*>(m_pick_pass.get()));
-        return pick_pass.pick(picked_uv);
+        if (!m_can_pick || !(picked_uv.x >= 0 && picked_uv.x < 1 && picked_uv.y >= 0 && picked_uv.y < 1))
+            return 0;
+        m_pick_uv = picked_uv;
+        return m_pick_graph->execute() ? m_pick_result : 0;
     }
 
     void RenderPipeline::setAxisVisibleState(bool state)

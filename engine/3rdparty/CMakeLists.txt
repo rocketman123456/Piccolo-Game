@@ -2,6 +2,25 @@ set(third_party_folder "ThirdParty")
 
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 
+# https://github.com/mackron/miniaudio/releases/tag/0.11.23
+add_library(PiccoloMiniaudio STATIC miniaudio-0.11.23/miniaudio.c)
+target_include_directories(PiccoloMiniaudio SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/miniaudio-0.11.23")
+# Report a missing physical backend instead of playing into a silent null device.
+target_compile_definitions(PiccoloMiniaudio PUBLIC MA_NO_NULL)
+set_target_properties(PiccoloMiniaudio PROPERTIES FOLDER "${third_party_folder}/miniaudio")
+if(UNIX)
+    find_package(Threads REQUIRED)
+    target_link_libraries(PiccoloMiniaudio PRIVATE Threads::Threads ${CMAKE_DL_LIBS} m)
+endif()
+
+# Vendored C++17 headers, including the upstream MIT license.
+if(NOT TARGET EnTT::EnTT)
+    add_library(EnTT INTERFACE)
+    add_library(EnTT::EnTT ALIAS EnTT)
+    target_include_directories(EnTT SYSTEM INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/entt-3.15.0/src")
+    target_compile_features(EnTT INTERFACE cxx_std_17)
+endif()
+
 if(NOT TARGET imgui)
     include(imgui.cmake)
     set_target_properties(imgui PROPERTIES FOLDER ${third_party_folder}/imgui)

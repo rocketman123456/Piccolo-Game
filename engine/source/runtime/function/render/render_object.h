@@ -4,10 +4,20 @@
 #include "runtime/function/framework/object/object_id_allocator.h"
 
 #include <string>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace Piccolo
 {
+    // Main-camera visibility only. Collision, shadow and picking passes keep the full mesh.
+    struct CameraOcclusion
+    {
+        std::unordered_set<GObjectID> objects;
+        float distance {0.f};
+        float radius {0.f};
+    };
+
     REFLECTION_TYPE(GameObjectMeshDesc)
     STRUCT(GameObjectMeshDesc, Fields)
     {
@@ -83,8 +93,8 @@ namespace Piccolo
     {
     public:
         GameObjectDesc() : m_go_id(0) {}
-        GameObjectDesc(size_t go_id, const std::vector<GameObjectPartDesc>& parts) :
-            m_go_id(go_id), m_object_parts(parts)
+        GameObjectDesc(GObjectID go_id, std::vector<GameObjectPartDesc> parts) :
+            m_go_id(go_id), m_object_parts(std::move(parts))
         {}
 
         GObjectID                              getId() const { return m_go_id; }

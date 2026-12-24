@@ -8,15 +8,24 @@ on:
 
 jobs:
   build:
-    # windows 10 with latest image
     runs-on: windows-latest
     strategy:
       matrix:
-        configuration: [debug, release]
+        configuration: [Debug, Release]
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
         with:
           submodules: 'true'
         
+      - name: Install Vulkan loader for headless tests
+        shell: pwsh
+        run: |
+          vcpkg install vulkan-loader:x64-windows --classic
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows\bin" >> $env:GITHUB_PATH
+      - name: Configure
+        run: cmake -S . -B build -A x64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DPICCOLO_BUILD_TESTS=ON
       - name: Build
-        run: ./build_windows.bat ${{matrix.configuration}} 
+        run: cmake --build build --config ${{ matrix.configuration }} --parallel 4
+      - name: Test
+        run: ctest --test-dir build -C ${{ matrix.configuration }} --output-on-failure --no-tests=error

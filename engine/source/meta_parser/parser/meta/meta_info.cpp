@@ -1,52 +1,45 @@
-﻿#include "common/precompiled.h"
-
-#include "parser/parser.h"
-
 #include "meta_info.h"
 
-MetaInfo::MetaInfo(const Cursor& cursor)
+MetaInfo::MetaInfo(const AstNode& declaration)
 {
-    for (auto& child : cursor.getChildren())
+    for (const auto& attr : declaration["inner"].array_items())
     {
-
-        if (child.getKind() != CXCursor_AnnotateAttr)
+        if (attr["kind"].string_value() != "AnnotateAttr")
             continue;
 
-        for (auto& prop : extractProperties(child))
-            m_properties[prop.first] = prop.second;
-    }
-}
+        // The string literal may be wrapped in a ConstantExpr and implicit casts.
+        const AstNode* arg = &attr["inner"][0];
+        while (!arg->is_null() && (*arg)["kind"].string_value() != "StringLiteral")
+            arg = &(*arg)["inner"][0];
+        const auto& literal = (*arg)["value"].string_value();
+        static const std::string prefix = "\"piccolo:";
+        if (literal.compare(0, prefix.size(), prefix) != 0)
+            continue;
 
-std::string MetaInfo::getProperty(const std::string& key) const
-{
-    auto search = m_properties.find(key);
-
-    // use an empty string by default
-    return search == m_properties.end() ? "" : search->second;
-}
-
-bool MetaInfo::getFlag(const std::string& key) const { return m_properties.find(key) != m_properties.end(); }
-
-std::vector<MetaInfo::Property> MetaInfo::extractProperties(const Cursor& cursor) const
-{
-    std::vector<Property> ret_list;
-
-    auto propertyList = cursor.getDisplayName();
-
-    auto&& properties = Utils::split(propertyList, ",");
-
-    static const std::string white_space_string = " \t\r\n";
-
-    for (auto& property_item : properties)
-    {
-        auto&& item_details = Utils::split(property_item, ":");
-        auto&& temp_string  = Utils::trim(item_details[0], white_space_string);
-        if (temp_string.empty())
+        source_file = attr["range"]["begin"]["expansionLoc"]["file"].string_value();
+        const auto flags = literal.substr(prefix.size(), literal.size() - prefix.size() - 1);
+        for (auto flag : Utils::split(flags, ","))
         {
-            continue;
+            flag = flag.substr(0, flag.find(':'));
+            m_flags.insert(Utils::trim(flag, " \t\r\n"));
         }
-        ret_list.emplace_back(temp_string,
-                              item_details.size() > 1 ? Utils::trim(item_details[1], white_space_string) : "");
     }
-    return ret_list;
+}
+
+bool MetaInfo::hasFields() const
+{
+    return has(NativeProperty::All) || has(NativeProperty::Fields) || has(NativeProperty::WhiteListFields);
+}
+
+bool MetaInfo::hasMethods() const
+{
+    return has(NativeProperty::All) || has(NativeProperty::Methods) || has(NativeProperty::WhiteListMethods);
+}
+
+bool MetaInfo::includes(const MetaInfo& member, bool method) const
+{
+    return ((has(NativeProperty::All) || has(method ? NativeProperty::Methods : NativeProperty::Fields)) &&
+            !member.has(NativeProperty::Disable)) ||
+           (has(method ? NativeProperty::WhiteListMethods : NativeProperty::WhiteListFields) &&
+            member.has(NativeProperty::Enable));
 }

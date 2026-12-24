@@ -48,7 +48,16 @@ namespace Piccolo
     void RenderCamera::zoom(float offset)
     {
         // > 0 = zoom in (decrease FOV by <offset> angles)
-        m_fovx = Math::clamp(m_fovx - offset, MIN_FOV, MAX_FOV);
+        setFOVx(Math::clamp(m_fovx - offset, MIN_FOV, MAX_FOV));
+    }
+
+    void RenderCamera::setFOVx(float fovx)
+    {
+        if (fovx == m_fovx || !(fovx > 0.f && fovx < 180.f))
+            return;
+        m_fovx = fovx;
+        if (m_aspect > 0.f)
+            setAspect(m_aspect);
     }
 
     void RenderCamera::lookAt(const Vector3& position, const Vector3& target, const Vector3& up)

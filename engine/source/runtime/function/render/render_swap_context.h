@@ -2,6 +2,7 @@
 
 #include "runtime/function/particle/emitter_id_allocator.h"
 #include "runtime/function/particle/particle_desc.h"
+#include "runtime/function/render/light.h"
 #include "runtime/function/render/render_camera.h"
 #include "runtime/function/render/render_object.h"
 
@@ -12,6 +13,7 @@
 #include <deque>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace Piccolo
 {
@@ -39,13 +41,14 @@ namespace Piccolo
         std::optional<float>            m_fov_x;
         std::optional<RenderCameraType> m_camera_type;
         std::optional<Matrix4x4>        m_view_matrix;
+        CameraOcclusion                 m_occlusion;
     };
 
     struct GameObjectResourceDesc
     {
         std::deque<GameObjectDesc> m_game_object_descs;
 
-        void add(GameObjectDesc& desc);
+        void add(GameObjectDesc desc);
         void pop();
 
         bool isEmpty() const;
@@ -55,13 +58,13 @@ namespace Piccolo
 
     struct ParticleSubmitRequest
     {
-        std::vector<ParticleEmitterDesc> m_emitter_descs;
-
-        void add(ParticleEmitterDesc& desc);
-
-        unsigned int getEmitterCount() const;
-
-        const ParticleEmitterDesc& getEmitterDesc(unsigned int index);
+        struct Emitter
+        {
+            ParticleEmitterID   id;
+            ParticleEmitterDesc desc;
+        };
+        std::vector<Emitter>           m_emitter_descs;
+        std::vector<ParticleEmitterID> m_removed;
     };
 
     struct EmitterTickRequest
@@ -91,11 +94,14 @@ namespace Piccolo
         std::optional<ParticleSubmitRequest>   m_particle_submit_request;
         std::optional<EmitterTickRequest>      m_emitter_tick_request;
         std::optional<EmitterTransformRequest> m_emitter_transform_request;
+        // Complete snapshot of the current layer. An empty frame removes all point lights.
+        std::vector<PointLight> m_point_lights;
 
-        void addDirtyGameObject(GameObjectDesc&& desc);
-        void addDeleteGameObject(GameObjectDesc&& desc);
+        void addDirtyGameObject(GameObjectDesc desc);
+        void addDeleteGameObject(GameObjectDesc desc);
 
-        void addNewParticleEmitter(ParticleEmitterDesc& desc);
+        void addNewParticleEmitter(ParticleEmitterID id, const ParticleEmitterDesc& desc);
+        void removeParticleEmitter(ParticleEmitterID id);
         void addTickParticleEmitter(ParticleEmitterID id);
         void updateParticleTransform(ParticleEmitterTransformDesc& desc);
     };

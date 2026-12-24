@@ -27,12 +27,6 @@ namespace Piccolo
             Vector2 texcoord;
         };
 
-        struct VulkanMeshVertexJointBinding
-        {
-            int indices[4];
-            Vector4  weights;
-        };
-
         static std::array<RHIVertexInputBindingDescription, 3> getBindingDescriptions()
         {
             std::array<RHIVertexInputBindingDescription, 3> binding_descriptions {};

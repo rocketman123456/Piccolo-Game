@@ -14,10 +14,8 @@ namespace Piccolo
         return (temp - temp % alignment);
     }
 
-    // TODO: support cluster lighting
     struct ClusterFrustum
     {
-        // we don't consider the near and far plane currently
         Vector4 m_plane_right;
         Vector4 m_plane_left;
         Vector4 m_plane_top;
@@ -31,9 +29,9 @@ namespace Piccolo
         Vector3 min_bound {std::numeric_limits<float>::max(),
                            std::numeric_limits<float>::max(),
                            std::numeric_limits<float>::max()};
-        Vector3 max_bound {std::numeric_limits<float>::min(),
-                           std::numeric_limits<float>::min(),
-                           std::numeric_limits<float>::min()};
+        Vector3 max_bound {std::numeric_limits<float>::lowest(),
+                           std::numeric_limits<float>::lowest(),
+                           std::numeric_limits<float>::lowest()};
 
         BoundingBox() {}
 
@@ -67,13 +65,13 @@ namespace Piccolo
         Vector3 m_frustum_points;
     };
 
-    ClusterFrustum CreateClusterFrustumFromMatrix(Matrix4x4 mat,
-                                                  float     x_left,
-                                                  float     x_right,
-                                                  float     y_top,
-                                                  float     y_bottom,
-                                                  float     z_near,
-                                                  float     z_far);
+    ClusterFrustum CreateClusterFrustumFromMatrix(const Matrix4x4& mat,
+                                                  float            x_left,
+                                                  float            x_right,
+                                                  float            y_top,
+                                                  float            y_bottom,
+                                                  float            z_near,
+                                                  float            z_far);
 
     bool TiledFrustumIntersectBox(ClusterFrustum const& f, BoundingBox const& b);
 
@@ -82,4 +80,5 @@ namespace Piccolo
     bool BoxIntersectsWithSphere(BoundingBox const& b, BoundingSphere const& s);
 
     Matrix4x4 CalculateDirectionalLightCamera(RenderScene& scene, RenderCamera& camera);
+    Matrix4x4 PointShadowMatrix(const Vector3& position, float radius, uint32_t face);
 } // namespace Piccolo

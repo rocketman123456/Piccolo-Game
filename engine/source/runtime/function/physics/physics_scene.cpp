@@ -154,23 +154,24 @@ namespace Piccolo
                                               JPH::EActivation::Activate);
     }
 
+    void PhysicsScene::removeRigidBodyNow(uint32_t body_id)
+    {
+        JPH::BodyInterface& body_interface = m_physics.m_jolt_physics_system->GetBodyInterface();
+        LOG_INFO("Remove Body {}", body_id)
+        body_interface.RemoveBody(JPH::BodyID(body_id));
+        body_interface.DestroyBody(JPH::BodyID(body_id));
+    }
+
     void PhysicsScene::tick(float delta_time)
     {
+        for (uint32_t body_id : m_pending_remove_bodies)
+            removeRigidBodyNow(body_id);
+        m_pending_remove_bodies.clear();
         const float time_step = 1.f / m_config.m_update_frequency;
-
         m_physics.m_jolt_physics_system->Update(time_step,
                                                 m_physics.m_collision_steps,
                                                 m_physics.m_temp_allocator,
                                                 m_physics.m_jolt_job_system);
-
-        JPH::BodyInterface& body_interface = m_physics.m_jolt_physics_system->GetBodyInterface();
-        for (uint32_t body_id : m_pending_remove_bodies)
-        {
-            LOG_INFO("Remove Body {}", body_id)
-            body_interface.RemoveBody(JPH::BodyID(body_id));
-            body_interface.DestroyBody(JPH::BodyID(body_id));
-        }
-        m_pending_remove_bodies.clear();
     }
 
     bool PhysicsScene::raycast(Vector3                      ray_origin,
@@ -251,7 +252,9 @@ namespace Piccolo
                                                 toVec3(sweep_direction.normalisedCopy() * sweep_length));
 
         JPH::AllHitCollisionCollector<JPH::CastShapeCollector> collector;
-        scene_query.CastShape(shape_cast, JPH::ShapeCastSettings(), JPH::RVec3::sZero(), collector);
+        JPH::ShapeCastSettings settings;
+        settings.mReturnDeepestPoint = true;
+        scene_query.CastShape(shape_cast, settings, JPH::RVec3::sZero(), collector);
         if (!collector.HadHit())
         {
             return false;
@@ -270,7 +273,8 @@ namespace Piccolo
 
             PhysicsHitInfo& hit = out_hits[index];
             hit.hit_position    = toVec3(sweep_result.mContactPointOn2);
-            hit.hit_normal      = toVec3(sweep_result.mPenetrationAxis.Normalized());
+            // Jolt reports the axis pointing into the obstacle. Match raycast's outward normal.
+            hit.hit_normal      = toVec3(-sweep_result.mPenetrationAxis.NormalizedOr(JPH::Vec3::sZero()));
             hit.hit_distance    = sweep_result.mFraction * sweep_length;
             hit.body_id         = sweep_result.mBodyID2.GetIndexAndSequenceNumber();
         }

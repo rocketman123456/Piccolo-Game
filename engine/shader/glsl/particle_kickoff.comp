@@ -49,7 +49,11 @@ layout(std140, binding = 3) buffer ArgumentBuffer { Argument argument; };
 layout(local_size_x = 1) in;
 void main()
 {
-    int emitCount = min(counter.dead_count, ubo.xemit_count);
+    // The fourth word is outside the three indirect group counts. Only this
+    // single invocation advances the emitter's countdown, even when it is full.
+    uint remaining = argument.emit_count.w;
+    int emitCount = remaining == 0u ? min(counter.dead_count, ubo.xemit_count) : 0;
+    argument.emit_count.w = remaining == 0u ? uint(max(ubo.emit_delta - 1.0, 0.0)) : remaining - 1u;
 
     // indirect argument for emit
     argument.emit_count.xyz = uvec3(ceil(float(emitCount) / float(256)), 1, 1);

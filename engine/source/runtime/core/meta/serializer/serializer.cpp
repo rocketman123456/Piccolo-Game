@@ -1,7 +1,21 @@
 #include "serializer.h"
-#include <assert.h>
+#include <cmath>
+#include <limits>
+
 namespace Piccolo
 {
+    template<typename T>
+    static T readNumber(const Json& value)
+    {
+        const double number = value.number_value();
+        if (!value.is_number() || !std::isfinite(number) || number < std::numeric_limits<T>::lowest() ||
+            number > std::numeric_limits<T>::max())
+            throw SerializationError("Expected a finite number in range");
+        if constexpr (std::is_integral_v<T>)
+            if (number != std::trunc(number))
+                throw SerializationError("Expected an integer");
+        return static_cast<T>(number);
+    }
 
     template<>
     Json Serializer::write(const char& instance)
@@ -11,8 +25,7 @@ namespace Piccolo
     template<>
     char& Serializer::read(const Json& json_context, char& instance)
     {
-        assert(json_context.is_number());
-        return instance = json_context.number_value();
+        return instance = readNumber<char>(json_context);
     }
 
     template<>
@@ -23,20 +36,18 @@ namespace Piccolo
     template<>
     int& Serializer::read(const Json& json_context, int& instance)
     {
-        assert(json_context.is_number());
-        return instance = static_cast<int>(json_context.number_value());
+        return instance = readNumber<int>(json_context);
     }
 
     template<>
     Json Serializer::write(const unsigned int& instance)
     {
-        return Json(static_cast<int>(instance));
+        return Json(static_cast<double>(instance));
     }
     template<>
     unsigned int& Serializer::read(const Json& json_context, unsigned int& instance)
     {
-        assert(json_context.is_number());
-        return instance = static_cast<unsigned int>(json_context.number_value());
+        return instance = readNumber<unsigned int>(json_context);
     }
 
     template<>
@@ -47,8 +58,7 @@ namespace Piccolo
     template<>
     float& Serializer::read(const Json& json_context, float& instance)
     {
-        assert(json_context.is_number());
-        return instance = static_cast<float>(json_context.number_value());
+        return instance = readNumber<float>(json_context);
     }
 
     template<>
@@ -59,8 +69,7 @@ namespace Piccolo
     template<>
     double& Serializer::read(const Json& json_context, double& instance)
     {
-        assert(json_context.is_number());
-        return instance = static_cast<float>(json_context.number_value());
+        return instance = readNumber<double>(json_context);
     }
 
     template<>
@@ -71,7 +80,8 @@ namespace Piccolo
     template<>
     bool& Serializer::read(const Json& json_context, bool& instance)
     {
-        assert(json_context.is_bool());
+        if (!json_context.is_bool())
+            throw SerializationError("Expected a boolean");
         return instance = json_context.bool_value();
     }
 
@@ -83,70 +93,8 @@ namespace Piccolo
     template<>
     std::string& Serializer::read(const Json& json_context, std::string& instance)
     {
-        assert(json_context.is_string());
+        if (!json_context.is_string())
+            throw SerializationError("Expected a string");
         return instance = json_context.string_value();
     }
-
-    // template<>
-    // Json Serializer::write(const Reflection::object& instance)
-    //{
-    // return Json::object();
-    //}
-    // template<>
-    // Reflection::object& Serializer::read(const Json& json_context, Reflection::object& instance)
-    //{
-    //	return instance;
-    //}
-
-    //////////////////////////////////
-    // template of generation coder
-    //////////////////////////////////
-
-    /*template<>
-    Json Serializer::write(const ss& instance)
-    {
-        return Json();
-    }
-    template<>
-    Json Serializer::write(const jkj& instance)
-    {
-        return Json();
-    }
-
-    template<>
-    Json Serializer::write(const test_class& instance)
-    {
-        Json::array aa;
-        for(auto& item: instance.c)
-        {
-            aa.emplace_back(Serializer::write(item));
-        }
-        ss jj;
-        reflection::object* jjj1 = &jj;
-        auto kkk = Serializer::write(jjj1);
-        auto jjj = kkk.dump();
-        return Json::object{
-            {"a",Serializer::write(instance.a)},
-            {"b",Serializer::write(instance.b)},
-            {"c",aa}
-        };
-    }
-    template<>
-    test_class& Serializer::read(const Json& json_context, test_class& instance)
-    {
-        assert(json_context.is_object());
-        Serializer::read(json_context["a"], instance.a);
-        Serializer::read(json_context["b"], instance.b);
-
-        assert(json_context["c"].is_array());
-        Json::array cc = json_context["c"].array_items();
-        instance.c.resize(cc.size());
-        for (size_t index=0; index < cc.size();++index)
-        {
-            Serializer::read(cc[index], instance.c[index]);
-        }
-        return instance;
-    }*/
-
-    ////////////////////////////////////
 } // namespace Piccolo

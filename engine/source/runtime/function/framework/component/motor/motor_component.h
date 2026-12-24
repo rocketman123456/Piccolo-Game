@@ -25,6 +25,8 @@ namespace Piccolo
     {
         REFLECTION_BODY(MotorComponent)
     public:
+        static constexpr bool requires_transform = true;
+        static constexpr ComponentPhase phase = ComponentPhase::Movement;
         MotorComponent() = default;
 
         void postLoadResource(std::weak_ptr<GObject> parent_object) override;

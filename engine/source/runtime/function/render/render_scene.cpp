@@ -3,20 +3,87 @@
 #include "runtime/function/render/render_pass.h"
 #include "runtime/function/render/render_resource.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace Piccolo
 {
     void RenderScene::clear()
     {
+        clearForLevelReloading();
+        m_point_light_list.m_lights.clear();
+        m_render_axis.reset();
+        m_axis_mesh_ids = {};
+        m_axis_node = {};
+        m_instance_id_allocator.clear();
+        m_mesh_asset_id_allocator.clear();
     }
 
     void RenderScene::updateVisibleObjects(std::shared_ptr<RenderResource> render_resource,
                                            std::shared_ptr<RenderCamera>   camera)
     {
-        updateVisibleObjectsDirectionalLight(render_resource, camera);
-        updateVisibleObjectsPointLight(render_resource);
-        updateVisibleObjectsMainCamera(render_resource, camera);
-        updateVisibleObjectsAxis(render_resource);
-        updateVisibleObjectsParticle(render_resource);
+        m_directional_light_visible_mesh_nodes.clear();
+        m_point_lights_visible_mesh_nodes.clear();
+        m_main_camera_visible_mesh_nodes.clear();
+        updateVisibleObjectsAxis(*render_resource);
+
+        auto&      frame                  = render_resource->m_mesh_perframe_storage_buffer_object;
+        const bool sun                    = m_directional_light.m_cast_shadows && !m_render_entities.empty();
+        frame.directional_light_proj_view = sun ? CalculateDirectionalLightCamera(*this, *camera) : Matrix4x4::IDENTITY;
+        if (m_render_entities.empty())
+            return;
+
+        const auto  view          = CreateClusterFrustumFromMatrix(frame.proj_view_matrix, -1, 1, -1, 1, 0, 1);
+        const auto& lights        = render_resource->m_point_lights;
+        const bool  point_shadows = render_resource->m_point_light_stats.allocated != 0;
+        for (const auto& entity : m_render_entities)
+        {
+            const auto& lo = entity.m_bounding_box.getMinCorner();
+            const auto& hi = entity.m_bounding_box.getMaxCorner();
+            if (lo.x > hi.x || lo.y > hi.y || lo.z > hi.z)
+                continue;
+            const auto world = BoundingBoxTransform({lo, hi}, entity.m_model_matrix);
+            if (!std::isfinite(world.min_bound.squaredLength()) || !std::isfinite(world.max_bound.squaredLength()))
+                continue;
+
+            const bool visible = TiledFrustumIntersectBox(view, world);
+            const bool point =
+                point_shadows && std::any_of(lights.begin(), lights.end(), [&](const auto& light) {
+                    return light.shadow_tile && BoxIntersectsWithSphere(world, {light.position, light.radius});
+                });
+            // The sun's projection already encloses the entire level, including
+            // off-screen casters. Do not cull those against the main camera.
+            if (!sun && !point && !visible)
+                continue;
+
+            RenderMeshNode node {};
+            node.node_id      = entity.m_instance_id;
+            node.model_matrix = &entity.m_model_matrix;
+            node.ref_mesh     = &render_resource->getEntityMesh(entity);
+            node.world_min    = world.min_bound;
+            node.world_max    = world.max_bound;
+            if (entity.m_enable_vertex_blending && node.ref_mesh->enable_vertex_blending &&
+                !entity.m_joint_matrices.empty())
+            {
+                node.enable_vertex_blending = true;
+                node.joint_count            = static_cast<uint32_t>(entity.m_joint_matrices.size());
+                node.joint_matrices         = entity.m_joint_matrices.data();
+            }
+            if (sun)
+                m_directional_light_visible_mesh_nodes.push_back(node);
+            if (point)
+                m_point_lights_visible_mesh_nodes.push_back(node);
+            if (visible)
+            {
+                node.ref_material = &render_resource->getEntityMaterial(entity);
+                if (!m_occlusion.objects.empty() && m_occlusion.objects.count(getGObjectIDByMeshID(node.node_id)))
+                {
+                    node.occlusion_distance = m_occlusion.distance;
+                    node.occlusion_radius   = m_occlusion.radius;
+                }
+                m_main_camera_visible_mesh_nodes.push_back(node);
+            }
+        }
     }
 
     void RenderScene::setVisibleNodesReference()
@@ -36,194 +103,97 @@ namespace Piccolo
         return m_material_asset_id_allocator;
     }
 
-    void RenderScene::addInstanceIdToMap(uint32_t instance_id, GObjectID go_id)
+    RenderEntity& RenderScene::getOrCreateEntity(GameObjectPartId part)
     {
-        m_mesh_object_id_map[instance_id] = go_id;
+        const auto id             = static_cast<uint32_t>(m_instance_id_allocator.allocGuid(part));
+        const auto [it, inserted] = m_instances.try_emplace(id, Instance {part.m_go_id, m_render_entities.size()});
+        if (inserted)
+            m_render_entities.emplace_back().m_instance_id = id;
+        return m_render_entities[it->second.index];
     }
 
     GObjectID RenderScene::getGObjectIDByMeshID(uint32_t mesh_id) const
     {
-        auto find_it = m_mesh_object_id_map.find(mesh_id);
-        if (find_it != m_mesh_object_id_map.end())
-        {
-            return find_it->second;
-        }
-        return GObjectID();
+        const auto it = m_instances.find(mesh_id);
+        return it == m_instances.end() ? k_invalid_gobject_id : it->second.owner;
     }
 
-    void RenderScene::deleteEntityByGObjectID(GObjectID go_id)
+    std::optional<AxisAlignedBox> RenderScene::getObjectWorldBounds(GObjectID go_id) const
     {
-        for (auto it = m_mesh_object_id_map.begin(); it != m_mesh_object_id_map.end(); it++)
-        {
-            if (it->second == go_id)
-            {
-                m_mesh_object_id_map.erase(it);
-                break;
-            }
-        }
+        if (go_id == k_invalid_gobject_id)
+            return std::nullopt;
 
-        GameObjectPartId part_id = {go_id, 0};
-        size_t           find_guid;
-        if (m_instance_id_allocator.getElementGuid(part_id, find_guid))
+        std::optional<AxisAlignedBox> bounds;
+        for (const auto& entity : m_render_entities)
         {
-            for (auto it = m_render_entities.begin(); it != m_render_entities.end(); it++)
-            {
-                if (it->m_instance_id == find_guid)
-                {
-                    m_render_entities.erase(it);
-                    break;
-                }
-            }
+            if (getGObjectIDByMeshID(entity.m_instance_id) != go_id)
+                continue;
+
+            const auto& min = entity.m_bounding_box.getMinCorner();
+            const auto& max = entity.m_bounding_box.getMaxCorner();
+            if (min.x > max.x || min.y > max.y || min.z > max.z)
+                continue;
+
+            const auto world = BoundingBoxTransform({min, max}, entity.m_model_matrix);
+            if (!std::isfinite(world.min_bound.squaredLength()) || !std::isfinite(world.max_bound.squaredLength()))
+                continue;
+            if (!bounds)
+                bounds.emplace();
+            bounds->merge(world.min_bound);
+            bounds->merge(world.max_bound);
         }
+        return bounds;
+    }
+
+    void RenderScene::deleteEntities(const std::unordered_set<GObjectID>& ids)
+    {
+        // A layer change may remove many objects together. Compact once and
+        // preserve draw order while repairing indices of the surviving parts.
+        size_t kept = 0;
+        for (size_t i = 0; i < m_render_entities.size(); ++i)
+        {
+            auto&      entity = m_render_entities[i];
+            const auto it     = m_instances.find(entity.m_instance_id);
+            if (it != m_instances.end())
+            {
+                if (ids.count(it->second.owner))
+                {
+                    m_instance_id_allocator.freeGuid(entity.m_instance_id);
+                    m_instances.erase(it);
+                    continue;
+                }
+                it->second.index = kept;
+            }
+            if (kept != i)
+                m_render_entities[kept] = std::move(entity);
+            ++kept;
+        }
+        m_render_entities.resize(kept);
     }
 
     void RenderScene::clearForLevelReloading()
     {
-        m_instance_id_allocator.clear();
-        m_mesh_object_id_map.clear();
+        // Editor axes share this allocator but live across level reloads.
+        for (const auto& entry : m_instances)
+            m_instance_id_allocator.freeGuid(entry.first);
+        m_instances.clear();
+        if (m_axis_mesh_ids.front() == s_invalid_guid)
+            m_mesh_asset_id_allocator.clear();
+        else
+        {
+            for (size_t id : m_mesh_asset_id_allocator.getAllocatedGuids())
+                if (std::find(m_axis_mesh_ids.begin(), m_axis_mesh_ids.end(), id) == m_axis_mesh_ids.end())
+                    m_mesh_asset_id_allocator.freeGuid(id);
+        }
+        m_material_asset_id_allocator.clear();
         m_render_entities.clear();
-    }
-
-    void RenderScene::updateVisibleObjectsDirectionalLight(std::shared_ptr<RenderResource> render_resource,
-                                                           std::shared_ptr<RenderCamera>   camera)
-    {
-        Matrix4x4 directional_light_proj_view = CalculateDirectionalLightCamera(*this, *camera);
-
-        render_resource->m_mesh_perframe_storage_buffer_object.directional_light_proj_view =
-            directional_light_proj_view;
-        render_resource->m_mesh_directional_light_shadow_perframe_storage_buffer_object.light_proj_view =
-            directional_light_proj_view;
-
+        m_occlusion = {};
         m_directional_light_visible_mesh_nodes.clear();
-
-        ClusterFrustum frustum =
-            CreateClusterFrustumFromMatrix(directional_light_proj_view, -1.0, 1.0, -1.0, 1.0, 0.0, 1.0);
-
-        for (const RenderEntity& entity : m_render_entities)
-        {
-            BoundingBox mesh_asset_bounding_box {entity.m_bounding_box.getMinCorner(),
-                                                 entity.m_bounding_box.getMaxCorner()};
-
-            if (TiledFrustumIntersectBox(frustum, BoundingBoxTransform(mesh_asset_bounding_box, entity.m_model_matrix)))
-            {
-                m_directional_light_visible_mesh_nodes.emplace_back();
-                RenderMeshNode& temp_node = m_directional_light_visible_mesh_nodes.back();
-
-                temp_node.model_matrix = &entity.m_model_matrix;
-
-                assert(entity.m_joint_matrices.size() <= s_mesh_vertex_blending_max_joint_count);
-                if (!entity.m_joint_matrices.empty())
-                {
-                    temp_node.joint_count    = static_cast<uint32_t>(entity.m_joint_matrices.size());
-                    temp_node.joint_matrices = entity.m_joint_matrices.data();
-                }
-                temp_node.node_id = entity.m_instance_id;
-
-                VulkanMesh& mesh_asset           = render_resource->getEntityMesh(entity);
-                temp_node.ref_mesh               = &mesh_asset;
-                temp_node.enable_vertex_blending = entity.m_enable_vertex_blending;
-
-                VulkanPBRMaterial& material_asset = render_resource->getEntityMaterial(entity);
-                temp_node.ref_material            = &material_asset;
-            }
-        }
-    }
-
-    void RenderScene::updateVisibleObjectsPointLight(std::shared_ptr<RenderResource> render_resource)
-    {
         m_point_lights_visible_mesh_nodes.clear();
-
-        std::vector<BoundingSphere> point_lights_bounding_spheres;
-        uint32_t                    point_light_num = static_cast<uint32_t>(m_point_light_list.m_lights.size());
-        point_lights_bounding_spheres.resize(point_light_num);
-        for (size_t i = 0; i < point_light_num; i++)
-        {
-            point_lights_bounding_spheres[i].m_center = m_point_light_list.m_lights[i].m_position;
-            point_lights_bounding_spheres[i].m_radius = m_point_light_list.m_lights[i].calculateRadius();
-        }
-
-        for (const RenderEntity& entity : m_render_entities)
-        {
-            BoundingBox mesh_asset_bounding_box {entity.m_bounding_box.getMinCorner(),
-                                                 entity.m_bounding_box.getMaxCorner()};
-
-            bool intersect_with_point_lights = true;
-            for (size_t i = 0; i < point_light_num; i++)
-            {
-                if (!BoxIntersectsWithSphere(BoundingBoxTransform(mesh_asset_bounding_box, entity.m_model_matrix),
-                                             point_lights_bounding_spheres[i]))
-                {
-                    intersect_with_point_lights = false;
-                    break;
-                }
-            }
-
-            if (intersect_with_point_lights)
-            {
-                m_point_lights_visible_mesh_nodes.emplace_back();
-                RenderMeshNode& temp_node = m_point_lights_visible_mesh_nodes.back();
-
-                temp_node.model_matrix = &entity.m_model_matrix;
-
-                assert(entity.m_joint_matrices.size() <= s_mesh_vertex_blending_max_joint_count);
-                if (!entity.m_joint_matrices.empty())
-                {
-                    temp_node.joint_count    = static_cast<uint32_t>(entity.m_joint_matrices.size());
-                    temp_node.joint_matrices = entity.m_joint_matrices.data();
-                }
-                temp_node.node_id = entity.m_instance_id;
-
-                VulkanMesh& mesh_asset           = render_resource->getEntityMesh(entity);
-                temp_node.ref_mesh               = &mesh_asset;
-                temp_node.enable_vertex_blending = entity.m_enable_vertex_blending;
-
-                VulkanPBRMaterial& material_asset = render_resource->getEntityMaterial(entity);
-                temp_node.ref_material            = &material_asset;
-            }
-        }
-    }
-
-    void RenderScene::updateVisibleObjectsMainCamera(std::shared_ptr<RenderResource> render_resource,
-                                                     std::shared_ptr<RenderCamera>   camera)
-    {
         m_main_camera_visible_mesh_nodes.clear();
-
-        Matrix4x4 view_matrix      = camera->getViewMatrix();
-        Matrix4x4 proj_matrix      = camera->getPersProjMatrix();
-        Matrix4x4 proj_view_matrix = proj_matrix * view_matrix;
-
-        ClusterFrustum f = CreateClusterFrustumFromMatrix(proj_view_matrix, -1.0, 1.0, -1.0, 1.0, 0.0, 1.0);
-
-        for (const RenderEntity& entity : m_render_entities)
-        {
-            BoundingBox mesh_asset_bounding_box {entity.m_bounding_box.getMinCorner(),
-                                                 entity.m_bounding_box.getMaxCorner()};
-
-            if (TiledFrustumIntersectBox(f, BoundingBoxTransform(mesh_asset_bounding_box, entity.m_model_matrix)))
-            {
-                m_main_camera_visible_mesh_nodes.emplace_back();
-                RenderMeshNode& temp_node = m_main_camera_visible_mesh_nodes.back();
-                temp_node.model_matrix    = &entity.m_model_matrix;
-
-                assert(entity.m_joint_matrices.size() <= s_mesh_vertex_blending_max_joint_count);
-                if (!entity.m_joint_matrices.empty())
-                {
-                    temp_node.joint_count    = static_cast<uint32_t>(entity.m_joint_matrices.size());
-                    temp_node.joint_matrices = entity.m_joint_matrices.data();
-                }
-                temp_node.node_id = entity.m_instance_id;
-
-                VulkanMesh& mesh_asset           = render_resource->getEntityMesh(entity);
-                temp_node.ref_mesh               = &mesh_asset;
-                temp_node.enable_vertex_blending = entity.m_enable_vertex_blending;
-
-                VulkanPBRMaterial& material_asset = render_resource->getEntityMaterial(entity);
-                temp_node.ref_material            = &material_asset;
-            }
-        }
     }
 
-    void RenderScene::updateVisibleObjectsAxis(std::shared_ptr<RenderResource> render_resource)
+    void RenderScene::updateVisibleObjectsAxis(RenderResource& resource)
     {
         if (m_render_axis.has_value())
         {
@@ -232,14 +202,9 @@ namespace Piccolo
             m_axis_node.model_matrix = axis.m_model_matrix;
             m_axis_node.node_id      = axis.m_instance_id;
 
-            VulkanMesh& mesh_asset             = render_resource->getEntityMesh(axis);
+            VulkanMesh& mesh_asset             = resource.getEntityMesh(axis);
             m_axis_node.ref_mesh               = &mesh_asset;
             m_axis_node.enable_vertex_blending = axis.m_enable_vertex_blending;
         }
-    }
-
-    void RenderScene::updateVisibleObjectsParticle(std::shared_ptr<RenderResource> render_resource)
-    {
-        // TODO
     }
 } // namespace Piccolo

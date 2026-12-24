@@ -20,7 +20,8 @@ namespace Piccolo
             m_progress = m_idle_seconds = 0.f;
             m_open = m_blocked = false;
         }
-        bool update(const ProximityRes&, TransformComponent&, const Vector3& player, bool pressed, float dt);
+        static bool occupied(const ProximityRes&, const Vector3& player);
+        bool update(const ProximityRes&, TransformComponent&, bool occupied, bool pressed, float dt);
         bool open() const { return m_open; }
         bool blocked() const { return m_blocked; }
 

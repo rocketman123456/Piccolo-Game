@@ -34,6 +34,9 @@ namespace Piccolo
         float m_horizontal_offset {3.f};
         META(Enable)
         float      m_vertical_offset {2.5f};
+        // Radius at the camera target, in world units. Zero restores solid camera collision.
+        META(Enable)
+        float m_occlusion_fade_radius {1.f};
         Quaternion m_cursor_pitch;
         Quaternion m_cursor_yaw;
     };

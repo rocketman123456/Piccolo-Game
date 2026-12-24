@@ -41,7 +41,7 @@ namespace Piccolo
         void lookAt(const Vector3& position, const Vector3& target, const Vector3& up);
 
         void setAspect(float aspect);
-        void setFOVx(float fovx) { m_fovx = fovx; }
+        void setFOVx(float fovx);
 
         Vector3    position() const { return m_position; }
         Quaternion rotation() const { return m_rotation; }

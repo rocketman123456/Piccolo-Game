@@ -1,142 +1,161 @@
 #include "editor/include/editor_file_service.h"
 
+#include "runtime/function/global/global_context.h"
 #include "runtime/platform/file_service/file_service.h"
 #include "runtime/platform/path/path.h"
-
 #include "runtime/resource/asset_manager/asset_manager.h"
 #include "runtime/resource/config_manager/config_manager.h"
+#include "runtime/resource/res_type/common/world.h"
 
-#include "runtime/function/global/global_context.h"
+#include <algorithm>
+#include <filesystem>
+#include <unordered_map>
 
 namespace Piccolo
 {
-    /// helper function: split the input string with separator, and filter the substring
-    std::vector<std::string>
-    splitString(std::string input_string, const std::string& separator, const std::string& filter_string = "")
+    namespace
     {
-        std::vector<std::string> output_string;
-        int                      pos = input_string.find(separator);
-        std::string              add_string;
+        namespace fs = std::filesystem;
 
-        while (pos != std::string::npos)
+        std::vector<fs::path> projectConfigs(const fs::path& root)
         {
-            add_string = input_string.substr(0, pos);
-            if (!add_string.empty())
+            std::vector<fs::path>  paths;
+            std::error_code        error;
+            fs::directory_iterator entry(root, error), end;
+            for (; !error && entry != end; entry.increment(error))
             {
-                if (!filter_string.empty() && add_string == filter_string)
-                {
-                    // filter substring
-                }
-                else
-                {
-                    output_string.push_back(add_string);
-                }
+                const auto&     path = entry->path();
+                std::error_code status_error;
+                if (path.extension() == ".ini" && path.filename() != "imgui.ini" &&
+                    fs::is_regular_file(entry->symlink_status(status_error)))
+                    paths.push_back(path);
             }
-            input_string.erase(0, pos + 1);
-            pos = input_string.find(separator);
+            std::sort(paths.begin(), paths.end());
+            return paths;
         }
-        add_string = input_string;
-        if (!add_string.empty())
+
+        std::string fileType(const std::filesystem::path& path)
         {
-            output_string.push_back(add_string);
+            auto [extension, subtype, component] = Path::getFileExtensions(path);
+            if (extension == ".json" && subtype.size() > 1)
+            {
+                extension = subtype;
+                if (subtype == ".component" && component.size() > 1)
+                    extension = component + subtype;
+            }
+            return extension.empty() ? "" : extension.substr(1);
         }
-        return output_string;
+
+        void sortAndCollect(EditorFileNode& folder, EditorFileNodeArray& files)
+        {
+            auto& children = folder.m_child_nodes;
+            std::sort(children.begin(), children.end(), [](const auto& a, const auto& b) {
+                const bool a_folder = a->m_file_type == "Folder";
+                const bool b_folder = b->m_file_type == "Folder";
+                if (a_folder != b_folder)
+                    return a_folder;
+                return a->m_file_name < b->m_file_name;
+            });
+            for (const auto& child : children)
+            {
+                if (child->m_file_type == "Folder")
+                    sortAndCollect(*child, files);
+                else
+                    files.push_back(child);
+            }
+        }
+    } // namespace
+
+    std::string EditorFileService::renderingProfileForLevel(const std::string& level_url) const
+    {
+        const auto&     config   = *g_runtime_global_context.m_config_manager;
+        const auto&     fallback = config.getGlobalRenderingResUrl();
+        const auto&     root     = config.getRootFolder();
+        std::error_code error;
+        const auto      assets = fs::canonical(config.getAssetFolder(), error);
+        if (error || root.empty() || !g_runtime_global_context.m_asset_manager)
+            return fallback;
+
+        const auto projectAsset = [&](const fs::path& url) {
+            if (url.empty() || url.has_root_path())
+                return false;
+            const auto file = fs::canonical(root / url, error);
+            if (error || !fs::is_regular_file(file, error))
+                return false;
+            const auto relative = file.lexically_relative(assets);
+            return !relative.empty() && *relative.begin() != "..";
+        };
+        if (!projectAsset(level_url))
+            return fallback;
+
+        const auto level         = fs::path(level_url).lexically_normal();
+        const auto matches       = [&](const std::string& url) { return fs::path(url).lexically_normal() == level; };
+        const auto containsLevel = [&](const std::string& url) {
+            WorldRes world;
+            return fileType(url) == "world" && fs::path(url).extension() == ".json" && projectAsset(url) &&
+                   g_runtime_global_context.m_asset_manager->loadAsset(url, world) &&
+                   (matches(world.m_default_level_url) ||
+                    std::any_of(world.m_level_urls.begin(), world.m_level_urls.end(), matches));
+        };
+
+        // The editor's own world wins if several launch configurations share a level.
+        if (containsLevel(config.getDefaultWorldUrl()))
+            return fallback;
+        for (const auto& path : projectConfigs(root))
+        {
+            ConfigManager candidate;
+            candidate.initialize(path);
+            const auto& profile = candidate.getGlobalRenderingResUrl();
+            if (candidate.getDefaultWorldUrl() == config.getDefaultWorldUrl() ||
+                !fs::equivalent(root, candidate.getRootFolder(), error) ||
+                !fs::equivalent(assets, candidate.getAssetFolder(), error))
+                continue;
+            if (projectAsset(profile) && containsLevel(candidate.getDefaultWorldUrl()))
+                return profile;
+        }
+        return fallback;
     }
 
     void EditorFileService::buildEngineFileTree()
     {
-        std::string                              asset_folder = g_runtime_global_context.m_config_manager->getAssetFolder().generic_string();
-        const std::vector<std::filesystem::path> file_paths = g_runtime_global_context.m_file_system->getFiles(asset_folder);
-        std::vector<std::vector<std::string>>    all_file_segments;
-        for (const auto& path : file_paths)
+        const auto& config = *g_runtime_global_context.m_config_manager;
+        const auto& assets = config.getAssetFolder();
+        auto        prefix = assets.lexically_relative(config.getRootFolder()).lexically_normal();
+        if (prefix.filename().empty())
+            prefix = prefix.parent_path();
+
+        m_root_node = {prefix.filename().generic_string(), "Folder", prefix.generic_string(), -1};
+        m_files.clear();
+
+        // Two identically named folders at the same depth can have different parents.
+        std::unordered_map<std::string, EditorFileNode*> folders;
+        for (const auto& path : g_runtime_global_context.m_file_system->getFiles(assets))
         {
-            const std::filesystem::path& relative_path = Path::getRelativePath(asset_folder, path);
-            all_file_segments.emplace_back(Path::getPathSegments(relative_path));
-        }
+            const std::string type = fileType(path);
+            if (type.empty())
+                continue;
 
-        std::vector<std::shared_ptr<EditorFileNode>> node_array;
-
-        m_file_node_array.clear();
-        auto root_node = std::make_shared<EditorFileNode>();
-        *root_node     = m_root_node;
-        m_file_node_array.push_back(root_node);
-
-        int all_file_segments_count = all_file_segments.size();
-        for (int file_index = 0; file_index < all_file_segments_count; file_index++)
-        {
-            int depth = 0;
-            node_array.clear();
-            node_array.push_back(root_node);
-            int file_segment_count = all_file_segments[file_index].size();
-            for (int file_segment_index = 0; file_segment_index < file_segment_count; file_segment_index++)
+            const auto relative = path.lexically_relative(assets);
+            auto       location = prefix;
+            auto*      parent   = &m_root_node;
+            for (const auto& segment : relative.parent_path())
             {
-                auto file_node         = std::make_shared<EditorFileNode>();
-                file_node->m_file_name = all_file_segments[file_index][file_segment_index];
-                if (depth < file_segment_count - 1)
+                location /= segment;
+                auto& folder = folders[location.generic_string()];
+                if (!folder)
                 {
-                    file_node->m_file_type = "Folder";
+                    auto node = std::make_shared<EditorFileNode>(
+                        segment.generic_string(), "Folder", location.generic_string(), parent->m_node_depth + 1);
+                    folder = node.get();
+                    parent->m_child_nodes.push_back(std::move(node));
                 }
-                else
-                {
-                    const auto& extensions = Path::getFileExtensions(file_paths[file_index]);
-                    file_node->m_file_type = std::get<0>(extensions);
-                    if (file_node->m_file_type.size() == 0)
-                        continue;
-
-                    if (file_node->m_file_type.compare(".json") == 0)
-                    {
-                        file_node->m_file_type = std::get<1>(extensions);
-                        if (file_node->m_file_type.compare(".component") == 0)
-                        {
-                            file_node->m_file_type = std::get<2>(extensions) + std::get<1>(extensions);
-                        }
-                    }
-                    file_node->m_file_type = file_node->m_file_type.substr(1);
-                    file_node->m_file_path = file_paths[file_index].generic_string();
-                }
-                file_node->m_node_depth = depth;
-                node_array.push_back(file_node);
-
-                bool node_exists = checkFileArray(file_node.get());
-                if (node_exists == false)
-                {
-                    m_file_node_array.push_back(file_node);
-                }
-                EditorFileNode* parent_node_ptr = getParentNodePtr(node_array[depth].get());
-                if (parent_node_ptr != nullptr && node_exists == false)
-                {
-                    parent_node_ptr->m_child_nodes.push_back(file_node);
-                }
-                depth++;
+                parent = folder;
             }
+            parent->m_child_nodes.push_back(std::make_shared<EditorFileNode>(path.filename().generic_string(),
+                                                                             type,
+                                                                             (prefix / relative).generic_string(),
+                                                                             parent->m_node_depth + 1));
         }
-    }
-
-    bool EditorFileService::checkFileArray(EditorFileNode* file_node)
-    {
-        int editor_node_count = m_file_node_array.size();
-        for (int file_node_index = 0; file_node_index < editor_node_count; file_node_index++)
-        {
-            if (m_file_node_array[file_node_index]->m_file_name == file_node->m_file_name &&
-                m_file_node_array[file_node_index]->m_node_depth == file_node->m_node_depth)
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    EditorFileNode* EditorFileService::getParentNodePtr(EditorFileNode* file_node)
-    {
-        int editor_node_count = m_file_node_array.size();
-        for (int file_node_index = 0; file_node_index < editor_node_count; file_node_index++)
-        {
-            if (m_file_node_array[file_node_index]->m_file_name == file_node->m_file_name &&
-                m_file_node_array[file_node_index]->m_node_depth == file_node->m_node_depth)
-            {
-                return m_file_node_array[file_node_index].get();
-            }
-        }
-        return nullptr;
+        sortAndCollect(m_root_node, m_files);
     }
 } // namespace Piccolo

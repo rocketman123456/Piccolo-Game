@@ -29,6 +29,6 @@ namespace Piccolo
         float   m_roughness_factor {1.0f};
         float   m_normal_scale {1.0f};
         float   m_occlusion_strength {1.0f};
-        Vector3 m_emissive_factor {0.0f, 0.0f, 0.0f};
+        Vector3 m_emissive_factor {1.0f, 1.0f, 1.0f};
     };
 } // namespace Piccolo

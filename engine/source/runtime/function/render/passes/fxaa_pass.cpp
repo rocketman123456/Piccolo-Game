@@ -9,6 +9,7 @@
 #include "runtime/core/base/macro.h"
 
 #include <fxaa_frag.h>
+#include <fxaa_copy_frag.h>
 #include <fxaa_vert.h>
 
 #include <stdexcept>
@@ -17,7 +18,7 @@ namespace Piccolo
 {
     void FXAAPass::initialize(const RenderPassInitInfo* init_info)
     {
-        RenderPass::initialize(nullptr);
+        RenderPass::initialize(init_info);
 
         const FXAAPassInitInfo* _init_info = static_cast<const FXAAPassInitInfo*>(init_info);
         if (init_info == nullptr)
@@ -29,7 +30,7 @@ namespace Piccolo
         m_framebuffer.render_pass = _init_info->render_pass;
 
         setupDescriptorSetLayout();
-        setupPipelines();
+        setupPipelines(_init_info->allow_bypass);
         setupDescriptorSet();
         updateAfterFramebufferRecreate(_init_info->input_attachment);
     }
@@ -60,7 +61,7 @@ namespace Piccolo
         }
     }
 
-    void FXAAPass::setupPipelines()
+    void FXAAPass::setupPipelines(bool allow_bypass)
     {
         m_render_pipelines.resize(1);
 
@@ -180,7 +181,7 @@ namespace Piccolo
         pipelineInfo.pDepthStencilState  = &depth_stencil_create_info;
         pipelineInfo.layout              = m_render_pipelines[0].layout;
         pipelineInfo.renderPass          = m_framebuffer.render_pass;
-        pipelineInfo.subpass             = _main_camera_subpass_fxaa;
+        pipelineInfo.subpass             = m_subpass;
         pipelineInfo.basePipelineHandle  = RHI_NULL_HANDLE;
         pipelineInfo.pDynamicState       = &dynamic_state_create_info;
 
@@ -189,6 +190,18 @@ namespace Piccolo
             throw std::runtime_error("create post process graphics pipeline");
         }
 
+        // In the editor a level may change FXAA without replacing the ImGui
+        // render pass or disturbing detached views. Keep the same output slot.
+        if (allow_bypass)
+        {
+            auto* copy = m_rhi->createShaderModule(FXAA_COPY_FRAG);
+            shader_stages[1].module = copy;
+            m_render_pipelines.resize(2);
+            const auto ok = m_rhi->createGraphicsPipelines(nullptr, 1, &pipelineInfo, m_render_pipelines[1].pipeline);
+            m_rhi->destroyShaderModule(copy);
+            if (!ok)
+                throw std::runtime_error("create FXAA passthrough pipeline");
+        }
         m_rhi->destroyShaderModule(vert_shader_module);
         m_rhi->destroyShaderModule(frag_shader_module);
     }
@@ -252,7 +265,9 @@ namespace Piccolo
         uint32_t   height   = static_cast<uint32_t>(m_rhi->getSwapchainInfo().viewport->height);
         RHIRect2D   scissor  = {x, y, width, height};
 
-        m_rhi->cmdBindPipelinePFN(m_rhi->getCurrentCommandBuffer(), RHI_PIPELINE_BIND_POINT_GRAPHICS, m_render_pipelines[0].pipeline);
+        const auto index = !m_enabled && m_render_pipelines.size() > 1 ? 1 : 0;
+        m_rhi->cmdBindPipelinePFN(m_rhi->getCurrentCommandBuffer(), RHI_PIPELINE_BIND_POINT_GRAPHICS,
+                                  m_render_pipelines[index].pipeline);
         m_rhi->cmdSetViewportPFN(m_rhi->getCurrentCommandBuffer(), 0, 1, &viewport);
         m_rhi->cmdSetScissorPFN(m_rhi->getCurrentCommandBuffer(), 0, 1, &scissor);
         m_rhi->cmdBindDescriptorSetsPFN(m_rhi->getCurrentCommandBuffer(),

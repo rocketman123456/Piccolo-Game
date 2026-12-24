@@ -2,45 +2,8 @@
 
 #include "meta_utils.h"
 
-static int parse_flag = 0;
 namespace Utils
 {
-
-    void toString(const CXString& str, std::string& output)
-    {
-        auto cstr = clang_getCString(str);
-
-        output = cstr;
-
-        clang_disposeString(str);
-    }
-
-    std::string getQualifiedName(const CursorType& type) { return type.GetDisplayName(); }
-
-    std::string getTypeNameWithoutNamespace(const CursorType& type)
-    {
-        std::string&& type_name = type.GetDisplayName();
-        return type_name;
-    }
-
-    std::string getQualifiedName(const std::string& display_name, const Namespace& current_namespace)
-    {
-        std::string name = "";
-        for (auto& iter_string : current_namespace)
-        {
-            name += (iter_string + "::");
-        }
-
-        name += display_name;
-
-        return name;
-    }
-
-    std::string getQualifiedName(const Cursor& cursor, const Namespace& current_namespace)
-    {
-        return getQualifiedName(cursor.getSpelling(), current_namespace);
-    }
-
     std::string formatQualifiedName(std::string& source_string)
     {
         Utils::replace(source_string, '<', 'L');
@@ -162,7 +125,7 @@ namespace Utils
         }
         else
         {
-            return nullptr;
+            throw std::runtime_error("Invalid container type " + name);
         }
     }
 
@@ -249,34 +212,28 @@ namespace Utils
         std::ifstream      iFile(path);
         std::string        line_string;
         std::ostringstream template_stream;
-        if (false == iFile.is_open())
-        {
-            iFile.close();
-            return "";
-        }
+        if (!iFile)
+            throw std::runtime_error("Cannot read " + path);
         while (std::getline(iFile, line_string))
         {
-            template_stream << line_string << std::endl;
+            template_stream << line_string << '\n';
         }
-        iFile.close();
-
+        if (iFile.bad())
+            throw std::runtime_error("Error reading " + path);
         return template_stream.str();
     }
 
-    void saveFile(const std::string& outpu_string, const std::string& output_file)
+    void saveFile(const std::string& content, const std::string& output_file)
     {
-        fs::path out_path(output_file);
-
-        if (!fs::exists(out_path.parent_path()))
-        {
-            fs::create_directories(out_path.parent_path());
-        }
-        std::fstream output_file_stream(output_file, std::ios_base::out);
-
-        output_file_stream << outpu_string << std::endl;
-        output_file_stream.flush();
-        output_file_stream.close();
-        return;
+        // Unchanged headers should not invalidate every translation unit that includes them.
+        const std::string rendered = content + '\n';
+        if (fs::exists(output_file) && loadFile(output_file) == rendered)
+            return;
+        std::ofstream output(output_file);
+        output << rendered;
+        output.close();
+        if (!output)
+            throw std::runtime_error("Cannot write " + output_file);
     }
 
     void replaceAll(std::string& resource_str, std::string sub_str, std::string new_str)

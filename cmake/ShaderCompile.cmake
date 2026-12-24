@@ -9,6 +9,8 @@ function(compile_shader SHADERS TARGET_NAME SHADER_INCLUDE_FOLDER GENERATED_DIR 
         execute_process(COMMAND chmod a+x ${GLSLANG_BIN})
     endif()
 
+    file(GLOB_RECURSE SHADER_INCLUDES CONFIGURE_DEPENDS
+        "${SHADER_INCLUDE_FOLDER}/*.h" "${SHADER_INCLUDE_FOLDER}/*.inl")
     foreach(SHADER ${SHADERS})
     # Prepare a header name and a global variable for this shader
         get_filename_component(SHADER_NAME ${SHADER} NAME)
@@ -21,7 +23,7 @@ function(compile_shader SHADERS TARGET_NAME SHADER_INCLUDE_FOLDER GENERATED_DIR 
         add_custom_command(
             OUTPUT ${SPV_FILE}
             COMMAND ${GLSLANG_BIN} -I${SHADER_INCLUDE_FOLDER} -V100 -o ${SPV_FILE} ${SHADER}
-            DEPENDS ${SHADER}
+            DEPENDS ${SHADER} ${SHADER_INCLUDES}
             WORKING_DIRECTORY "${working_dir}")
 
         list(APPEND ALL_GENERATED_SPV_FILES ${SPV_FILE})

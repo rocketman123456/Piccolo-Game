@@ -190,6 +190,7 @@ namespace Piccolo
                 m_desired_horizontal_move_direction -= left_dir;
             }
 
+            m_desired_horizontal_move_direction.z = 0.f;
             m_desired_horizontal_move_direction.normalise();
         }
     }

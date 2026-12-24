@@ -3,6 +3,7 @@
 #include "runtime/core/math/vector3.h"
 
 #include "runtime/resource/res_type/components/camera.h"
+#include "runtime/resource/res_type/components/rigid_body.h"
 
 #include "runtime/function/framework/component/component.h"
 
@@ -26,11 +27,15 @@ namespace Piccolo
     public:
         CameraComponent() = default;
 
+        bool validateResource() const override;
+        const char* resourceConstraint() const override { return "Expected camera parameters with 0 < FOV < 180"; }
+        void resetMotion();
         void postLoadResource(std::weak_ptr<GObject> parent_object) override;
 
         void tick(float delta_time) override;
 
         CameraMode getCameraMode() const { return m_camera_mode; }
+        float getFOVx() const { return m_camera_res.m_parameter->m_fov; }
         void setCameraMode(CameraMode mode) { m_camera_mode = mode; }
         Vector3 getPosition() const { return m_position; }
         Vector3 getForward() const { return m_forward; }
@@ -45,6 +50,8 @@ namespace Piccolo
 
         CameraMode m_camera_mode {CameraMode::invalid};
 
+        RigidBodyShape m_camera_probe;
+        float m_boom_length {-1.f};
         Vector3 m_position;
 
         Vector3 m_forward {Vector3::NEGATIVE_UNIT_Y};

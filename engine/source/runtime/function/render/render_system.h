@@ -8,6 +8,7 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <unordered_map>
 
 namespace Piccolo
 {
@@ -50,10 +51,16 @@ namespace Piccolo
         std::shared_ptr<RHI>          getRHI() const;
 
         void      setRenderPipelineType(RENDER_PIPELINE_TYPE pipeline_type);
+        bool      pointShadowsEnabled() const;
+        void      setPointShadowsEnabled(bool enabled);
+        PointLightStats pointLightStats() const;
+        bool      directionalShadowsEnabled() const;
+        void      setDirectionalShadowsEnabled(bool enabled);
         void      initializeUIRenderBackend(WindowUI* window_ui);
         void      updateEngineContentViewport(float offset_x, float offset_y, float width, float height);
         uint32_t  getGuidOfPickedMesh(const Vector2& picked_uv);
         GObjectID getGObjectIDByMeshID(uint32_t mesh_id) const;
+        std::optional<AxisAlignedBox> getObjectWorldBounds(GObjectID go_id) const;
 
         EngineContentViewport getEngineContentViewport() const;
 
@@ -63,12 +70,26 @@ namespace Piccolo
         GuidAllocator<GameObjectPartId>& getGOInstanceIdAllocator();
         GuidAllocator<MeshSourceDesc>&   getMeshAssetIdAllocator();
 
+        void beginMeshPreparation();
+        void finishMeshPreparation(bool loaded);
+        const AxisAlignedBox& prepareMesh(const MeshSourceDesc& source);
+
         void clearForLevelReloading();
+        bool applyRenderingProfile(const std::string& url);
 
     private:
         RENDER_PIPELINE_TYPE m_render_pipeline_type {RENDER_PIPELINE_TYPE::DEFERRED_PIPELINE};
 
         RenderSwapContext m_swap_context;
+
+        struct PreparedMesh
+        {
+            AxisAlignedBox bounds;
+            RenderMeshData data;
+        };
+        using MeshCache = std::unordered_map<MeshSourceDesc, PreparedMesh>;
+        MeshCache                m_meshes;
+        std::optional<MeshCache> m_candidate_meshes;
 
         std::shared_ptr<RHI>                m_rhi;
         std::shared_ptr<RenderCamera>       m_render_camera;
@@ -76,6 +97,7 @@ namespace Piccolo
         std::shared_ptr<RenderResourceBase> m_render_resource;
         std::shared_ptr<RenderPipelineBase> m_render_pipeline;
 
+        std::string m_rendering_profile;
         void processSwapData();
     };
 } // namespace Piccolo

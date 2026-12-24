@@ -77,7 +77,7 @@ void main()
         model_position = in_position;
     }
 
-    gl_Position = proj_view_matrix * model_matrix * vec4(in_position, 1.0);
+    gl_Position = proj_view_matrix * model_matrix * vec4(model_position, 1.0);
 
     out_nodeid = node_ids[gl_InstanceIndex];
 }

@@ -13,7 +13,8 @@ namespace Piccolo
     {
     public:
         static ParticleEmitterID alloc();
-        static void reset();
+        static ParticleEmitterID nextID() { return m_next_id.load(); }
+        static void reset(ParticleEmitterID next = 0);
 
     private:
         static std::atomic<ParticleEmitterID> m_next_id;

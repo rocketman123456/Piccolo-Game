@@ -11,6 +11,7 @@ namespace Piccolo
 {
     void RenderPass::initialize(const RenderPassInitInfo* init_info)
     {
+        m_subpass = init_info ? init_info->subpass : 0;
         m_global_render_resource =
             &(std::static_pointer_cast<RenderResource>(m_render_resource)->m_global_render_resource);
     }

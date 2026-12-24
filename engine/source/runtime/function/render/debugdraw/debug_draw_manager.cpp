@@ -83,22 +83,24 @@ namespace Piccolo
 
     void DebugDrawManager::draw(uint32_t current_swapchain_image_index)
     {
-
-        static uint32_t once = 1;
         swapDataToRender();
-        once = 0;
+        if (!prepareDrawBuffer())
+        {
+            return;
+        }
 
         float color[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
         m_rhi->pushEvent(m_rhi->getCurrentCommandBuffer(), "DebugDrawManager", color);
         m_rhi->cmdSetViewportPFN(m_rhi->getCurrentCommandBuffer(), 0, 1, m_rhi->getSwapchainInfo().viewport);
         m_rhi->cmdSetScissorPFN(m_rhi->getCurrentCommandBuffer(), 0, 1, m_rhi->getSwapchainInfo().scissor);
 
-        drawDebugObject(current_swapchain_image_index);
+        drawPointLineTriangleBox(current_swapchain_image_index);
+        drawWireFrameObject(current_swapchain_image_index);
 
         m_rhi->popEvent(m_rhi->getCurrentCommandBuffer());
     }
 
-    void DebugDrawManager::prepareDrawBuffer()
+    bool DebugDrawManager::prepareDrawBuffer()
     {
         m_buffer_allocator->clear();
 
@@ -132,6 +134,12 @@ namespace Piccolo
         m_text_start_offset = m_buffer_allocator->cacheVertexs(vertexs);
         m_text_end_offset = m_buffer_allocator->getVertexCacheOffset();
 
+        if (m_buffer_allocator->getVertexCacheOffset() == 0 &&
+            m_debug_draw_group_for_render.getUniformDynamicDataCount() == 0)
+        {
+            return false;
+        }
+
         m_buffer_allocator->cacheUniformObject(m_proj_view_matrix);
 
         std::vector<std::pair<Matrix4x4, Vector4> > dynamicObject = { std::make_pair(Matrix4x4::IDENTITY,Vector4(0,0,0,0)) };
@@ -141,6 +149,7 @@ namespace Piccolo
         m_buffer_allocator->cacheUniformDynamicObject(dynamicObject);//cache the wire frame uniform dynamic object
 
         m_buffer_allocator->allocator();
+        return true;
     }
 
     void DebugDrawManager::drawPointLineTriangleBox(uint32_t current_swapchain_image_index)
@@ -213,15 +222,20 @@ namespace Piccolo
     }
     void DebugDrawManager::drawWireFrameObject(uint32_t current_swapchain_image_index)
     {
-        //draw wire frame object : sphere, cylinder, capsule
-        
-        std::vector<DebugDrawPipeline*>vc_pipelines{ m_debug_draw_pipeline[DebugDrawPipelineType::_debug_draw_pipeline_type_line],
-                                                     m_debug_draw_pipeline[DebugDrawPipelineType::_debug_draw_pipeline_type_line_no_depth_test] };
-        std::vector<bool>no_depth_tests = { false,true };
+        DebugDrawPipeline* const vc_pipelines[] = {
+            m_debug_draw_pipeline[DebugDrawPipelineType::_debug_draw_pipeline_type_line],
+            m_debug_draw_pipeline[DebugDrawPipelineType::_debug_draw_pipeline_type_line_no_depth_test]};
 
         for (int32_t i = 0; i < 2; i++)
         {
-            bool no_depth_test = no_depth_tests[i];
+            const bool   no_depth_test  = i != 0;
+            const size_t sphere_count   = m_debug_draw_group_for_render.getSphereCount(no_depth_test);
+            const size_t cylinder_count = m_debug_draw_group_for_render.getCylinderCount(no_depth_test);
+            const size_t capsule_count  = m_debug_draw_group_for_render.getCapsuleCount(no_depth_test);
+            if (sphere_count == 0 && cylinder_count == 0 && capsule_count == 0)
+            {
+                continue;
+            }
 
             RHIDeviceSize offsets[] = { 0 };
             RHIClearValue clear_values[2];
@@ -240,10 +254,6 @@ namespace Piccolo
 
             size_t uniform_dynamic_size = m_buffer_allocator->getSizeOfUniformBufferObject();
             uint32_t dynamicOffset = uniform_dynamic_size;
-
-            size_t sphere_count = m_debug_draw_group_for_render.getSphereCount(no_depth_test);
-            size_t cylinder_count = m_debug_draw_group_for_render.getCylinderCount(no_depth_test);
-            size_t capsule_count = m_debug_draw_group_for_render.getCapsuleCount(no_depth_test);
 
             if (sphere_count > 0)
             {
@@ -334,13 +344,6 @@ namespace Piccolo
 
             m_rhi->cmdEndRenderPassPFN(m_rhi->getCurrentCommandBuffer());
         }
-    }
-
-    void DebugDrawManager::drawDebugObject(uint32_t current_swapchain_image_index)
-    {
-        prepareDrawBuffer();
-        drawPointLineTriangleBox(current_swapchain_image_index);
-        drawWireFrameObject(current_swapchain_image_index);
     }
 
     DebugDrawGroup* DebugDrawManager::tryGetOrCreateDebugDrawGroup(const std::string& name)

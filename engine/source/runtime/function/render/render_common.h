@@ -7,18 +7,18 @@
 #include "runtime/function/render/render_type.h"
 #include "interface/rhi.h"
 
+#include <cstddef>
 #include <vk_mem_alloc.h>
 #include <vulkan/vulkan.h>
 
 namespace Piccolo
 {
-    static const uint32_t s_point_light_shadow_map_dimension       = 2048;
+    static constexpr uint32_t s_point_shadow_faces = 6;
     static const uint32_t s_directional_light_shadow_map_dimension = 4096;
 
     // TODO: 64 may not be the best
     static uint32_t const s_mesh_per_drawcall_max_instance_count = 64;
     static uint32_t const s_mesh_vertex_blending_max_joint_count = 1024;
-    static uint32_t const s_max_point_light_count                = 15;
     // should sync the macros in "shader_include/constants.h"
 
     struct VulkanSceneDirectionalLight
@@ -31,36 +31,42 @@ namespace Piccolo
 
     struct VulkanScenePointLight
     {
-        Vector3 position;
-        float   radius;
-        Vector3 intensity;
-        float   _padding_intensity;
+        Vector3  position;
+        float    radius;
+        Vector3  intensity;
+        uint32_t shadow_tile; // Packed PointShadowTile, zero for lighting only
     };
+    static_assert(sizeof(VulkanScenePointLight) == 32 && offsetof(VulkanScenePointLight, shadow_tile) == 28);
 
     struct MeshPerframeStorageBufferObject
     {
         Matrix4x4                   proj_view_matrix;
         Vector3                     camera_position;
-        float                       _padding_camera_position;
+        float                       cluster_depth_scale;
         Vector3                     ambient_light;
-        float                       _padding_ambient_light;
+        float                       cluster_depth_bias;
         uint32_t                    point_light_num;
-        uint32_t                    _padding_point_light_num_1;
-        uint32_t                    _padding_point_light_num_2;
-        uint32_t                    _padding_point_light_num_3;
-        VulkanScenePointLight       scene_point_lights[s_max_point_light_count];
+        uint32_t                    cluster_columns;
+        uint32_t                    cluster_rows;
+        uint32_t                    cluster_slices;
         VulkanSceneDirectionalLight scene_directional_light;
         Matrix4x4                   directional_light_proj_view;
     };
 
+    // mesh_frame.h appends two uvec4s per light, then the cluster offsets and indices.
+    static_assert(sizeof(MeshPerframeStorageBufferObject) == 208 &&
+                  offsetof(MeshPerframeStorageBufferObject, scene_directional_light) == 112);
+
     struct VulkanMeshInstance
     {
         float     enable_vertex_blending;
-        float     _padding_enable_vertex_blending_1;
-        float     _padding_enable_vertex_blending_2;
+        float     occlusion_distance;
+        float     occlusion_radius;
         float     _padding_enable_vertex_blending_3;
         Matrix4x4 model_matrix;
     };
+    static_assert(offsetof(VulkanMeshInstance, model_matrix) == 16 && sizeof(VulkanMeshInstance) == 80,
+                  "Mesh instance layout must match shader/include/structures.h");
 
     struct MeshPerdrawcallStorageBufferObject
     {
@@ -84,41 +90,9 @@ namespace Piccolo
         Vector3  emissiveFactor  = {0.0f, 0.0f, 0.0f};
         uint32_t is_blend        = 0;
         uint32_t is_double_sided = 0;
+        uint32_t packedORM       = 0;
     };
-
-    struct MeshPointLightShadowPerframeStorageBufferObject
-    {
-        uint32_t point_light_num;
-        uint32_t _padding_point_light_num_1;
-        uint32_t _padding_point_light_num_2;
-        uint32_t _padding_point_light_num_3;
-        Vector4  point_lights_position_and_radius[s_max_point_light_count];
-    };
-
-    struct MeshPointLightShadowPerdrawcallStorageBufferObject
-    {
-        VulkanMeshInstance mesh_instances[s_mesh_per_drawcall_max_instance_count];
-    };
-
-    struct MeshPointLightShadowPerdrawcallVertexBlendingStorageBufferObject
-    {
-        Matrix4x4 joint_matrices[s_mesh_vertex_blending_max_joint_count * s_mesh_per_drawcall_max_instance_count];
-    };
-
-    struct MeshDirectionalLightShadowPerframeStorageBufferObject
-    {
-        Matrix4x4 light_proj_view;
-    };
-
-    struct MeshDirectionalLightShadowPerdrawcallStorageBufferObject
-    {
-        VulkanMeshInstance mesh_instances[s_mesh_per_drawcall_max_instance_count];
-    };
-
-    struct MeshDirectionalLightShadowPerdrawcallVertexBlendingStorageBufferObject
-    {
-        Matrix4x4 joint_matrices[s_mesh_vertex_blending_max_joint_count * s_mesh_per_drawcall_max_instance_count];
-    };
+    static_assert(offsetof(MeshPerMaterialUniformBufferObject, packedORM) == 52, "mesh_material.h std140 layout");
 
     struct AxisStorageBufferObject
     {
@@ -238,6 +212,10 @@ namespace Piccolo
         VulkanPBRMaterial* ref_material {nullptr};
         uint32_t           node_id;
         bool               enable_vertex_blending {false};
+        float              occlusion_distance {0.f};
+        float              occlusion_radius {0.f};
+        Vector3            world_min {};
+        Vector3            world_max {};
     };
 
     struct RenderAxisNode
@@ -246,30 +224,5 @@ namespace Piccolo
         VulkanMesh* ref_mesh {nullptr};
         uint32_t    node_id;
         bool        enable_vertex_blending {false};
-    };
-
-    struct TextureDataToUpdate
-    {
-        void*              base_color_image_pixels;
-        uint32_t           base_color_image_width;
-        uint32_t           base_color_image_height;
-        RHIFormat base_color_image_format;
-        void*              metallic_roughness_image_pixels;
-        uint32_t           metallic_roughness_image_width;
-        uint32_t           metallic_roughness_image_height;
-        RHIFormat metallic_roughness_image_format;
-        void*              normal_roughness_image_pixels;
-        uint32_t           normal_roughness_image_width;
-        uint32_t           normal_roughness_image_height;
-        RHIFormat normal_roughness_image_format;
-        void*              occlusion_image_pixels;
-        uint32_t           occlusion_image_width;
-        uint32_t           occlusion_image_height;
-        RHIFormat occlusion_image_format;
-        void*              emissive_image_pixels;
-        uint32_t           emissive_image_width;
-        uint32_t           emissive_image_height;
-        RHIFormat emissive_image_format;
-        VulkanPBRMaterial* now_material;
     };
 } // namespace Piccolo

@@ -23,65 +23,60 @@ namespace Piccolo
             return;
         }
 
-        std::shared_ptr<PhysicsScene> physics_scene =
-            g_runtime_global_context.m_world_manager->getCurrentActivePhysicsScene().lock();
-        ASSERT(physics_scene);
-
-        m_rigidbody_id = physics_scene->createRigidBody(parent_transform->getTransformConst(), m_rigidbody_res);
+        m_physics_scene = g_runtime_global_context.m_world_manager->getCurrentActivePhysicsScene();
+        createRigidBody(parent_transform->getTransformConst());
     }
 
     RigidBodyComponent::~RigidBodyComponent()
     {
-        std::shared_ptr<PhysicsScene> physics_scene =
-            g_runtime_global_context.m_world_manager->getCurrentActivePhysicsScene().lock();
-        ASSERT(physics_scene);
-
-        physics_scene->removeRigidBody(m_rigidbody_id);
+        if (auto scene = m_physics_scene.lock(); scene && m_rigidbody_id != s_invalid_rigidbody_id)
+            scene->removeRigidBody(m_rigidbody_id);
     }
 
     void RigidBodyComponent::createRigidBody(const Transform& global_transform)
     {
-        std::shared_ptr<PhysicsScene> physics_scene =
-            g_runtime_global_context.m_world_manager->getCurrentActivePhysicsScene().lock();
-        ASSERT(physics_scene);
-
-        m_rigidbody_id = physics_scene->createRigidBody(global_transform, m_rigidbody_res);
+        if (auto scene = m_physics_scene.lock())
+            m_rigidbody_id = scene->createRigidBody(global_transform, m_rigidbody_res);
     }
 
     void RigidBodyComponent::removeRigidBody()
     {
-        std::shared_ptr<PhysicsScene> physics_scene =
-            g_runtime_global_context.m_world_manager->getCurrentActivePhysicsScene().lock();
-        ASSERT(physics_scene);
+        // Unlike destruction, layer and scale changes must be visible to this frame's casts.
+        if (auto scene = m_physics_scene.lock(); scene && m_rigidbody_id != s_invalid_rigidbody_id)
+            scene->removeRigidBodyNow(m_rigidbody_id);
+        m_rigidbody_id = s_invalid_rigidbody_id;
+    }
 
-        physics_scene->removeRigidBody(m_rigidbody_id);
+    void RigidBodyComponent::setEnabled(bool enabled, const Transform& pose)
+    {
+        if (enabled == m_enabled)
+            return;
+        m_enabled = enabled;
+        if (enabled)
+            createRigidBody(pose);
+        else
+            removeRigidBody();
     }
 
     void RigidBodyComponent::updateGlobalTransform(const Transform& transform, bool is_scale_dirty)
     {
+        if (!m_enabled)
+            return;
         if (is_scale_dirty)
         {
             removeRigidBody();
-
             createRigidBody(transform);
         }
-        else
+        else if (auto scene = m_physics_scene.lock(); scene && m_rigidbody_id != s_invalid_rigidbody_id)
         {
-            std::shared_ptr<PhysicsScene> physics_scene =
-                g_runtime_global_context.m_world_manager->getCurrentActivePhysicsScene().lock();
-            ASSERT(physics_scene);
-
-            physics_scene->updateRigidBodyGlobalTransform(m_rigidbody_id, transform);
+            scene->updateRigidBodyGlobalTransform(m_rigidbody_id, transform);
         }
     }
 
     void RigidBodyComponent::getShapeBoundingBoxes(std::vector<AxisAlignedBox>& out_bounding_boxes) const
     {
-        std::shared_ptr<PhysicsScene> physics_scene =
-            g_runtime_global_context.m_world_manager->getCurrentActivePhysicsScene().lock();
-        ASSERT(physics_scene);
-
-        physics_scene->getShapeBoundingBoxes(m_rigidbody_id, out_bounding_boxes);
+        if (auto scene = m_physics_scene.lock(); scene && m_rigidbody_id != s_invalid_rigidbody_id)
+            scene->getShapeBoundingBoxes(m_rigidbody_id, out_bounding_boxes);
     }
 
 } // namespace Piccolo

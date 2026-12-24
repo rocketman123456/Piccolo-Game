@@ -1,21 +1,20 @@
 #pragma once
 
-#include "cursor/cursor.h"
+#include "common/precompiled.h"
 
 class MetaInfo
 {
 public:
-    MetaInfo(const Cursor& cursor);
+    explicit MetaInfo(const AstNode& declaration);
 
-    std::string getProperty(const std::string& key) const;
+    bool hasFields() const;
+    bool hasMethods() const;
+    bool includes(const MetaInfo& member, bool method) const;
 
-    bool getFlag(const std::string& key) const;
-
-private:
-    typedef std::pair<std::string, std::string> Property;
-
-    std::unordered_map<std::string, std::string> m_properties;
+    std::string source_file;
 
 private:
-    std::vector<Property> extractProperties(const Cursor& cursor) const;
+    bool has(const std::string& key) const { return m_flags.count(key) != 0; }
+
+    std::unordered_set<std::string> m_flags;
 };

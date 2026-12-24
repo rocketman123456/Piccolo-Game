@@ -11,20 +11,23 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        configuration: [debug, release]
+        configuration: [Debug, Release]
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
         with:
           submodules: 'true'
 
       - name: Install dependencies
         run: |
-            sudo apt install libxrandr-dev
-            sudo apt install libxinerama-dev
-            sudo apt install libxcursor-dev
-            sudo apt install libxi-dev
-            sudo apt install libglvnd-dev
-            sudo apt install libvulkan-dev
-        
+          sudo apt-get update
+          sudo apt-get install -y clang libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libglvnd-dev libvulkan-dev
+
+      - name: Configure
+        env:
+          CC: clang
+          CXX: clang++
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.configuration }} -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DPICCOLO_BUILD_TESTS=ON
       - name: Build
-        run: ./build_linux.sh ${{matrix.configuration}} 
+        run: cmake --build build --parallel 4
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --no-tests=error

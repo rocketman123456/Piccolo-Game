@@ -5,37 +5,7 @@
 #include "constants.h"
 #include "structures.h"
 
-struct DirectionalLight
-{
-    vec3  direction;
-    float _padding_direction;
-    vec3  color;
-    float _padding_color;
-};
-
-struct PointLight
-{
-    vec3  position;
-    float radius;
-    vec3  intensity;
-    float _padding_intensity;
-};
-
-layout(set = 0, binding = 0) readonly buffer _unused_name_perframe
-{
-    mat4             proj_view_matrix;
-    vec3             camera_position;
-    float            _padding_camera_position;
-    vec3             ambient_light;
-    float            _padding_ambient_light;
-    uint             point_light_num;
-    uint             _padding_point_light_num_1;
-    uint             _padding_point_light_num_2;
-    uint             _padding_point_light_num_3;
-    PointLight       scene_point_lights[m_max_point_light_count];
-    DirectionalLight scene_directional_light;
-    highp mat4       directional_light_proj_view;
-};
+#include "mesh_frame.h"
 
 layout(set = 0, binding = 1) readonly buffer _unused_name_per_drawcall
 {
@@ -60,6 +30,7 @@ layout(location = 0) out vec3 out_world_position; // output in framebuffer 0 for
 layout(location = 1) out vec3 out_normal;
 layout(location = 2) out vec3 out_tangent;
 layout(location = 3) out vec2 out_texcoord;
+layout(location = 4) out highp vec3 out_occlusion;
 
 void main()
 {
@@ -119,6 +90,18 @@ void main()
     out_world_position = (model_matrix * vec4(model_position, 1.0)).xyz;
 
     gl_Position = proj_view_matrix * vec4(out_world_position, 1.0f);
+
+    // Convert clip-space offsets back to view-space metres. Interpolate before
+    // dividing by depth so triangles crossing the near plane remain continuous.
+    highp float radius = mesh_instances[gl_InstanceIndex].occlusion_radius;
+    highp float distance_to_target = mesh_instances[gl_InstanceIndex].occlusion_distance;
+    out_occlusion = vec3(0.0);
+    if (radius > 0.0 && distance_to_target > 0.01)
+    {
+        highp mat3 rows = transpose(mat3(proj_view_matrix));
+        highp vec2 offset = gl_Position.xy / vec2(length(rows[0]), length(rows[1]));
+        out_occlusion = vec3(offset / radius, gl_Position.w / distance_to_target);
+    }
 
     // TODO: normal matrix
     mat3x3 tangent_matrix = mat3x3(model_matrix[0].xyz, model_matrix[1].xyz, model_matrix[2].xyz);

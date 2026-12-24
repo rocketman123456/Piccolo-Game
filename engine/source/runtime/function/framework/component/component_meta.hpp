@@ -1,0 +1,51 @@
+#pragma once
+
+#include "runtime/core/meta/serializer/serializer.h"
+#include "runtime/function/framework/component/component_meta.h"
+
+#include <entt/core/hashed_string.hpp>
+#include <entt/entity/registry.hpp>
+#include <entt/meta/factory.hpp>
+#include <entt/meta/resolve.hpp>
+
+namespace Piccolo
+{
+    // Called by the generated reflection wrappers, including wrappers for non-component resources.
+    template<typename T>
+    void ComponentMeta::registerType(const char* name)
+    {
+        if constexpr (std::is_base_of_v<Component, T> && !std::is_same_v<Component, T>)
+        {
+            ComponentMeta meta {
+                name,
+                entt::type_hash<T>::value(),
+                T::phase,
+                T::requires_transform,
+                [](entt::registry& registry, entt::entity entity, const Json& context) -> Component& {
+                    auto& component = registry.emplace<T>(entity);
+                    try
+                    {
+                        Serializer::read(context, component);
+                        if (!component.validateResource())
+                            throw SerializationError(component.resourceConstraint());
+                    }
+                    catch (...)
+                    {
+                        registry.remove<T>(entity);
+                        throw;
+                    }
+                    return component;
+                },
+                [](entt::registry& registry, entt::entity entity) -> Component* { return registry.try_get<T>(entity); },
+                [](entt::registry& registry, float dt) {
+                    if constexpr (!std::is_same_v<decltype(&T::tick), decltype(&Component::tick)>)
+                        registry.view<T>().each([dt](T& component) { component.tick(dt); });
+                }};
+            entt::meta_factory<T>()
+                .type(entt::hashed_string::value(name))
+                .template base<Component>()
+                .template custom<ComponentMeta>(meta);
+            schedule(entt::resolve<T>().custom());
+        }
+    }
+} // namespace Piccolo

@@ -2,6 +2,7 @@
 
 #include "runtime/core/math/vector2.h"
 #include "runtime/function/render/render_pass.h"
+#include "runtime/function/render/render_graph.h"
 
 namespace Piccolo
 {
@@ -15,29 +16,47 @@ namespace Piccolo
     class PickPass : public RenderPass
     {
     public:
+        PickPass() : RenderPass(), m_graph(makeGraph()) {}
+        static RenderGraph makeGraph();
+        ~PickPass();
+        PickPass(const PickPass&)            = delete;
+        PickPass& operator=(const PickPass&) = delete;
+
         void initialize(const RenderPassInitInfo* init_info) override final;
-        void postInitialize() override final;
         void preparePassData(std::shared_ptr<RenderResourceBase> render_resource) override final;
-        void draw() override final;
+        void draw() override final { drawIds(); }
 
-        uint32_t pick(const Vector2& picked_uv);
+        // Both nodes finish on the graphics queue before returning. UVs are relative to the drawn viewport.
+        void     drawIds();
+        uint32_t readId(const Vector2& picked_uv);
         void     recreateFramebuffer();
-
-        MeshInefficientPickPerframeStorageBufferObject _mesh_inefficient_pick_perframe_storage_buffer_object;
 
     private:
         void setupAttachments();
+        void releaseFramebuffer();
         void setupRenderPass();
         void setupFramebuffer();
         void setupDescriptorSetLayout();
         void setupPipelines();
-        void setupDescriptorSet();
+        void ensureUploadBuffer(uint32_t bytes, uint32_t joint_range);
+        void beginCommands();
+        void submitAndWait();
 
-    private:
-        RHIImage*        _object_id_image = nullptr;
-        RHIDeviceMemory* _object_id_image_memory = nullptr;
-        RHIImageView*      _object_id_image_view = nullptr;
+        const RenderGraph                              m_graph;
+        MeshInefficientPickPerframeStorageBufferObject m_camera {};
+        RHIViewport                                    m_drawn_viewport {};
+        bool                                           m_ids_valid {false};
+        RHIDescriptorSetLayout*                        m_per_mesh_layout {nullptr};
+        RHICommandBuffer*                              m_commands {nullptr};
+        RHIFence*                                      m_fence {nullptr};
 
-        RHIDescriptorSetLayout* _per_mesh_layout = nullptr;
+        RHIBuffer*       m_upload {nullptr};
+        RHIDeviceMemory* m_upload_memory {nullptr};
+        void*            m_mapped_upload {nullptr};
+        uint32_t         m_upload_capacity {0};
+        uint32_t         m_joint_range {0};
+        RHIBuffer*       m_readback {nullptr};
+        RHIDeviceMemory* m_readback_memory {nullptr};
+        void*            m_mapped_readback {nullptr};
     };
 } // namespace Piccolo

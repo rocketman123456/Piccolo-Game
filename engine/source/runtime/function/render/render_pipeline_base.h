@@ -11,11 +11,16 @@ namespace Piccolo
     class RHI;
     class RenderResourceBase;
     class WindowUI;
+    class RenderScene;
+    class RenderCamera;
 
     struct RenderPipelineInitInfo
     {
         bool                                enable_fxaa {false};
+        bool                                dynamic_fxaa {false};
         std::shared_ptr<RenderResourceBase> render_resource;
+        std::shared_ptr<RenderScene>        scene;
+        std::shared_ptr<RenderCamera>       camera;
     };
 
     class RenderPipelineBase
@@ -29,9 +34,7 @@ namespace Piccolo
 
         virtual void initialize(RenderPipelineInitInfo init_info) = 0;
 
-        virtual void preparePassData(std::shared_ptr<RenderResourceBase> render_resource);
-        virtual void forwardRender(std::shared_ptr<RHI> rhi, std::shared_ptr<RenderResourceBase> render_resource);
-        virtual void deferredRender(std::shared_ptr<RHI> rhi, std::shared_ptr<RenderResourceBase> render_resource);
+        virtual void render(RENDER_PIPELINE_TYPE type, float delta_time) = 0;
 
         void             initializeUIRenderBackend(WindowUI* window_ui);
         virtual uint32_t getGuidOfPickedMesh(const Vector2& picked_uv) = 0;
@@ -49,6 +52,5 @@ namespace Piccolo
         std::shared_ptr<RenderPassBase> m_combine_ui_pass;
         std::shared_ptr<RenderPassBase> m_pick_pass;
         std::shared_ptr<RenderPassBase> m_particle_pass;
-
     };
 } // namespace Piccolo

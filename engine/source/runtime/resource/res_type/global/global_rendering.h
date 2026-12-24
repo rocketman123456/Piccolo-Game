@@ -44,6 +44,7 @@ namespace Piccolo
     public:
         Vector3 m_direction;
         Color   m_color;
+        bool    m_cast_shadows {true};
     };
 
     REFLECTION_TYPE(GlobalRenderingRes)

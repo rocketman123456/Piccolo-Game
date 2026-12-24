@@ -14,113 +14,169 @@
 #include "runtime/function/framework/component/transform/transform_component.h"
 #include "runtime/function/framework/component/motor/motor_component.h"
 #include "runtime/function/input/input_system.h"
+#include "runtime/function/framework/component/component_meta.h"
+#include "runtime/function/framework/component/camera/camera_component.h"
+#include "runtime/function/framework/component/audio/audio_source_component.h"
+#include "runtime/function/framework/component/animation/animation_component.h"
+#include "runtime/function/framework/component/door/door_component.h"
+#include "runtime/function/framework/component/lua/lua_component.h"
+#include "runtime/function/framework/component/light/point_light_component.h"
+#include "runtime/function/framework/component/mesh/mesh_component.h"
+#include "runtime/function/framework/component/particle/particle_component.h"
+#include "runtime/function/framework/component/rigidbody/rigidbody_component.h"
+#include "runtime/function/framework/component/world_layer_component.h"
+#include "runtime/function/render/render_system.h"
 #include <algorithm>
-
+#include <cmath>
+#include <unordered_map>
 
 namespace Piccolo
 {
     void Level::clear()
     {
-        m_playing = false;
+        m_playing      = false;
+        m_alternate    = false;
         m_interactions = {};
         m_current_active_character.reset();
-        m_gobjects.clear();
+        for (auto& record : m_registry->storage<ObjectRecord>())
+            record.second->m_registry.reset();
+        m_registry->clear();
+        m_object_ids.clear();
+        m_point_light_entities.clear();
 
         ASSERT(g_runtime_global_context.m_physics_manager);
         g_runtime_global_context.m_physics_manager->deletePhysicsScene(m_physics_scene);
+        m_physics_scene.reset();
     }
 
-    GObjectID Level::createObject(const ObjectInstanceRes& object_instance_res)
+    std::shared_ptr<GObject> Level::stageObject(const ObjectInstanceRes& instance)
     {
-        GObjectID object_id = ObjectIDAllocator::alloc();
-        ASSERT(object_id != k_invalid_gobject_id);
-
-        std::shared_ptr<GObject> gobject;
+        const auto entity   = m_registry->create();
+        auto       object   = std::make_shared<GObject>(m_registry, entity);
+        bool       prepared = false;
         try
         {
-            gobject = std::make_shared<GObject>(object_id);
+            prepared = object->prepareComponents(instance);
         }
-        catch (const std::bad_alloc&)
+        catch (const SerializationError& error)
         {
-            LOG_FATAL("cannot allocate memory for new gobject");
+            LOG_ERROR("Cannot decode {} ({})", instance.m_definition, error.what());
         }
+        if (!prepared)
+        {
+            m_registry->destroy(entity);
+            LOG_ERROR("Failed to load object {}", instance.m_name);
+            return {};
+        }
+        m_registry->emplace<ObjectRecord>(entity, object->getID(), object);
+        m_object_ids.push_back(object->getID());
+        if (m_registry->all_of<PointLightComponent>(entity))
+            m_point_light_entities.push_back(entity);
+        return object;
+    }
 
-        bool is_loaded = gobject->load(object_instance_res);
-        if (is_loaded)
-        {
-            m_gobjects.emplace(object_id, gobject);
-        }
-        else
-        {
-            LOG_ERROR("loading object " + object_instance_res.m_name + " failed");
+    GObjectID Level::createObject(const ObjectInstanceRes& instance)
+    {
+        auto object = stageObject(instance);
+        if (!object)
             return k_invalid_gobject_id;
-        }
-        return object_id;
+        object->activateComponents();
+        return object->getID();
     }
 
     bool Level::load(const std::string& level_res_url)
     {
         LOG_INFO("loading level: {}", level_res_url);
 
-        m_level_res_url = level_res_url;
-
-        LevelRes   level_res;
-        const bool is_load_success = g_runtime_global_context.m_asset_manager->loadAsset(level_res_url, level_res);
-        if (is_load_success == false)
+        Json source;
+        if (m_is_loaded || !g_runtime_global_context.m_asset_manager->loadJson(level_res_url, source) ||
+            !source["objects"].is_array() || (!source["triggers"].is_null() && !source["triggers"].is_array()))
+            return false;
+        for (const auto& item : source["objects"].array_items())
         {
+            if (item["definition"].string_value().empty() ||
+                (!item["instanced_components"].is_null() && !item["instanced_components"].is_array()))
+                return false;
+        }
+
+        // Read every definition before activating any component. On failure the
+        // existing scene keeps its physics, camera, and particle submissions.
+        LevelRes level_res;
+        try
+        {
+            Serializer::read(source, level_res);
+        }
+        catch (const SerializationError& error)
+        {
+            LOG_ERROR("Cannot decode {} ({})", level_res_url, error.what());
+            return false;
+        }
+        std::unordered_map<std::string, std::shared_ptr<GObject>> targets;
+        m_object_ids.reserve(level_res.m_objects.size());
+        for (const auto& instance : level_res.m_objects)
+        {
+            auto object = stageObject(instance);
+            if (object && object->tryGetComponent(TransformComponent) && !object->getName().empty())
+                targets.emplace(object->getName(), object);
+        }
+        bool valid = m_object_ids.size() == level_res.m_objects.size();
+        if (!level_res.m_character_name.empty() && !targets.count(level_res.m_character_name))
+        {
+            LOG_ERROR("Missing character {}", level_res.m_character_name);
+            valid = false;
+        }
+        for (const auto& config : level_res.m_triggers)
+        {
+            if (config.m_target.empty())
+                continue;
+            const auto target = targets.find(config.m_target);
+            if (target == targets.end())
+            {
+                LOG_ERROR("Missing interaction target {}", config.m_target);
+                valid = false;
+            }
+            else if (auto* script = target->second->tryGetComponent(LuaComponent);
+                     !target->second->tryGetComponent(DoorComponent) && !(script && script->hasScriptFile()))
+            {
+                // A legacy door is inherited from its trigger, including in the inspector.
+                if (const auto* door = ComponentMeta::find("DoorComponent"))
+                    target->second->bindComponent(*door, Json::object {}, true);
+                else
+                    valid = false;
+            }
+        }
+        if (!valid)
+        {
+            clear();
             return false;
         }
 
-        ASSERT(g_runtime_global_context.m_physics_manager);
-        m_physics_scene = g_runtime_global_context.m_physics_manager->createPhysicsScene(level_res.m_gravity);
-        ParticleEmitterIDAllocator::reset();
-
-        for (const ObjectInstanceRes& object_instance_res : level_res.m_objects)
-        {
-            createObject(object_instance_res);
-        }
-
-        // create active character
-        for (const auto& object_pair : m_gobjects)
-        {
-            std::shared_ptr<GObject> object = object_pair.second;
-            if (object == nullptr)
-                continue;
-
-            if (level_res.m_character_name == object->getName())
-            {
-                m_current_active_character = std::make_shared<Character>(object);
-                break;
-            }
-        }
-
-        m_gravity = level_res.m_gravity;
+        m_level_res_url  = level_res_url;
+        m_gravity        = level_res.m_gravity;
         m_character_name = level_res.m_character_name;
+        m_story_url      = std::move(level_res.m_story_url);
+        m_time_of_day    = std::move(level_res.m_time_of_day);
+        m_physics_scene  = g_runtime_global_context.m_physics_manager->createPhysicsScene(m_gravity);
+        ParticleEmitterIDAllocator::reset();
+        for (auto id : m_object_ids)
+            getGObjectByID(id).lock()->activateComponents();
+
+        if (!m_character_name.empty())
+            m_current_active_character = std::make_shared<Character>(targets.at(m_character_name));
         for (const auto& config : level_res.m_triggers)
         {
-            std::shared_ptr<GObject> target;
-            if (!config.m_target.empty())
-            {
-                for (const auto& entry : m_gobjects)
-                    if (entry.second->getName() == config.m_target && entry.second->tryGetComponent(TransformComponent))
-                    {
-                        target = entry.second;
-                        break;
-                    }
-                if (!target)
-                    LOG_ERROR("Missing interaction target {}", config.m_target);
-            }
+            auto target = config.m_target.empty() ? nullptr : targets.at(config.m_target);
             m_interactions.add(config, target);
         }
         m_is_loaded = true;
-
         LOG_INFO("level load succeed");
-
         return true;
     }
 
     void Level::unload()
     {
+        if (auto& render = g_runtime_global_context.m_render_system)
+            render->getSwapContext().getLogicSwapData().m_point_lights.clear();
         m_is_loaded = false;
         clear();
         LOG_INFO("unload level: {}", m_level_res_url);
@@ -128,29 +184,37 @@ namespace Piccolo
 
     bool Level::save(const std::string& project_root)
     {
-        if (m_playing || !g_is_editor_mode)
+        m_save_error.clear();
+        if (!m_is_loaded || m_playing || !g_is_editor_mode)
             return false;
         LOG_INFO("saving level: {}", m_level_res_url);
         LevelRes output_level_res;
-        output_level_res.m_gravity = m_gravity;
+        output_level_res.m_gravity        = m_gravity;
         output_level_res.m_character_name = m_character_name;
+        output_level_res.m_story_url      = m_story_url;
+        output_level_res.m_time_of_day    = m_time_of_day;
         m_interactions.save(output_level_res);
 
-        std::vector<GObjectID> ids;
-        for (const auto& [id, object] : m_gobjects)
-            if (object)
-                ids.push_back(id);
-        std::sort(ids.begin(), ids.end());
-        output_level_res.m_objects.reserve(ids.size());
-        for (auto id : ids)
-            m_gobjects.at(id)->save(output_level_res.m_objects.emplace_back());
+        // Validate the complete set of overrides before touching either copy.
+        output_level_res.m_objects.reserve(m_object_ids.size());
+        try
+        {
+            for (auto id : m_object_ids)
+                getGObjectByID(id).lock()->save(output_level_res.m_objects.emplace_back());
+        }
+        catch (const SerializationError& error)
+        {
+            m_save_error = error.what();
+            LOG_ERROR("Cannot save {}: {}", m_level_res_url, m_save_error);
+            return false;
+        }
 
         const auto& assets = g_runtime_global_context.m_asset_manager;
-        const auto json = Serializer::write(output_level_res).dump();
+        const auto  json   = Serializer::write(output_level_res).dump();
         if (!project_root.empty())
         {
             const std::filesystem::path url(m_level_res_url);
-            const auto source = std::filesystem::path(project_root) / url;
+            const auto                  source = std::filesystem::path(project_root) / url;
             if (url.parent_path() != "asset/level" || url.extension() != ".json" ||
                 !std::filesystem::is_regular_file(source) || !AssetManager::writeJson(source, json))
             {
@@ -158,18 +222,13 @@ namespace Piccolo
                 return false;
             }
         }
-        const bool is_save_success = AssetManager::writeJson(assets->getFullPath(m_level_res_url), json);
-
-        if (is_save_success == false)
+        if (!AssetManager::writeJson(assets->getFullPath(m_level_res_url), json))
         {
             LOG_ERROR("failed to save {}", m_level_res_url);
+            return false;
         }
-        else
-        {
-            LOG_INFO("level save succeed");
-        }
-
-        return is_save_success;
+        LOG_INFO("level save succeed");
+        return true;
     }
 
     void Level::updatePlayMode()
@@ -179,82 +238,130 @@ namespace Piccolo
         m_playing = !g_is_editor_mode;
         if (!m_playing)
         {
-            for (const auto& entry : m_gobjects)
-                if (auto* pose = entry.second->tryGetComponent(TransformComponent))
-                    pose->restoreAuthoredPose();
-            if (m_current_active_character)
-            {
-                auto player = m_current_active_character->getObject().lock();
-                m_current_active_character->setObject(player);
-                if (auto* motor = player ? player->tryGetComponent(MotorComponent) : nullptr)
-                    motor->resetMotion(m_current_active_character->getPosition());
-            }
+            m_alternate = false;
+            GObject::restoreScriptEdits(*m_registry);
+            view<AudioSourceComponent>().each([](AudioSourceComponent& source) { source.stop(); });
+        }
+        // Enter and leave play with the same authored spawn, even after moving it in the editor.
+        view<TransformComponent>().each([](TransformComponent& pose) { pose.restoreAuthoredPose(); });
+        view<AnimationComponent>().each([](AnimationComponent& anim) { anim.resetPlayback(); });
+        view<CameraComponent>().each([](CameraComponent& camera) { camera.resetMotion(); });
+        if (m_current_active_character)
+        {
+            auto player = m_current_active_character->getObject().lock();
+            m_current_active_character->setObject(player);
+            if (auto* motor = player ? player->tryGetComponent(MotorComponent) : nullptr)
+                motor->resetMotion(m_current_active_character->getPosition());
         }
         m_interactions.resetDoors();
+    }
+
+    void Level::submitPointLights()
+    {
+        auto& render = g_runtime_global_context.m_render_system;
+        if (!render)
+            return;
+
+        auto& lights = render->getSwapContext().getLogicSwapData().m_point_lights;
+        lights.clear();
+        if (m_point_light_entities.empty())
+            return;
+
+        // Prefer shadow requests, then preserve hierarchy order within each group.
+        // Entity IDs and EnTT pool slots may be reused after an editor deletion.
+        const auto sources = view<PointLightComponent, TransformComponent>();
+        lights.reserve(m_point_light_entities.size());
+        for (bool shadows : {true, false})
+        {
+            for (auto entity : m_point_light_entities)
+            {
+                const auto [light, pose] = sources.get(entity);
+                if (light.m_cast_shadows != shadows || !light.validateResource() || light.m_flux == Vector3::ZERO)
+                    continue;
+                const auto* layer = m_registry->try_get<WorldLayerComponent>(entity);
+                if (layer && layer->m_alternate != m_alternate)
+                    continue;
+
+                const Vector3 position = pose.getPosition();
+                if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
+                    continue;
+                lights.push_back({position, light.m_flux, light.m_cast_shadows});
+            }
+        }
+    }
+
+    void Level::syncWorldLayer()
+    {
+        view<WorldLayerComponent, AudioSourceComponent>().each(
+            [this](const WorldLayerComponent& layer, AudioSourceComponent& source) {
+                source.setEnabled(layer.m_alternate == m_alternate);
+            });
+        view<WorldLayerComponent, MeshComponent>().each([this](const WorldLayerComponent& layer, MeshComponent& mesh) {
+            mesh.setVisible(layer.m_alternate == m_alternate);
+        });
+        view<WorldLayerComponent, TransformComponent, RigidBodyComponent>().each(
+            [this](const WorldLayerComponent& layer, const TransformComponent& pose, RigidBodyComponent& body) {
+                body.setEnabled(layer.m_alternate == m_alternate, pose.getTransformConst());
+            });
     }
 
     void Level::tick(float delta_time)
     {
         if (!m_is_loaded)
-        {
             return;
-        }
 
         updatePlayMode();
+        // Interaction scripts may play a sound immediately, before the component tick.
+        syncWorldLayer();
         m_interactions.beginFrame();
-        if (!g_is_editor_mode)
+        if (m_playing)
         {
             const bool pressed = g_runtime_global_context.m_input_system->consumeInteraction();
             if (m_current_active_character)
-                m_interactions.tick(m_current_active_character->getPosition(), pressed, delta_time);
+                m_interactions.tick(m_current_active_character->getPosition(), pressed, delta_time, m_alternate);
         }
 
-        // Commit moving obstacles before the player motor queries the physics scene.
-        auto player = m_current_active_character ? m_current_active_character->getObject().lock() : nullptr;
-        for (const auto& entry : m_gobjects)
-            if (entry.second != player)
-                entry.second->tick(delta_time);
-        if (player)
-        {
-            player->tick(delta_time);
-            if (m_playing)
-                m_current_active_character->tick(delta_time);
-        }
+        // A phase runs across the whole registry before the next one starts.
+        ComponentMeta::tickAll(*m_registry, delta_time, g_is_editor_mode);
+        submitPointLights();
+        if (m_playing && m_current_active_character)
+            m_current_active_character->tick(delta_time);
 
-        std::shared_ptr<PhysicsScene> physics_scene = m_physics_scene.lock();
-        if (physics_scene)
-        {
+        if (const auto physics_scene = m_physics_scene.lock())
             physics_scene->tick(delta_time);
-        }
     }
 
     std::weak_ptr<GObject> Level::getGObjectByID(GObjectID go_id) const
     {
-        auto iter = m_gobjects.find(go_id);
-        if (iter != m_gobjects.end())
-        {
-            return iter->second;
-        }
-
-        return std::weak_ptr<GObject>();
+        const auto entity = static_cast<entt::entity>(go_id);
+        if (entt::to_integral(entity) == go_id && m_registry->valid(entity))
+            if (const auto* record = m_registry->try_get<ObjectRecord>(entity))
+                return record->second;
+        return {};
     }
 
-    void Level::deleteGObjectByID(GObjectID go_id)
+    bool Level::canDeleteGObject(GObjectID go_id) const
     {
-        auto iter = m_gobjects.find(go_id);
-        if (iter != m_gobjects.end())
-        {
-            std::shared_ptr<GObject> object = iter->second;
-            if (object)
-            {
-                if (m_current_active_character && m_current_active_character->getObjectID() == object->getID())
-                {
-                    m_current_active_character->setObject(nullptr);
-                }
-            }
-        }
-
-        m_gobjects.erase(go_id);
+        auto object = getGObjectByID(go_id).lock();
+        return object && (!m_current_active_character || m_current_active_character->getObjectID() != go_id) &&
+               !m_interactions.references(object);
     }
 
+    bool Level::deleteGObjectByID(GObjectID go_id)
+    {
+        if (!canDeleteGObject(go_id))
+            return false;
+
+        const auto entity = static_cast<entt::entity>(go_id);
+        if (auto render = g_runtime_global_context.m_render_system; render && m_registry->all_of<MeshComponent>(entity))
+            render->getSwapContext().getLogicSwapData().addDeleteGameObject(GameObjectDesc {go_id, {}});
+        if (auto* particle = m_registry->try_get<ParticleComponent>(entity))
+            particle->removeEmitter();
+        if (m_registry->all_of<PointLightComponent>(entity))
+            m_point_light_entities.erase(std::find(m_point_light_entities.begin(), m_point_light_entities.end(), entity));
+        m_registry->get<ObjectRecord>(entity).second->m_registry.reset();
+        m_registry->destroy(entity);
+        m_object_ids.erase(std::find(m_object_ids.begin(), m_object_ids.end(), go_id));
+        return true;
+    }
 } // namespace Piccolo

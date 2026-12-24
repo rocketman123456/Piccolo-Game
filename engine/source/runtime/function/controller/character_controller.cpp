@@ -6,6 +6,7 @@
 #include "runtime/function/framework/world/world_manager.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/physics/physics_scene.h"
+#include <algorithm>
 
 namespace Piccolo
 {
@@ -24,21 +25,58 @@ namespace Piccolo
             Transform(Vector3(0, 0, capsule.m_half_height + capsule.m_radius), orientation, Vector3::UNIT_SCALE);
     }
 
+    bool CharacterController::canTraverse(PhysicsScene& scene, Vector3 from, Vector3 to) const
+    {
+        const Transform pose(from, Quaternion::IDENTITY, Vector3::UNIT_SCALE);
+        const Vector3 delta = to - from;
+        if (delta.squaredLength() < 1e-10f)
+            return !scene.isOverlap(m_rigidbody_shape, pose.getMatrix());
+        std::vector<PhysicsHitInfo> hits;
+        return !scene.sweep(m_rigidbody_shape, pose.getMatrix(), delta.normalisedCopy(), delta.length(), hits);
+    }
+
     Vector3 CharacterController::move(const Vector3& current_position, const Vector3& displacement)
     {
         std::shared_ptr<PhysicsScene> physics_scene =
             g_runtime_global_context.m_world_manager->getCurrentActivePhysicsScene().lock();
         ASSERT(physics_scene);
 
-        Vector3 final_position = current_position + displacement;
-
-        Transform final_transform = Transform(final_position, Quaternion::IDENTITY, Vector3::UNIT_SCALE);
-
-        if (physics_scene->isOverlap(m_rigidbody_shape, final_transform.getMatrix()))
+        constexpr float skin = 0.002f;
+        Vector3 position = current_position;
+        Vector3 remaining = displacement;
+        std::vector<PhysicsHitInfo> hits;
+        // Stop just before contact, retaining the unspent tangent for the next cast.
+        // Bound the number of contacts at corners and compound shape seams.
+        for (int pass = 0; pass < 4; ++pass)
         {
-            final_position = current_position;
-        }
+            const float length = remaining.length();
+            if (length < 1e-6f)
+                break;
+            const Vector3 direction = remaining / length;
+            const Transform pose(position, Quaternion::IDENTITY, Vector3::UNIT_SCALE);
+            if (!physics_scene->sweep(m_rigidbody_shape, pose.getMatrix(), direction, length + skin, hits))
+                return position + remaining;
 
-        return final_position;
+            const auto hit = std::find_if(hits.begin(), hits.end(), [&](const PhysicsHitInfo& contact) {
+                // Ignore tangential contacts and allow moving out of an initial overlap.
+                return direction.dotProduct(contact.hit_normal) < -1e-4f;
+            });
+            if (hit == hits.end())
+                return position + remaining;
+
+            const float travel = std::clamp(hit->hit_distance - skin, 0.f, length);
+            position += direction * travel;
+            remaining -= direction * travel;
+            Vector3 normal = hit->hit_normal;
+            // Walking has no ground snap. Slide along low edges in the walking
+            // plane, but keep the full contact normal for jumps and falls.
+            if (displacement.z == 0.f)
+            {
+                normal.z = 0.f;
+                normal.normalise();
+            }
+            remaining -= normal * remaining.dotProduct(normal);
+        }
+        return position;
     }
 } // namespace Piccolo

@@ -31,30 +31,33 @@ namespace Piccolo
         void tick();
         void clear();
 
-        int m_cursor_delta_x {0};
-        int m_cursor_delta_y {0};
+        double m_cursor_delta_x {0};
+        double m_cursor_delta_y {0};
 
         Radian m_cursor_delta_yaw {0};
         Radian m_cursor_delta_pitch {0};
 
+        void setDialogueActive(bool active) { m_dialogue_active = active; }
         void resetGameCommand() { m_game_command = 0; m_interaction_pressed = false; }
         bool consumeInteraction()
         {
             const bool pressed = m_interaction_pressed;
             m_interaction_pressed = false;
-            return pressed;
+            return pressed && !m_dialogue_active;
         }
-        unsigned int getGameCommand() const { return m_game_command; }
+        unsigned int getGameCommand() const { return m_dialogue_active ? 0 : m_game_command; }
 
     private:
         void onKeyInGameMode(int key, int scancode, int action, int mods);
 
         void calculateCursorDeltaAngles();
 
+        bool m_dialogue_active {false};
         bool m_interaction_pressed {false};
         unsigned int m_game_command {0};
 
-        int m_last_cursor_x {0};
-        int m_last_cursor_y {0};
+        bool   m_have_cursor_position {false};
+        double m_last_cursor_x {0};
+        double m_last_cursor_y {0};
     };
 } // namespace Piccolo

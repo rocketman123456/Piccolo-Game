@@ -3,6 +3,8 @@
 #include "runtime/core/math/vector2.h"
 
 #include <memory>
+#include <string>
+#include <functional>
 
 namespace Piccolo
 {
@@ -14,10 +16,12 @@ namespace Piccolo
         friend class EditorUI;
 
     public:
+        void setGameOverlay(std::function<bool(float,float,float,float)> draw);
         PiccoloEditor();
         virtual ~PiccoloEditor();
 
-        void initialize(PiccoloEngine* engine_runtime);
+        void initialize(PiccoloEngine* engine_runtime, bool smoke = false, const std::string& target = {});
+        bool smokePassed() const;
         void clear();
 
         void run();

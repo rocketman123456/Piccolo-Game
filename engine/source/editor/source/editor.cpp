@@ -1,4 +1,4 @@
-#include "editor//include/editor.h"
+#include "editor/include/editor.h"
 
 #include "runtime/engine.h"
 #include "runtime/function/global/global_context.h"
@@ -12,21 +12,21 @@
 
 namespace Piccolo
 {
-    void registerEdtorTickComponent(std::string component_type_name)
-    {
-        g_editor_tick_component_types.insert(component_type_name);
-    }
-
     PiccoloEditor::PiccoloEditor()
     {
-        registerEdtorTickComponent("TransformComponent");
-        registerEdtorTickComponent("AnimationComponent");
-        registerEdtorTickComponent("MeshComponent");
+        g_editor_tick_component_types.insert({"TransformComponent", "AnimationComponent", "MeshComponent"});
     }
 
     PiccoloEditor::~PiccoloEditor() {}
 
-    void PiccoloEditor::initialize(PiccoloEngine* engine_runtime)
+    bool PiccoloEditor::smokePassed() const { return m_editor_ui->smokePassed(); }
+
+    void PiccoloEditor::setGameOverlay(std::function<bool(float,float,float,float)> draw)
+    {
+        m_editor_ui->gameOverlay = std::move(draw);
+    }
+
+    void PiccoloEditor::initialize(PiccoloEngine* engine_runtime, bool smoke, const std::string& target)
     {
         assert(engine_runtime);
 
@@ -44,6 +44,7 @@ namespace Piccolo
         m_editor_ui                   = std::make_shared<EditorUI>();
         WindowUIInitInfo ui_init_info = {g_runtime_global_context.m_window_system,
                                          g_runtime_global_context.m_render_system};
+        m_editor_ui->setSmokeTest(smoke, target);
         m_editor_ui->initialize(ui_init_info);
     }
 
@@ -57,9 +58,11 @@ namespace Piccolo
         while (true)
         {
             delta_time = m_engine_runtime->calculateDeltaTime();
+            m_editor_ui->beforeTick();
             g_editor_global_context.m_scene_manager->tick(delta_time);
             g_editor_global_context.m_input_manager->tick(delta_time);
-            if (!m_engine_runtime->tickOneFrame(delta_time))
+            // A close during swapchain recreation can end the tick without drawing the UI.
+            if (!m_engine_runtime->tickOneFrame(delta_time) && m_editor_ui->canClose())
                 return;
         }
     }

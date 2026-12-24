@@ -1,4 +1,5 @@
 #include "debug_draw_pipeline.h"
+#include "runtime/function/render/render_graph.h"
 #include <fstream>
 #include <debugdraw_vert.h>
 #include <debugdraw_frag.h>
@@ -9,7 +10,6 @@ namespace Piccolo
     void DebugDrawPipeline::initialize()
     {
         m_rhi = g_runtime_global_context.m_render_system->getRHI();
-        setupAttachments();
         setupRenderPass();
         setupFramebuffer();
         setupDescriptorLayout();
@@ -26,72 +26,23 @@ namespace Piccolo
         setupFramebuffer();
     }
 
-    void DebugDrawPipeline::setupAttachments()
-    {
-
-    }
     void DebugDrawPipeline::setupRenderPass()
     {
-        RHIAttachmentDescription color_attachment_description{};
-        color_attachment_description.format = m_rhi->getSwapchainInfo().image_format;
-        color_attachment_description.samples = RHI_SAMPLE_COUNT_1_BIT;
-        color_attachment_description.loadOp = RHI_ATTACHMENT_LOAD_OP_LOAD;
-        color_attachment_description.storeOp = RHI_ATTACHMENT_STORE_OP_STORE;
-        color_attachment_description.stencilLoadOp = RHI_ATTACHMENT_LOAD_OP_DONT_CARE;
-        color_attachment_description.stencilStoreOp = RHI_ATTACHMENT_STORE_OP_DONT_CARE;
-        color_attachment_description.initialLayout = RHI_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-        color_attachment_description.finalLayout = RHI_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-
-        RHIAttachmentReference color_attachment_reference{};
-        color_attachment_reference.attachment = 0;
-        color_attachment_reference.layout = RHI_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-
-        RHIAttachmentDescription depth_attachment_description{};
-        depth_attachment_description.format = m_rhi->getDepthImageInfo().depth_image_format;
-        depth_attachment_description.samples = RHI_SAMPLE_COUNT_1_BIT;
-        depth_attachment_description.loadOp = RHI_ATTACHMENT_LOAD_OP_LOAD;
-        depth_attachment_description.storeOp = RHI_ATTACHMENT_STORE_OP_STORE;
-        depth_attachment_description.stencilLoadOp = RHI_ATTACHMENT_LOAD_OP_DONT_CARE;
-        depth_attachment_description.stencilStoreOp = RHI_ATTACHMENT_STORE_OP_DONT_CARE;
-        depth_attachment_description.initialLayout = RHI_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-        depth_attachment_description.finalLayout = RHI_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-
-        RHIAttachmentReference depth_attachment_reference{};
-        depth_attachment_reference.attachment = 1;
-        depth_attachment_reference.layout = RHI_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-
-        RHISubpassDescription subpass{};
-        subpass.pipelineBindPoint = RHI_PIPELINE_BIND_POINT_GRAPHICS;
-        subpass.colorAttachmentCount = 1;
-        subpass.pColorAttachments = &color_attachment_reference;
-        subpass.pDepthStencilAttachment = &depth_attachment_reference;
-
-        std::array<RHIAttachmentDescription, 2> attachments = { color_attachment_description, depth_attachment_description };
-
-        RHISubpassDependency dependencies[1] = {};
-        RHISubpassDependency& debug_draw_dependency = dependencies[0];
-        debug_draw_dependency.srcSubpass = 0;
-        debug_draw_dependency.dstSubpass = RHI_SUBPASS_EXTERNAL;
-        debug_draw_dependency.srcStageMask = RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | RHI_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
-        debug_draw_dependency.dstStageMask = RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | RHI_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
-        debug_draw_dependency.srcAccessMask = RHI_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | RHI_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT; // STORE_OP_STORE
-        debug_draw_dependency.dstAccessMask = RHI_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | RHI_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-        debug_draw_dependency.dependencyFlags = 0; // NOT BY REGION
-
-        RHIRenderPassCreateInfo renderpass_create_info{};
-        renderpass_create_info.sType = RHI_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-        renderpass_create_info.attachmentCount = attachments.size();
-        renderpass_create_info.pAttachments = attachments.data();
-        renderpass_create_info.subpassCount = 1;
-        renderpass_create_info.pSubpasses = &subpass;
-        renderpass_create_info.dependencyCount = 1;
-        renderpass_create_info.pDependencies = dependencies;
-
-        if (m_rhi->createRenderPass(&renderpass_create_info, m_framebuffer.render_pass) != RHI_SUCCESS)
-        {
-            throw std::runtime_error("create inefficient pick render pass");
-        }
+        // Each overlay loads the color and depth stored by the camera or the preceding overlay.
+        constexpr auto stages = RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+                                RHI_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | RHI_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+        constexpr auto writes = RHI_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | RHI_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        constexpr auto reads  = RHI_ACCESS_COLOR_ATTACHMENT_READ_BIT | RHI_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+        const RenderGraph graph({{0, {}, {0}, 1}}, 0, 2,
+                                {{0, 0, stages, reads | writes}, {1, 0, stages, reads | writes}},
+                                {{0, stages, stages, writes, reads | writes}});
+        constexpr auto color = RHI_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+        constexpr auto depth = RHI_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        m_framebuffer.render_pass = graph.createRenderPass(*m_rhi, {
+            {m_rhi->getSwapchainInfo().image_format, color, color},
+            {m_rhi->getDepthImageInfo().depth_image_format, depth, depth}});
     }
+
     void DebugDrawPipeline::setupFramebuffer()
     {
         const std::vector<RHIImageView*>&& imageViews = m_rhi->getSwapchainInfo().imageViews;
@@ -111,7 +62,7 @@ namespace Piccolo
             
             if (m_rhi->createFramebuffer(&framebuffer_create_info, m_framebuffer.framebuffers[i]) !=RHI_SUCCESS)
             {
-                throw std::runtime_error("create inefficient pick framebuffer");
+                throw std::runtime_error("create debug overlay framebuffer");
             }
         }
     }

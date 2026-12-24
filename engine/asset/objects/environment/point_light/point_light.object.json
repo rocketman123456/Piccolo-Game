@@ -1,0 +1,12 @@
+{
+  "components": [
+    {
+      "$typeName": "TransformComponent",
+      "$context": {"transform": {"position": {"x": 0, "y": 0, "z": 2}}}
+    },
+    {
+      "$typeName": "PointLightComponent",
+      "$context": {"flux": {"x": 100, "y": 100, "z": 100}, "cast_shadows": true}
+    }
+  ]
+}

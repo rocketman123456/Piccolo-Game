@@ -28,8 +28,7 @@ namespace Piccolo
 
     private:
         void swapDataToRender();
-        void drawDebugObject(uint32_t current_swapchain_image_index);
-        void prepareDrawBuffer();
+        bool prepareDrawBuffer();
         void drawPointLineTriangleBox(uint32_t current_swapchain_image_index);
         void drawWireFrameObject(uint32_t current_swapchain_image_index);
         

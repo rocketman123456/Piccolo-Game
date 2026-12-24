@@ -15,8 +15,9 @@
 #include "tiny_obj_loader.h"
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
-#include <vector>
+#include <stdexcept>
 
 namespace Piccolo
 {
@@ -88,66 +89,75 @@ namespace Piccolo
         ASSERT(asset_manager);
 
         RenderMeshData ret;
-
-        if (std::filesystem::path(source.m_mesh_file).extension() == ".obj")
+        bounding_box = {};
+        const auto path = asset_manager->getFullPath(source.m_mesh_file);
+        const auto ext  = path.extension();
+        if (ext == ".obj")
         {
-            ret.m_static_mesh_data = loadStaticMesh(source.m_mesh_file, bounding_box);
+            ret.m_static_mesh_data = loadStaticMesh(path.generic_string(), bounding_box);
         }
-        else if (std::filesystem::path(source.m_mesh_file).extension() == ".json")
+        else if (ext == ".json" || ext == ".mesh" || ext == ".mesh_bind")
         {
-            std::shared_ptr<MeshData> bind_data = std::make_shared<MeshData>();
-            asset_manager->loadAsset<MeshData>(source.m_mesh_file, *bind_data);
+            MeshData mesh;
+            if (!asset_manager->loadAsset(source.m_mesh_file, mesh) || mesh.vertex_buffer.empty() ||
+                mesh.vertex_buffer.size() > UINT16_MAX + 1u || mesh.index_buffer.empty() ||
+                mesh.index_buffer.size() > UINT32_MAX || mesh.index_buffer.size() % 3 != 0 ||
+                (!mesh.bind.empty() && mesh.bind.size() != mesh.vertex_buffer.size()) ||
+                (mesh.bind.empty() && (ext == ".mesh_bind" || path.stem().extension() == ".mesh_bind")))
+                throw std::runtime_error("Invalid mesh or vertex binding count in " + source.m_mesh_file);
 
-            // vertex buffer
-            size_t vertex_size                     = bind_data->vertex_buffer.size() * sizeof(MeshVertexDataDefinition);
-            ret.m_static_mesh_data.m_vertex_buffer = std::make_shared<BufferData>(vertex_size);
-            MeshVertexDataDefinition* vertex =
-                (MeshVertexDataDefinition*)ret.m_static_mesh_data.m_vertex_buffer->m_data;
-            for (size_t i = 0; i < bind_data->vertex_buffer.size(); i++)
+            for (int index : mesh.index_buffer)
+                if (index < 0 || index > UINT16_MAX || static_cast<size_t>(index) >= mesh.vertex_buffer.size())
+                    throw std::runtime_error("Invalid 16-bit vertex index in " + source.m_mesh_file);
+
+            auto& data = ret.m_static_mesh_data;
+            data.m_vertex_buffer =
+                std::make_shared<BufferData>(mesh.vertex_buffer.size() * sizeof(MeshVertexDataDefinition));
+            auto* vertices = static_cast<MeshVertexDataDefinition*>(data.m_vertex_buffer->m_data);
+            for (size_t i = 0; i < mesh.vertex_buffer.size(); ++i)
             {
-                vertex[i].x  = bind_data->vertex_buffer[i].px;
-                vertex[i].y  = bind_data->vertex_buffer[i].py;
-                vertex[i].z  = bind_data->vertex_buffer[i].pz;
-                vertex[i].nx = bind_data->vertex_buffer[i].nx;
-                vertex[i].ny = bind_data->vertex_buffer[i].ny;
-                vertex[i].nz = bind_data->vertex_buffer[i].nz;
-                vertex[i].tx = bind_data->vertex_buffer[i].tx;
-                vertex[i].ty = bind_data->vertex_buffer[i].ty;
-                vertex[i].tz = bind_data->vertex_buffer[i].tz;
-                vertex[i].u  = bind_data->vertex_buffer[i].u;
-                vertex[i].v  = bind_data->vertex_buffer[i].v;
-
-                bounding_box.merge(Vector3(vertex[i].x, vertex[i].y, vertex[i].z));
+                const auto& v = mesh.vertex_buffer[i];
+                vertices[i]   = {v.px, v.py, v.pz, v.nx, v.ny, v.nz, v.tx, v.ty, v.tz, v.u, v.v};
+                bounding_box.merge({v.px, v.py, v.pz});
             }
 
-            // index buffer
-            size_t index_size                     = bind_data->index_buffer.size() * sizeof(uint16_t);
-            ret.m_static_mesh_data.m_index_buffer = std::make_shared<BufferData>(index_size);
-            uint16_t* index                       = (uint16_t*)ret.m_static_mesh_data.m_index_buffer->m_data;
-            for (size_t i = 0; i < bind_data->index_buffer.size(); i++)
-            {
-                index[i] = static_cast<uint16_t>(bind_data->index_buffer[i]);
-            }
+            data.m_index_buffer = std::make_shared<BufferData>(mesh.index_buffer.size() * sizeof(uint16_t));
+            auto* indices       = static_cast<uint16_t*>(data.m_index_buffer->m_data);
+            std::copy(mesh.index_buffer.begin(), mesh.index_buffer.end(), indices);
 
-            // skeleton binding buffer
-            size_t data_size              = bind_data->bind.size() * sizeof(MeshVertexBindingDataDefinition);
-            ret.m_skeleton_binding_buffer = std::make_shared<BufferData>(data_size);
-            MeshVertexBindingDataDefinition* binding_data =
-                reinterpret_cast<MeshVertexBindingDataDefinition*>(ret.m_skeleton_binding_buffer->m_data);
-            for (size_t i = 0; i < bind_data->bind.size(); i++)
+            // All mesh shaders address bindings by gl_VertexIndex, even for indexed draws.
+            // Normalize once in vertex order so the resulting array can be copied as-is.
+            if (!mesh.bind.empty())
             {
-                binding_data[i].m_index0  = bind_data->bind[i].index0;
-                binding_data[i].m_index1  = bind_data->bind[i].index1;
-                binding_data[i].m_index2  = bind_data->bind[i].index2;
-                binding_data[i].m_index3  = bind_data->bind[i].index3;
-                binding_data[i].m_weight0 = bind_data->bind[i].weight0;
-                binding_data[i].m_weight1 = bind_data->bind[i].weight1;
-                binding_data[i].m_weight2 = bind_data->bind[i].weight2;
-                binding_data[i].m_weight3 = bind_data->bind[i].weight3;
+                using Binding = MeshVertexBindingDataDefinition;
+                static_assert(sizeof(Binding) == 32 && offsetof(Binding, m_weight0) == 16);
+                ret.m_skeleton_binding_buffer = std::make_shared<BufferData>(mesh.bind.size() * sizeof(Binding));
+                auto* bindings                = static_cast<Binding*>(ret.m_skeleton_binding_buffer->m_data);
+                for (size_t i = 0; i < mesh.bind.size(); ++i)
+                {
+                    const auto& b     = mesh.bind[i];
+                    const float total = b.weight0 + b.weight1 + b.weight2 + b.weight3;
+                    const auto valid = [](int index, float weight) {
+                        return weight >= 0.f && (weight == 0.f ||
+                               (index >= 0 && static_cast<unsigned>(index) < s_mesh_vertex_blending_max_joint_count));
+                    };
+                    if (!std::isfinite(total) || !valid(b.index0, b.weight0) || !valid(b.index1, b.weight1) ||
+                        !valid(b.index2, b.weight2) || !valid(b.index3, b.weight3))
+                        throw std::runtime_error("Invalid joint binding in " + source.m_mesh_file);
+                    const float scale = total != 0.f ? 1.f / total : 1.f;
+                    bindings[i]       = {b.index0,
+                                         b.index1,
+                                         b.index2,
+                                         b.index3,
+                                         b.weight0 * scale,
+                                         b.weight1 * scale,
+                                         b.weight2 * scale,
+                                         b.weight3 * scale};
+                }
             }
         }
-
-        m_bounding_box_cache_map.insert(std::make_pair(source, bounding_box));
+        else
+            throw std::runtime_error("Unsupported mesh format: " + source.m_mesh_file);
 
         return ret;
     }
@@ -158,22 +168,15 @@ namespace Piccolo
         ret.m_base_color_texture         = loadTexture(source.m_base_color_file, true);
         ret.m_metallic_roughness_texture = loadTexture(source.m_metallic_roughness_file);
         ret.m_normal_texture             = loadTexture(source.m_normal_file);
-        ret.m_occlusion_texture          = loadTexture(source.m_occlusion_file);
-        ret.m_emissive_texture           = loadTexture(source.m_emissive_file);
+        if (!source.m_occlusion_file.empty())
+            ret.m_occlusion_texture = source.m_occlusion_file == source.m_metallic_roughness_file ?
+                                          ret.m_metallic_roughness_texture : loadTexture(source.m_occlusion_file);
+        if (!source.m_emissive_file.empty())
+            ret.m_emissive_texture = loadTexture(source.m_emissive_file);
         return ret;
     }
 
-    AxisAlignedBox RenderResourceBase::getCachedBoudingBox(const MeshSourceDesc& source) const
-    {
-        auto find_it = m_bounding_box_cache_map.find(source);
-        if (find_it != m_bounding_box_cache_map.end())
-        {
-            return find_it->second;
-        }
-        return AxisAlignedBox();
-    }
-
-    StaticMeshData RenderResourceBase::loadStaticMesh(std::string filename, AxisAlignedBox& bounding_box)
+    StaticMeshData RenderResourceBase::loadStaticMesh(const std::string& filename, AxisAlignedBox& bounding_box)
     {
         StaticMeshData mesh_data;
 
@@ -181,13 +184,7 @@ namespace Piccolo
         tinyobj::ObjReaderConfig reader_config;
         reader_config.vertex_color = false;
         if (!reader.ParseFromFile(filename, reader_config))
-        {
-            if (!reader.Error().empty())
-            {
-                LOG_ERROR("loadMesh {} failed, error: {}", filename, reader.Error());
-            }
-            assert(0);
-        }
+            throw std::runtime_error("Cannot load OBJ " + filename + ": " + reader.Error());
 
         if (!reader.Warning().empty())
         {
@@ -197,7 +194,17 @@ namespace Piccolo
         auto& attrib = reader.GetAttrib();
         auto& shapes = reader.GetShapes();
 
-        std::vector<MeshVertexDataDefinition> mesh_vertices;
+        size_t count = 0;
+        for (const auto& shape : shapes)
+            count += shape.mesh.indices.size();
+        if (count == 0 || count > UINT16_MAX)
+            throw std::runtime_error("Empty or oversized OBJ: " + filename);
+
+        mesh_data.m_vertex_buffer = std::make_shared<BufferData>(count * sizeof(MeshVertexDataDefinition));
+        mesh_data.m_index_buffer  = std::make_shared<BufferData>(count * sizeof(uint16_t));
+        auto* vertices = static_cast<MeshVertexDataDefinition*>(mesh_data.m_vertex_buffer->m_data);
+        auto* indices  = static_cast<uint16_t*>(mesh_data.m_index_buffer->m_data);
+        size_t next = 0;
 
         for (size_t s = 0; s < shapes.size(); s++)
         {
@@ -213,16 +220,15 @@ namespace Piccolo
                 Vector3 normal[3];
                 Vector2 uv[3];
 
-                // only deals with triangle faces
                 if (fv != 3)
-                {
-                    continue;
-                }
-
-                // expanding vertex data is not efficient and is for testing purposes only
+                    throw std::runtime_error("Non-triangular face in " + filename);
                 for (size_t v = 0; v < fv; v++)
                 {
                     auto idx = shapes[s].mesh.indices[index_offset + v];
+                    if (size_t(idx.vertex_index) >= attrib.vertices.size() / 3 ||
+                        (idx.normal_index != -1 && size_t(idx.normal_index) >= attrib.normals.size() / 3) ||
+                        (idx.texcoord_index != -1 && size_t(idx.texcoord_index) >= attrib.texcoords.size() / 2))
+                        throw std::runtime_error("Invalid OBJ face index in " + filename);
                     auto vx  = attrib.vertices[3 * size_t(idx.vertex_index) + 0];
                     auto vy  = attrib.vertices[3 * size_t(idx.vertex_index) + 1];
                     auto vz  = attrib.vertices[3 * size_t(idx.vertex_index) + 2];
@@ -318,24 +324,14 @@ namespace Piccolo
                     mesh_vert.ty = tangent.y;
                     mesh_vert.tz = tangent.z;
 
-                    mesh_vertices.push_back(mesh_vert);
+                    if (!std::isfinite(vertex[i].squaredLength()) || !std::isfinite(normal[i].squaredLength()) ||
+                        !std::isfinite(tangent.squaredLength()) || !std::isfinite(uv[i].x) || !std::isfinite(uv[i].y))
+                        throw std::runtime_error("Invalid OBJ vertex in " + filename);
+                    vertices[next] = mesh_vert;
+                    indices[next]  = static_cast<uint16_t>(next);
+                    ++next;
                 }
             }
-        }
-
-        uint32_t stride           = sizeof(MeshVertexDataDefinition);
-        mesh_data.m_vertex_buffer = std::make_shared<BufferData>(mesh_vertices.size() * stride);
-        mesh_data.m_index_buffer  = std::make_shared<BufferData>(mesh_vertices.size() * sizeof(uint16_t));
-
-        assert(mesh_vertices.size() <= std::numeric_limits<uint16_t>::max()); // take care of the index range, should be
-                                                                              // consistent with the index range used by
-                                                                              // vulkan
-
-        uint16_t* indices = (uint16_t*)mesh_data.m_index_buffer->m_data;
-        for (size_t i = 0; i < mesh_vertices.size(); i++)
-        {
-            ((MeshVertexDataDefinition*)(mesh_data.m_vertex_buffer->m_data))[i] = mesh_vertices[i];
-            indices[i]                                                          = static_cast<uint16_t>(i);
         }
 
         return mesh_data;

@@ -10,6 +10,7 @@ namespace Piccolo
     {
         RHIRenderPass* render_pass;
         RHIImageView*  input_attachment;
+        bool allow_bypass {false};
     };
 
     class FXAAPass : public RenderPass
@@ -17,12 +18,14 @@ namespace Piccolo
     public:
         void initialize(const RenderPassInitInfo* init_info) override final;
         void draw() override final;
+        void setEnabled(bool enabled) { m_enabled = enabled; }
 
         void updateAfterFramebufferRecreate(RHIImageView* input_attachment);
 
     private:
         void setupDescriptorSetLayout();
-        void setupPipelines();
+        void setupPipelines(bool allow_bypass);
+        bool m_enabled {true};
         void setupDescriptorSet();
     };
 } // namespace Piccolo
