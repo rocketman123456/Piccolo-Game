@@ -24,7 +24,7 @@ namespace Piccolo
             m_controller_type = ControllerType::physics;
             PhysicsControllerConfig* controller_config =
                 static_cast<PhysicsControllerConfig*>(m_motor_res.m_controller_config);
-            m_controller = new CharacterController(controller_config->m_capsule_shape);
+            m_controller = new CharacterController(controller_config->m_capsule_shape, controller_config->m_ground_clearance);
         }
         else if (m_motor_res.m_controller_config != nullptr)
         {
@@ -130,7 +130,7 @@ namespace Piccolo
             g_runtime_global_context.m_world_manager->getCurrentActivePhysicsScene().lock();
         ASSERT(physics_scene);
 
-        if (m_motor_res.m_jump_height == 0.f)
+        if (m_motor_res.m_jump_height == 0.f && m_jump_state == JumpState::idle)
             return;
 
         const float gravity = physics_scene->getGravity().length();
@@ -221,8 +221,28 @@ namespace Piccolo
                 break;
         }
 
-        // The controller has already applied the displacement. Test the resolved height only once.
-        if (m_jump_state == JumpState::falling && final_position.z <= 0.f)
+        const bool falling = m_jump_state == JumpState::falling;
+        if (m_controller && m_controller->followsGround())
+        {
+            if (falling || (m_jump_state == JumpState::idle && final_position != current_position))
+            {
+                auto scene = g_runtime_global_context.m_world_manager->getCurrentActivePhysicsScene().lock();
+                // A grounded walker may descend one frame's slope. A jump must reach the floor on its own.
+                const float descent = falling ? 0.f : std::min(.22f, .5f * m_desired_displacement.length());
+                if (m_controller->snapToGround(*scene, final_position, descent))
+                {
+                    m_jump_state = JumpState::idle;
+                    m_just_landed = falling;
+                    m_vertical_move_speed = 0.f;
+                }
+                else if (!falling)
+                {
+                    m_jump_state = JumpState::falling;
+                    m_jump_horizontal_speed_ratio = m_move_speed_ratio;
+                }
+            }
+        }
+        else if (falling && final_position.z <= 0.f)
         {
             final_position.z = 0.f;
             m_jump_state = JumpState::idle;

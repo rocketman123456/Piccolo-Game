@@ -26,6 +26,11 @@ namespace Piccolo
         m_editor_ui->gameOverlay = std::move(draw);
     }
 
+    void PiccoloEditor::setAssetTool(std::unique_ptr<EditorAssetTool> tool)
+    {
+        m_editor_ui->assetTool = std::move(tool);
+    }
+
     void PiccoloEditor::initialize(PiccoloEngine* engine_runtime, bool smoke, const std::string& target)
     {
         assert(engine_runtime);

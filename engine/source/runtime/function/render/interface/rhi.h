@@ -4,6 +4,7 @@
 #include <GLFW/glfw3.h>
 #include <vk_mem_alloc.h>
 
+#include <array>
 #include <memory>
 #include <vector>
 #include <functional>
@@ -129,6 +130,8 @@ namespace Piccolo
         virtual RHIQueue* getGraphicsQueue() const = 0;
         virtual RHIQueue* getComputeQueue() const = 0;
         virtual RHISwapChainDesc getSwapchainInfo() = 0;
+        // Borrowed handles are valid only until the next swapchain rebuild.
+        virtual const std::vector<RHIImageView*>& getSwapchainImageViews() const = 0;
         virtual RHIDepthImageDesc getDepthImageInfo() const = 0;
         virtual uint8_t getMaxFramesInFlight() const = 0;
         virtual uint8_t getCurrentFrameIndex() const = 0;

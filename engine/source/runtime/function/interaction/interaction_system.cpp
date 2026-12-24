@@ -4,6 +4,7 @@
 #include "runtime/function/framework/component/transform/transform_component.h"
 #include "runtime/function/framework/component/world_layer_component.h"
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 namespace Piccolo
@@ -50,6 +51,92 @@ namespace Piccolo
                     door->bind(transform->getTransform().m_position);
             }
         }
+    }
+
+    namespace
+    {
+        // Trigger order can change between edits. Legacy triggers often have no ID.
+        Json doorSide(const ProximityRes& config)
+        {
+            const auto& c = config.m_center;
+            return config.m_id.empty() ? Json(Json::array {c.x, c.y, c.z}) : Json(config.m_id);
+        }
+    }
+
+    Json InteractionSystem::snapshotDoors() const
+    {
+        Json::object doors;
+        for (const auto& binding : m_doors)
+        {
+            const auto& trigger = m_triggers[binding.driver];
+            const auto target = trigger.target.lock();
+            const auto* door = target ? target->tryGetComponentConst(DoorComponent) : nullptr;
+            if (!door || !std::isfinite(door->m_idle_seconds) || !std::isfinite(door->m_progress))
+                return {};
+            doors.emplace(trigger.config.m_target, Json::object {{"side", doorSide(trigger.config)},
+                {"open", door->m_open}, {"blocked", door->m_blocked}, {"progress", door->m_progress},
+                {"idle", door->m_idle_seconds}});
+        }
+        return doors;
+    }
+
+    bool InteractionSystem::decodeDoors(const Json& doors, std::string& error, std::vector<size_t>* drivers) const
+    {
+        if (!doors.is_object() || doors.object_items().size() != m_doors.size())
+        {
+            error = "门的数量与关卡不符，请检查关卡版本";
+            return false;
+        }
+        for (const auto& binding : m_doors)
+        {
+            const auto& name = m_triggers[binding.driver].config.m_target;
+            const auto& state = doors[name];
+            const auto& progress = state["progress"];
+            const auto& idle = state["idle"];
+            const auto side = std::find_if(binding.triggers.begin(), binding.triggers.end(), [&](size_t i) {
+                return doorSide(m_triggers[i].config) == state["side"];
+            });
+            if (side == binding.triggers.end() || m_triggers[*side].target.expired() ||
+                !state["open"].is_bool() || !state["blocked"].is_bool() ||
+                (state["blocked"].bool_value() && !state["open"].bool_value()) ||
+                !progress.is_number() || !(progress.number_value() >= 0 && progress.number_value() <= 1) ||
+                !idle.is_number() || !(idle.number_value() >= 0 && idle.number_value() <= std::numeric_limits<float>::max()))
+            {
+                error = "门的存档数据无效或触发器已变更：" + name;
+                return false;
+            }
+            if (drivers)
+                drivers->push_back(*side);
+        }
+        return true;
+    }
+
+    bool InteractionSystem::restoreDoors(const Json& doors, std::string& error)
+    {
+        std::vector<size_t> drivers;
+        drivers.reserve(m_doors.size());
+        if (!decodeDoors(doors, error, &drivers))
+            return false;
+        beginFrame();
+        for (size_t i = 0; i < m_doors.size(); ++i)
+        {
+            m_doors[i].driver = drivers[i];
+            const auto& trigger = m_triggers[drivers[i]];
+            const auto& state = doors[trigger.config.m_target];
+            const auto target = trigger.target.lock();
+            auto* door = target->tryGetComponent(DoorComponent);
+            auto* transform = target->tryGetComponent(TransformComponent);
+            door->m_open = state["open"].bool_value();
+            door->m_blocked = state["blocked"].bool_value();
+            door->m_idle_seconds = static_cast<float>(state["idle"].number_value());
+            const float t = door->m_progress = static_cast<float>(state["progress"].number_value());
+            transform->getTransform().m_position = door->m_origin + trigger.config.m_offset * (t * t * (3.f - 2.f * t));
+            transform->tick(0.f);
+            // Restore occurs after Render; the next Transform phase must still publish a dirty pose.
+            transform->getTransform();
+        }
+        error.clear();
+        return true;
     }
 
     void InteractionSystem::save(LevelRes& res) const

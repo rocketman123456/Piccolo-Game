@@ -3,10 +3,12 @@
 #include "runtime/function/framework/object/object_id_allocator.h"
 
 #include "runtime/function/render/light.h"
+#include "runtime/function/render/environment.h"
 #include "runtime/function/render/render_common.h"
 #include "runtime/function/render/render_entity.h"
 #include "runtime/function/render/render_guid_allocator.h"
 #include "runtime/function/render/render_object.h"
+#include "runtime/function/render/render_type.h"
 
 #include <array>
 #include <optional>
@@ -26,6 +28,7 @@ namespace Piccolo
         AmbientLight      m_ambient_light;
         PDirectionalLight m_directional_light;
         PointLightList    m_point_light_list;
+        EnvironmentState  m_environment;
 
         // render entities
         std::vector<RenderEntity> m_render_entities;
@@ -72,8 +75,21 @@ namespace Piccolo
         {
             GObjectID owner;
             size_t    index;
+            uint32_t  next_part;
         };
         std::unordered_map<uint32_t, Instance> m_instances;
+        std::unordered_map<GObjectID, uint32_t> m_first_part;
+
+        // Index lights rather than meshes: moving a mesh requires no index maintenance.
+        struct ShadowRegion
+        {
+            BoundingBox bounds;
+            size_t begin, end, next;
+        };
+        std::vector<BoundingSphere> m_shadow_lights;
+        std::vector<ShadowRegion> m_shadow_regions;
+        void buildShadowRegion(size_t begin, size_t end);
+        bool intersectsShadowLight(const BoundingBox& bounds) const;
 
         void updateVisibleObjectsAxis(RenderResource& resource);
     };

@@ -1,19 +1,35 @@
 #include "debug_draw_pipeline.h"
+#include "runtime/function/render/interface/vulkan/vulkan_rhi.h"
 #include "runtime/function/render/render_graph.h"
-#include <fstream>
+#include <algorithm>
+#include <cmath>
 #include <debugdraw_vert.h>
 #include <debugdraw_frag.h>
-#include "runtime/function/global/global_context.h"
-#include "runtime/function/render/render_system.h"
 namespace Piccolo
 {
-    void DebugDrawPipeline::initialize()
+    RHIRect2D collisionScissor(const RHIViewport& viewport, RHIExtent2D extent)
     {
-        m_rhi = g_runtime_global_context.m_render_system->getRHI();
+        const auto x = std::clamp(std::ceil(viewport.x), 0.f, float(extent.width));
+        const auto y = std::clamp(std::ceil(viewport.y), 0.f, float(extent.height));
+        const auto right = std::clamp(std::floor(viewport.x + viewport.width), x, float(extent.width));
+        const auto bottom = std::clamp(std::floor(viewport.y + viewport.height), y, float(extent.height));
+        return {{int32_t(x), int32_t(y)}, {uint32_t(right - x), uint32_t(bottom - y)}};
+    }
+
+    void DebugDrawPipeline::initialize(const std::shared_ptr<RHI>& rhi)
+    {
+        m_rhi = rhi;
         setupRenderPass();
         setupFramebuffer();
         setupDescriptorLayout();
-        setupPipelines();
+        setupPipelines(m_framebuffer.render_pass, 0);
+    }
+
+    void DebugDrawPipeline::initializeScene(const std::shared_ptr<RHI>& rhi, RHIRenderPass* render_pass, uint32_t subpass)
+    {
+        m_rhi = rhi;
+        setupDescriptorLayout();
+        setupPipelines(render_pass, subpass);
     }
     
     void DebugDrawPipeline::recreateAfterSwapchain()
@@ -23,45 +39,55 @@ namespace Piccolo
             m_rhi->destroyFramebuffer(framebuffer);
         }
 
+        m_framebuffer.framebuffers.clear();
         setupFramebuffer();
     }
 
-    void DebugDrawPipeline::setupRenderPass()
+    const RenderGraph& DebugDrawPipeline::graph()
     {
         // Each overlay loads the color and depth stored by the camera or the preceding overlay.
         constexpr auto stages = RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
                                 RHI_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | RHI_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
         constexpr auto writes = RHI_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | RHI_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
         constexpr auto reads  = RHI_ACCESS_COLOR_ATTACHMENT_READ_BIT | RHI_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
-        const RenderGraph graph({{0, {}, {0}, 1}}, 0, 2,
+        static const RenderGraph graph({{0, {}, {0}, 1}}, 0, 2,
                                 {{0, 0, stages, reads | writes}, {1, 0, stages, reads | writes}},
                                 {{0, stages, stages, writes, reads | writes}});
+        return graph;
+    }
+
+    void DebugDrawPipeline::setupRenderPass()
+    {
         constexpr auto color = RHI_IMAGE_LAYOUT_PRESENT_SRC_KHR;
         constexpr auto depth = RHI_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-        m_framebuffer.render_pass = graph.createRenderPass(*m_rhi, {
+        m_framebuffer.render_pass = graph().createRenderPass(*m_rhi, {
             {m_rhi->getSwapchainInfo().image_format, color, color},
             {m_rhi->getDepthImageInfo().depth_image_format, depth, depth}});
     }
 
     void DebugDrawPipeline::setupFramebuffer()
     {
-        const std::vector<RHIImageView*>&& imageViews = m_rhi->getSwapchainInfo().imageViews;
+        const auto& imageViews = m_rhi->getSwapchainImageViews();
+        const auto  extent = m_rhi->getSwapchainInfo().extent;
+        const auto  depth = m_rhi->getDepthImageInfo().depth_image_view;
         m_framebuffer.framebuffers.resize(imageViews.size());
         for (size_t i = 0; i < m_framebuffer.framebuffers.size(); i++) {
 
-            RHIImageView* attachments[2] = { imageViews[i], m_rhi->getDepthImageInfo().depth_image_view};
+            RHIImageView* attachments[2] = {imageViews[i], depth};
 
             RHIFramebufferCreateInfo framebuffer_create_info{};
             framebuffer_create_info.sType = RHI_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
             framebuffer_create_info.renderPass = m_framebuffer.render_pass;
             framebuffer_create_info.attachmentCount = sizeof(attachments) / sizeof(attachments[0]);
             framebuffer_create_info.pAttachments = attachments;
-            framebuffer_create_info.width = m_rhi->getSwapchainInfo().extent.width;
-            framebuffer_create_info.height = m_rhi->getSwapchainInfo().extent.height;
+            framebuffer_create_info.width = extent.width;
+            framebuffer_create_info.height = extent.height;
             framebuffer_create_info.layers = 1;
             
             if (m_rhi->createFramebuffer(&framebuffer_create_info, m_framebuffer.framebuffers[i]) !=RHI_SUCCESS)
             {
+                delete static_cast<VulkanFramebuffer*>(m_framebuffer.framebuffers[i]);
+                m_framebuffer.framebuffers[i] = nullptr;
                 throw std::runtime_error("create debug overlay framebuffer");
             }
         }
@@ -95,11 +121,13 @@ namespace Piccolo
 
         if (m_rhi->createDescriptorSetLayout(&layoutInfo, m_descriptor_layout) != RHI_SUCCESS)
         {
+            delete static_cast<VulkanDescriptorSetLayout*>(m_descriptor_layout);
+            m_descriptor_layout = nullptr;
             throw std::runtime_error("create debug draw layout");
         }
     }
 
-    void DebugDrawPipeline::setupPipelines()
+    void DebugDrawPipeline::setupPipelines(RHIRenderPass* render_pass, uint32_t subpass)
     {
         m_render_pipelines.resize(1);
 
@@ -112,22 +140,26 @@ namespace Piccolo
 
         if (m_rhi->createPipelineLayout(&pipeline_layout_create_info, m_render_pipelines[0].layout) != RHI_SUCCESS)
         {
-            throw std::runtime_error("create mesh inefficient pick pipeline layout");
+            delete static_cast<VulkanPipelineLayout*>(m_render_pipelines[0].layout);
+            m_render_pipelines[0].layout = nullptr;
+            throw std::runtime_error("create debug draw pipeline layout");
         }
 
-        RHIShader* vert_shader_module = m_rhi->createShaderModule(DEBUGDRAW_VERT);
-        RHIShader* frag_shader_module = m_rhi->createShaderModule(DEBUGDRAW_FRAG);
+        const auto release = [this](RHIShader* shader) { m_rhi->destroyShaderModule(shader); };
+        using Shader = std::unique_ptr<RHIShader, decltype(release)>;
+        Shader vertex(m_rhi->createShaderModule(DEBUGDRAW_VERT), release);
+        Shader fragment(m_rhi->createShaderModule(DEBUGDRAW_FRAG), release);
 
         RHIPipelineShaderStageCreateInfo vert_pipeline_shader_stage_create_info{};
         vert_pipeline_shader_stage_create_info.sType = RHI_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         vert_pipeline_shader_stage_create_info.stage = RHI_SHADER_STAGE_VERTEX_BIT;
-        vert_pipeline_shader_stage_create_info.module = vert_shader_module;
+        vert_pipeline_shader_stage_create_info.module = vertex.get();
         vert_pipeline_shader_stage_create_info.pName = "main";
 
         RHIPipelineShaderStageCreateInfo frag_pipeline_shader_stage_create_info{};
         frag_pipeline_shader_stage_create_info.sType = RHI_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         frag_pipeline_shader_stage_create_info.stage = RHI_SHADER_STAGE_FRAGMENT_BIT;
-        frag_pipeline_shader_stage_create_info.module = frag_shader_module;
+        frag_pipeline_shader_stage_create_info.module = fragment.get();
         frag_pipeline_shader_stage_create_info.pName = "main";
 
         RHIPipelineShaderStageCreateInfo shader_stages[] = { vert_pipeline_shader_stage_create_info,
@@ -173,7 +205,8 @@ namespace Piccolo
         multisample_state_create_info.rasterizationSamples = RHI_SAMPLE_COUNT_1_BIT;
 
         RHIPipelineColorBlendAttachmentState color_blend_attachment_state{};
-        color_blend_attachment_state.colorWriteMask = RHI_COLOR_COMPONENT_R_BIT | RHI_COLOR_COMPONENT_G_BIT | RHI_COLOR_COMPONENT_B_BIT | RHI_COLOR_COMPONENT_A_BIT;
+        // Detached editor windows use the scene alpha when sampling the texture.
+        color_blend_attachment_state.colorWriteMask = RHI_COLOR_COMPONENT_R_BIT | RHI_COLOR_COMPONENT_G_BIT | RHI_COLOR_COMPONENT_B_BIT;
         color_blend_attachment_state.blendEnable = RHI_TRUE;
         color_blend_attachment_state.srcColorBlendFactor = RHI_BLEND_FACTOR_SRC_ALPHA;
         color_blend_attachment_state.dstColorBlendFactor = RHI_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
@@ -219,8 +252,8 @@ namespace Piccolo
         pipelineInfo.pColorBlendState = &color_blend_state_create_info;
         pipelineInfo.pDepthStencilState = &depth_stencil_create_info;
         pipelineInfo.layout = m_render_pipelines[0].layout;
-        pipelineInfo.renderPass = m_framebuffer.render_pass;
-        pipelineInfo.subpass = 0;
+        pipelineInfo.renderPass = render_pass;
+        pipelineInfo.subpass = subpass;
         pipelineInfo.basePipelineHandle = RHI_NULL_HANDLE;
         pipelineInfo.pDynamicState = &dynamic_state_create_info;
 
@@ -259,13 +292,40 @@ namespace Piccolo
             throw std::runtime_error("create debug draw graphics pipeline");
         }
 
-        m_rhi->destroyShaderModule(vert_shader_module);
-        m_rhi->destroyShaderModule(frag_shader_module);
     }
 
-    void DebugDrawPipeline::destory()
+    DebugDrawPipeline::~DebugDrawPipeline()
     {
-        
+        if (!m_rhi)
+            return;
+        auto device = static_cast<VulkanRHI&>(*m_rhi).m_device;
+        for (auto* framebuffer : m_framebuffer.framebuffers)
+            if (framebuffer)
+                m_rhi->destroyFramebuffer(framebuffer);
+        for (auto& entry : m_render_pipelines)
+        {
+            if (auto* pipeline = static_cast<VulkanPipeline*>(entry.pipeline))
+            {
+                vkDestroyPipeline(device, pipeline->getResource(), nullptr);
+                delete pipeline;
+            }
+            if (auto* layout = static_cast<VulkanPipelineLayout*>(entry.layout))
+            {
+                vkDestroyPipelineLayout(device, layout->getResource(), nullptr);
+                delete layout;
+            }
+        }
+        if (auto* layout = static_cast<VulkanDescriptorSetLayout*>(m_descriptor_layout))
+        {
+            vkDestroyDescriptorSetLayout(device, layout->getResource(), nullptr);
+            delete layout;
+        }
+        // initializeScene borrows the camera pass; only the overlay stores a pass here.
+        if (auto* pass = static_cast<VulkanRenderPass*>(m_framebuffer.render_pass))
+        {
+            vkDestroyRenderPass(device, pass->getResource(), nullptr);
+            delete pass;
+        }
     }
     const DebugDrawPipelineBase &DebugDrawPipeline::getPipeline() const
     {

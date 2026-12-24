@@ -30,6 +30,13 @@ namespace Piccolo
         bool validateResource() const override;
         const char* resourceConstraint() const override { return "Expected camera parameters with 0 < FOV < 180"; }
         void resetMotion();
+        void restoreHeading(const Quaternion& heading)
+        {
+            resetMotion();
+            m_forward = heading * Vector3::NEGATIVE_UNIT_Y;
+            m_left    = heading * Vector3::UNIT_X;
+            m_up      = heading * Vector3::UNIT_Z;
+        }
         void postLoadResource(std::weak_ptr<GObject> parent_object) override;
 
         void tick(float delta_time) override;

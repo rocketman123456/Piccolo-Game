@@ -3,6 +3,7 @@
 #include "runtime/core/math/axis_aligned.h"
 
 #include "runtime/function/physics/physics_config.h"
+#include <unordered_map>
 
 namespace JPH
 {
@@ -20,6 +21,7 @@ namespace Piccolo
     class Transform;
     class RigidBodyComponentRes;
     class RigidBodyShape;
+    struct CollisionDebugShape;
 
     static constexpr uint32_t s_invalid_rigidbody_id = 0xffffffff;
 
@@ -54,6 +56,13 @@ namespace Piccolo
 
         void updateRigidBodyGlobalTransform(uint32_t body_id, const Transform& global_transform);
 
+        // Concurrent sessions on one level share one kinematic body per actor.
+        uint32_t acquireResident(size_t actor, const RigidBodyShape& shape, const Vector3& foot);
+        void     moveResident(uint32_t body_id, const RigidBodyShape& shape, const Vector3& foot);
+        void     releaseResident(size_t actor);
+
+        enum class SweepFilter { World, WorldAndResidents };
+
         void tick(float delta_time);
 
         /// cast a ray and find the hits
@@ -76,7 +85,8 @@ namespace Piccolo
                    const Matrix4x4&             shape_transform,
                    Vector3                      sweep_direction,
                    float                        sweep_length,
-                   std::vector<PhysicsHitInfo>& out_hits);
+                   std::vector<PhysicsHitInfo>& out_hits,
+                   SweepFilter                  filter = SweepFilter::World);
 
         /// overlap test
         /// @shape: rigidbody shape
@@ -84,12 +94,20 @@ namespace Piccolo
         bool isOverlap(const RigidBodyShape& shape, const Matrix4x4& global_transform);
 
         void getShapeBoundingBoxes(uint32_t body_id, std::vector<AxisAlignedBox>& out_bounding_boxes) const;
+        void collectDebugShapes(std::vector<CollisionDebugShape>& shapes) const;
 
 #ifdef ENABLE_PHYSICS_DEBUG_RENDERER
         void drawPhysicsScene(JPH::DebugRenderer* debug_renderer);
 #endif
 
     private:
+        struct ResidentBody
+        {
+            uint32_t id;
+            size_t   owners;
+        };
+        std::unordered_map<size_t, ResidentBody> m_residents;
+
         friend class RigidBodyComponent;
         void removeRigidBodyNow(uint32_t body_id);
 

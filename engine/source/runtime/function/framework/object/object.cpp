@@ -1,10 +1,11 @@
 #include "runtime/function/framework/object/object.h"
 
+#include "runtime/core/base/macro.h"
+#include "runtime/core/meta/serializer/serializer.h"
 #include "runtime/engine.h"
 #include "runtime/function/framework/component/component_meta.h"
+#include "runtime/function/framework/component/mesh/mesh_component.h"
 #include "runtime/function/framework/component/transform/transform_component.h"
-#include "runtime/function/global/global_context.h"
-#include "runtime/resource/asset_manager/asset_manager.h"
 
 #include <algorithm>
 #include <cmath>
@@ -96,14 +97,14 @@ namespace Piccolo
         m_bindings.push_back({&meta, inherited, {}});
     }
 
-    bool GObject::prepareComponents(const ObjectInstanceRes& instance)
+    bool GObject::prepareComponents(const ObjectInstanceRes& instance, const Json& definition)
     {
+        const auto& components = definition["components"];
+        if (!components.is_array())
+            return false;
         m_name           = instance.m_name;
         m_definition_url = instance.m_definition;
-        Json definition;
-        if (!g_runtime_global_context.m_asset_manager->loadJson(m_definition_url, definition) ||
-            !definition["components"].is_array())
-            return false;
+        m_bindings.reserve(std::max(instance.m_instanced_components.size(), components.array_items().size()));
 
         auto registry = m_registry.lock();
         auto import   = [&](const Json::array& entries, bool inherited) {
@@ -124,7 +125,7 @@ namespace Piccolo
             }
             return true;
         };
-        if (!import(instance.m_instanced_components, false) || !import(definition["components"].array_items(), true))
+        if (!import(instance.m_instanced_components, false) || !import(components.array_items(), true))
             return false;
 
         if (!registry->all_of<TransformComponent>(m_entity))
@@ -139,17 +140,19 @@ namespace Piccolo
         return true;
     }
 
-    void GObject::activateComponents()
+    void GObject::activateComponents(LevelMaterials* materials)
     {
         auto  registry  = m_registry.lock();
-        auto* transform = tryGetComponent(TransformComponent);
+        auto* transform = registry->try_get<TransformComponent>(m_entity);
         if (transform)
             transform->postLoadResource(weak_from_this());
 
         for (auto& binding : m_bindings)
         {
             auto* component = binding.meta->get(*registry, m_entity);
-            if (component != transform)
+            if (materials && binding.meta->type == entt::type_hash<MeshComponent>::value())
+                static_cast<MeshComponent*>(component)->bindMeshes(weak_from_this(), materials);
+            else if (component != transform)
                 component->postLoadResource(weak_from_this());
             if (binding.inherited)
                 binding.initial = Reflection::TypeMeta::writeByName(binding.meta->name, component);

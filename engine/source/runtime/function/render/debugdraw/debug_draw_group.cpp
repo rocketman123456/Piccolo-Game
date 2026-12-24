@@ -1,10 +1,144 @@
 #include "debug_draw_group.h"
 #include <vector>
-#include "runtime/function/global/global_context.h"
-#include "runtime/function/render/render_system.h"
 
 namespace Piccolo
 {
+    namespace
+    {
+        constexpr int k_slices = 16;
+        constexpr int k_cap_steps = k_slices / 4;
+        constexpr int k_meridians = 4;
+
+        float cylinderHalfLength(const CollisionDebugShape& shape)
+        {
+            return shape.type == CollisionDebugShape::Type::Capsule ? shape.half_extent.y : 0.f;
+        }
+
+        int ringCount(float half_length)
+        {
+            // Non-polar rings: the capsule has a separate equator at each end.
+            return 2 * k_cap_steps - 1 + (half_length > 0.f);
+        }
+
+        size_t collisionPrimitiveCount(const CollisionDebugShape& shape, bool solid)
+        {
+            if (shape.type == CollisionDebugShape::Type::Box)
+                return 12;
+
+            const int rings = ringCount(cylinderHalfLength(shape));
+            return solid ? 2 * rings * k_slices : rings * k_slices + (rings + 1) * k_meridians;
+        }
+
+        void writeCollision(const CollisionDebugShape& shape, const Vector4& color, bool solid,
+                            std::vector<DebugDrawVertex>& vertices, size_t& index)
+        {
+            auto emit = [&](const Vector3& point) {
+                auto& vertex = vertices[index++];
+                vertex.pos = point;
+                vertex.color = color;
+                vertex.texcoord = Vector2(-1.f, -1.f);
+            };
+            const auto& extent = shape.half_extent;
+            if (shape.type == CollisionDebugShape::Type::Box)
+            {
+                Vector3 corners[8];
+                for (int i = 0; i < 8; ++i)
+                {
+                    const Vector3 local((i & 1) ? extent.x : -extent.x,
+                                        (i & 2) ? extent.y : -extent.y,
+                                        (i & 4) ? extent.z : -extent.z);
+                    corners[i] = shape.center + shape.rotation * local;
+                }
+                if (solid)
+                {
+                    constexpr int faces[][4] = {{0,2,3,1}, {4,5,7,6}, {0,1,5,4},
+                                                {2,6,7,3}, {0,4,6,2}, {1,3,7,5}};
+                    for (const auto& face : faces)
+                        for (int i : {0,1,2,0,2,3})
+                            emit(corners[face[i]]);
+                }
+                else
+                {
+                    for (int i = 0; i < 8; ++i)
+                        for (int axis : {1,2,4})
+                            if (!(i & axis))
+                            {
+                                emit(corners[i]);
+                                emit(corners[i | axis]);
+                            }
+                }
+                return;
+            }
+
+            static const auto circle = [] {
+                std::array<Vector2, k_slices> samples;
+                for (int i = 0; i < k_slices; ++i)
+                {
+                    const float angle = 2.f * Math_PI * i / k_slices;
+                    samples[i] = Vector2(Math::cos(angle), Math::sin(angle));
+                }
+                return samples;
+            }();
+
+            const float half_length = cylinderHalfLength(shape);
+            const float radius = extent.x;
+            const Vector3 axis = shape.rotation * Vector3::UNIT_Y;
+            const Vector3 bottom = shape.center - axis * (half_length + radius);
+            const Vector3 top = shape.center + axis * (half_length + radius);
+            Vector3 radial[k_slices];
+            for (int i = 0; i < k_slices; ++i)
+                radial[i] = shape.rotation * Vector3(circle[i].x * radius, 0.f, circle[i].y * radius);
+
+            // Sweep from -Y to +Y. Keep only the two rings needed for the current strip.
+            Vector3 rings[2][k_slices];
+            const int last = ringCount(half_length);
+            const int upper_equator = last + 1 - k_cap_steps;
+            for (int row = 1; row <= last; ++row)
+            {
+                const bool lower = row <= k_cap_steps;
+                const auto& sample = circle[lower ? k_cap_steps - row : row - upper_equator];
+                const float height = half_length + radius * sample.y;
+                const Vector3 center = shape.center + axis * (lower ? -height : height);
+                auto& current = rings[row % 2];
+                const auto& previous = rings[(row - 1) % 2];
+                for (int i = 0; i < k_slices; ++i)
+                    current[i] = center + radial[i] * sample.x;
+
+                for (int i = 0; i < k_slices; ++i)
+                {
+                    const int j = (i + 1) % k_slices;
+                    if (solid)
+                    {
+                        if (row == 1)
+                        {
+                            emit(bottom); emit(current[i]); emit(current[j]);
+                        }
+                        else
+                        {
+                            emit(previous[i]); emit(current[i]); emit(current[j]);
+                            emit(previous[i]); emit(current[j]); emit(previous[j]);
+                        }
+                        if (row == last)
+                        {
+                            emit(current[i]); emit(top); emit(current[j]);
+                        }
+                    }
+                    else
+                    {
+                        emit(current[i]); emit(current[j]);
+                        if (i % (k_slices / k_meridians) == 0)
+                        {
+                            emit(row == 1 ? bottom : previous[i]); emit(current[i]);
+                            if (row == last)
+                            {
+                                emit(current[i]); emit(top);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } // namespace
     DebugDrawGroup::~DebugDrawGroup() { clear(); }
     void DebugDrawGroup::initialize()
     {
@@ -27,6 +161,8 @@ namespace Piccolo
         m_spheres.clear();
         m_capsules.clear();
         m_texts.clear();
+        m_collisions.clear();
+        m_previous_collision_count = 0;
     }
 
     void DebugDrawGroup::setName(const std::string& name) { m_name = name; }
@@ -236,6 +372,11 @@ namespace Piccolo
         m_capsules.push_back(capsule);
     }
 
+    void DebugDrawGroup::addCollisionShape(const CollisionDebugShape& shape, const Vector4& color, bool solid)
+    {
+        std::lock_guard<std::mutex> guard(m_mutex);
+        m_collisions.push_back({shape, color, solid});
+    }
     void DebugDrawGroup::addText(const std::string& content,
                                  const Vector4&     color,
                                  const Vector3&     coordinate,
@@ -256,6 +397,10 @@ namespace Piccolo
 
     void DebugDrawGroup::removeDeadPrimitives(float delta_time)
     {
+        std::lock_guard<std::mutex> guard(m_mutex);
+        // The renderer ticks before drawing: only expire submissions seen on the previous tick.
+        m_collisions.erase(m_collisions.begin(), m_collisions.begin() + m_previous_collision_count);
+        m_previous_collision_count = m_collisions.size();
         for (std::list<DebugDrawPoint>::iterator point = m_points.begin(); point != m_points.end();)
         {
             if (point->isTimeOut(delta_time)) {
@@ -352,6 +497,7 @@ namespace Piccolo
         m_spheres.insert(m_spheres.end(), group->m_spheres.begin(), group->m_spheres.end());
         m_capsules.insert(m_capsules.end(), group->m_capsules.begin(), group->m_capsules.end());
         m_texts.insert(m_texts.end(), group->m_texts.begin(), group->m_texts.end());
+        m_collisions.insert(m_collisions.end(), group->m_collisions.begin(), group->m_collisions.end());
     }
 
     size_t DebugDrawGroup::getPointCount(bool no_depth_test) const
@@ -502,17 +648,33 @@ namespace Piccolo
         }
     }
 
-    void DebugDrawGroup::writeTextData(std::vector<DebugDrawVertex>& vertexs, DebugDrawFont* font, Matrix4x4 m_proj_view_matrix)
+    // These batches belong to the scene texture, never to the post-composite overlay.
+    void DebugDrawGroup::writeCollisionData(std::vector<DebugDrawVertex>& vertices, bool solid) const
     {
-        RHISwapChainDesc swapChainDesc = g_runtime_global_context.m_render_system->getRHI()->getSwapchainInfo();
-        uint32_t screenWidth = swapChainDesc.viewport->width;
-        uint32_t screenHeight = swapChainDesc.viewport->height;
+        size_t count = 0;
+        for (const auto& collision : m_collisions)
+            if (collision.solid == solid)
+                count += collisionPrimitiveCount(collision.shape, solid);
+        vertices.resize(count * (solid ? 3 : 2));
+        size_t index = 0;
+        for (const auto& collision : m_collisions)
+            if (collision.solid == solid)
+                writeCollision(collision.shape, collision.color, solid, vertices, index);
+    }
 
-        size_t vertexs_count = getTextCharacterCount() * 6;
-        vertexs.resize(vertexs_count);
-
+    void DebugDrawGroup::writeTextData(std::vector<DebugDrawVertex>& vertexs, const DebugDrawFont& font,
+                                       const Matrix4x4& proj_view, const RHIViewport& viewport)
+    {
+        const auto screenWidth = static_cast<uint32_t>(viewport.width);
+        const auto screenHeight = static_cast<uint32_t>(viewport.height);
+        if (m_texts.empty() || !screenWidth || !screenHeight)
+        {
+            vertexs.clear();
+            return;
+        }
+        vertexs.resize(getTextCharacterCount() * 6);
         size_t current_index = 0;
-        for(DebugDrawText text : m_texts)
+        for (const auto& text : m_texts)
         {
             float absoluteW = text.m_size, absoluteH = text.m_size * 2;
             float w = absoluteW / (1.0f * screenWidth / 2.0f), h = absoluteH / (1.0f * screenHeight / 2.0f);
@@ -520,7 +682,7 @@ namespace Piccolo
             if (!text.m_is_screen_text)
             {
                 Vector4 tempCoord(coordinate.x, coordinate.y, coordinate.z, 1.0f);
-                tempCoord = m_proj_view_matrix * tempCoord;
+                tempCoord = proj_view * tempCoord;
                 coordinate = Vector3(tempCoord.x / tempCoord.w, tempCoord.y / tempCoord.w, 0.0f);
             }
             float x = coordinate.x, y = coordinate.y;
@@ -535,7 +697,7 @@ namespace Piccolo
                 {
 
                     float x1, x2, y1, y2;
-                    font->getCharacterTextureRect(character, x1, y1, x2, y2);
+                    font.getCharacterTextureRect(character, x1, y1, x2, y2);
 
                     float cx1, cx2, cy1, cy2;
                     cx1 = 0 + x; cx2 = w + x;

@@ -25,6 +25,7 @@ namespace Piccolo
         bool saveCurrentLevel(const std::string& project_root = {});
 
         void                 tick(float delta_time);
+        void                 drawDebug() const;
         std::weak_ptr<Level> getCurrentActiveLevel() const { return m_current_active_level; }
 
         std::weak_ptr<PhysicsScene> getCurrentActivePhysicsScene() const;

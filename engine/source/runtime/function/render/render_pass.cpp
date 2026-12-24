@@ -31,13 +31,4 @@ namespace Piccolo
         return image_views;
     }
 
-    std::vector<RHIDescriptorSetLayout*> RenderPass::getDescriptorSetLayouts() const
-    {
-        std::vector<RHIDescriptorSetLayout*> layouts;
-        for (auto& desc : m_descriptor_infos)
-        {
-            layouts.push_back(desc.layout);
-        }
-        return layouts;
-    }
 } // namespace Piccolo

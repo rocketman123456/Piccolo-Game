@@ -48,13 +48,12 @@ namespace Piccolo
         m_particle_manager = std::make_shared<ParticleManager>();
         m_particle_manager->initialize();
 
-        m_render_system = std::make_shared<RenderSystem>();
-        RenderSystemInitInfo render_init_info;
-        render_init_info.window_system = m_window_system;
-        m_render_system->initialize(render_init_info);
-
+        // The frame graph needs the manager, but its GPU resources require a live render device.
         m_debugdraw_manager = std::make_shared<DebugDrawManager>();
-        m_debugdraw_manager->initialize();
+        m_render_system = std::make_shared<RenderSystem>(m_asset_manager);
+        m_render_system->initialize({m_window_system, m_particle_manager, m_debugdraw_manager,
+                                     m_config_manager->getGlobalRenderingResUrl(), g_is_editor_mode});
+        m_debugdraw_manager->initialize(m_render_system->getRHI(), m_config_manager->getEditorFontPath());
 
         m_render_debug_config = std::make_shared<RenderDebugConfig>();
 

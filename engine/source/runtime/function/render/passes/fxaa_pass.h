@@ -19,6 +19,7 @@ namespace Piccolo
         void initialize(const RenderPassInitInfo* init_info) override final;
         void draw() override final;
         void setEnabled(bool enabled) { m_enabled = enabled; }
+        bool enabled() const { return m_enabled; }
 
         void updateAfterFramebufferRecreate(RHIImageView* input_attachment);
 

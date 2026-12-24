@@ -7,6 +7,7 @@
 #include "runtime/function/framework/component/component_meta.h"
 #include "runtime/function/framework/component/lua/lua_component.h"
 #include "runtime/function/framework/component/motor/motor_component.h"
+#include "runtime/function/framework/component/transform/transform_component.h"
 #include "runtime/function/framework/object/object.h"
 #include "runtime/resource/res_type/global/global_rendering.h"
 
@@ -139,6 +140,33 @@ static void checkLua()
     LuaComponent::invoke(stale, "MotorComponent.getOffStuckDead");
 }
 
+static void checkTransformSchedule()
+{
+    entt::registry registry;
+    const auto* meta = ComponentMeta::find("TransformComponent");
+    const auto entity = registry.create();
+    auto& pose = static_cast<TransformComponent&>(meta->emplace(registry, entity, Json::object {}));
+    const auto tick = [&] { ComponentMeta::tickAll(registry, 0.f, false); };
+    tick();
+    check(pose.isDirty(), "Initial pose was not published");
+    tick();
+    check(!pose.isDirty(), "Dirty pose lasted more than one frame");
+    pose.setPosition({1, 2, 3});
+    pose.getTransform().m_position.x = 4;
+    tick();
+    check(pose.isDirty() && pose.revision() == 1 && pose.getPosition().x == 4, "Deferred edits did not coalesce");
+    pose.setPosition({5, 2, 3});
+    tick();
+    check(pose.revision() == 2 && pose.getPosition().x == 5, "Consecutive pose change was lost");
+    tick();
+    pose.setScale({2, 2, 2});
+    registry.destroy(entity);
+    const auto replacement = registry.create();
+    auto& fresh = static_cast<TransformComponent&>(meta->emplace(registry, replacement, Json::object {}));
+    tick();
+    check(fresh.isDirty() && fresh.getScale() == Vector3::UNIT_SCALE, "Recycled entity inherited a pending pose");
+}
+
 int main()
 {
     g_runtime_global_context.m_logger_system = std::make_shared<LogSystem>();
@@ -147,6 +175,7 @@ int main()
     Reflection::TypeMetaRegister::metaRegister();
     check(first && first == ComponentMeta::find("LuaComponent"), "Duplicate registration invalidated metadata");
     checkFields();
+    checkTransformSchedule();
     checkLua();
     Reflection::TypeMetaRegister::metaUnregister();
     check(!ComponentMeta::find("LuaComponent") && !Reflection::TypeMeta::newMetaFromName("MotorComponent").isValid(),

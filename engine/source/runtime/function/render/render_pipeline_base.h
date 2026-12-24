@@ -2,6 +2,7 @@
 
 #include "runtime/core/math/vector2.h"
 #include "runtime/function/render/render_pass_base.h"
+#include "runtime/function/render/render_type.h"
 
 #include <memory>
 #include <vector>
@@ -9,24 +10,27 @@
 namespace Piccolo
 {
     class RHI;
-    class RenderResourceBase;
+    class RenderResource;
+    class ParticleManager;
+    class DebugDrawManager;
     class WindowUI;
     class RenderScene;
     class RenderCamera;
 
     struct RenderPipelineInitInfo
     {
-        bool                                enable_fxaa {false};
-        bool                                dynamic_fxaa {false};
-        std::shared_ptr<RenderResourceBase> render_resource;
-        std::shared_ptr<RenderScene>        scene;
-        std::shared_ptr<RenderCamera>       camera;
+        bool                              enable_fxaa {false};
+        bool                              dynamic_fxaa {false};
+        std::shared_ptr<RHI>              rhi;
+        std::shared_ptr<RenderResource>   render_resource;
+        std::shared_ptr<ParticleManager>  particles;
+        std::shared_ptr<DebugDrawManager> debugdraw_manager;
+        std::shared_ptr<RenderScene>      scene;
+        std::shared_ptr<RenderCamera>     camera;
     };
 
     class RenderPipelineBase
     {
-        friend class RenderSystem;
-
     public:
         virtual ~RenderPipelineBase() {}
 

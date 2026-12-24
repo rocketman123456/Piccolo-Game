@@ -20,6 +20,7 @@ namespace Piccolo
         m_object_to_broad_phase[Layers::MOVING]     = BroadPhaseLayers::MOVING;
         m_object_to_broad_phase[Layers::DEBRIS]     = BroadPhaseLayers::DEBRIS;
         m_object_to_broad_phase[Layers::SENSOR]     = BroadPhaseLayers::SENSOR;
+        m_object_to_broad_phase[Layers::RESIDENT]   = BroadPhaseLayers::MOVING;
     }
 
 #if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
@@ -52,6 +53,7 @@ namespace Piccolo
             case Layers::UNUSED2:
             case Layers::UNUSED3:
             case Layers::UNUSED4:
+            case Layers::RESIDENT:
                 return false;
             case Layers::NON_MOVING:
                 return inObject2 == Layers::MOVING || inObject2 == Layers::DEBRIS;
@@ -83,6 +85,7 @@ namespace Piccolo
             case Layers::UNUSED1:
             case Layers::UNUSED2:
             case Layers::UNUSED3:
+            case Layers::RESIDENT:
                 return false;
             default:
                 ASSERT(false);

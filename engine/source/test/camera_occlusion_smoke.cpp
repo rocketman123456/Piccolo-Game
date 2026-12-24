@@ -189,7 +189,7 @@ int main()
     ctx.m_input_system    = std::make_shared<InputSystem>();
     ctx.m_physics_manager = std::make_shared<PhysicsManager>();
     ctx.m_physics_manager->initialize();
-    ctx.m_render_system = std::make_shared<RenderSystem>();
+    ctx.m_render_system = std::make_shared<RenderSystem>(ctx.m_asset_manager);
     auto& world         = ctx.m_world_manager;
     world               = std::make_shared<WorldManager>();
     world->initialize();

@@ -11,13 +11,15 @@ namespace Piccolo
     {
     public:
         DebugDrawAllocator() {};
-        void initialize(DebugDrawFont* font);
-        void destory();
+        void initialize(const std::shared_ptr<RHI>& rhi, DebugDrawFont* font);
+        ~DebugDrawAllocator();
+        DebugDrawAllocator(const DebugDrawAllocator&) = delete;
+        DebugDrawAllocator& operator=(const DebugDrawAllocator&) = delete;
         void tick();
         void clear();
         void clearBuffer();
         
-        size_t cacheVertexs(const std::vector<DebugDrawVertex>& vertexs);
+        size_t cacheVertexs(std::vector<DebugDrawVertex>& vertices);
         void cacheUniformObject(Matrix4x4 proj_view_matrix);
         size_t cacheUniformDynamicObject(const std::vector<std::pair<Matrix4x4,Vector4> >& model_colors);
 
@@ -94,8 +96,8 @@ namespace Piccolo
         void setupDescriptorSet();
         void prepareDescriptorSet();
         void updateDescriptorSet();
-        void flushPendingDelete();
-        void unloadMeshBuffer();
+        void release(Resource resource);
+        void flushPendingDelete(uint32_t frame);
         void loadSphereMeshBuffer();
         void loadCylinderMeshBuffer();
         void loadCapsuleMeshBuffer();

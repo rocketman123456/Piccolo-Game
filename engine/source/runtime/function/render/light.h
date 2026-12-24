@@ -2,9 +2,8 @@
 
 #include "runtime/core/math/vector3.h"
 
-#include "runtime/function/render/render_type.h"
-
 #include <cmath>
+#include <cstddef>
 #include <vector>
 
 namespace Piccolo

@@ -6,6 +6,7 @@
 #include "structures.h"
 
 #include "mesh_frame.h"
+#include "mesh_wind.h"
 
 layout(set = 0, binding = 1) readonly buffer _unused_name_per_drawcall
 {
@@ -21,7 +22,7 @@ layout(set = 1, binding = 0) readonly buffer _unused_name_per_mesh_joint_binding
     VulkanMeshVertexJointBinding indices_and_weights[];
 };
 
-layout(location = 0) in vec3 in_position; // for some types as dvec3 takes 2 locations
+layout(location = 0) in highp vec4 in_position;
 layout(location = 1) in vec3 in_normal;
 layout(location = 2) in vec3 in_tangent;
 layout(location = 3) in vec2 in_texcoord;
@@ -31,6 +32,7 @@ layout(location = 1) out vec3 out_normal;
 layout(location = 2) out vec3 out_tangent;
 layout(location = 3) out vec2 out_texcoord;
 layout(location = 4) out highp vec3 out_occlusion;
+layout(location = 5) out highp float out_wind;
 
 void main()
 {
@@ -72,7 +74,7 @@ void main()
                 joint_matrices[m_mesh_vertex_blending_max_joint_count * gl_InstanceIndex + in_indices.w] * in_weights.w;
         }
 
-        model_position = (vertex_blending_matrix * vec4(in_position, 1.0)).xyz;
+        model_position = (vertex_blending_matrix * vec4(in_position.xyz, 1.0)).xyz;
 
         highp mat3x3 vertex_blending_tangent_matrix =
             mat3x3(vertex_blending_matrix[0].xyz, vertex_blending_matrix[1].xyz, vertex_blending_matrix[2].xyz);
@@ -82,12 +84,13 @@ void main()
     }
     else
     {
-        model_position = in_position;
+        model_position = in_position.xyz;
         model_normal   = in_normal;
         model_tangent  = in_tangent;
     }
 
-    out_world_position = (model_matrix * vec4(model_position, 1.0)).xyz;
+    out_world_position = windPosition(model_matrix, model_position, in_position.w, wind_params);
+    out_wind = abs(in_position.w) * wind_params.z;
 
     gl_Position = proj_view_matrix * vec4(out_world_position, 1.0f);
 

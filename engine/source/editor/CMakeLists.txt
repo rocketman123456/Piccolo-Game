@@ -20,11 +20,7 @@ set_target_properties(${TARGET_NAME} PROPERTIES FOLDER "Engine")
 
 target_compile_options(${TARGET_NAME} PUBLIC "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/WX->")
 
-if(NOT EXISTS "${PICCOLO_GAME_DIR}/CMakeLists.txt" OR NOT PICCOLO_GAME_DIR)
-  target_link_libraries(${TARGET_NAME} PiccoloRuntime)
-else()
-  target_link_libraries(${TARGET_NAME} GameRuntime)
-endif()
+target_link_libraries(${TARGET_NAME} PiccoloRuntime)
 
 set(config_root "${ENGINE_ROOT_DIR}")
 if(PICCOLO_GAME_DIR)

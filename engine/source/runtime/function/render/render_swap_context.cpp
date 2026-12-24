@@ -28,66 +28,17 @@ namespace Piccolo
 
     void RenderSwapContext::swapLogicRenderData()
     {
+        // The render side has already consumed every request before it becomes writable again.
         if (isReadyToSwap())
-        {
-            swap();
-        }
+            std::swap(m_logic_swap_data_index, m_render_swap_data_index);
     }
 
     bool RenderSwapContext::isReadyToSwap() const
     {
-        return !(m_swap_data[m_render_swap_data_index].m_level_resource_desc.has_value() ||
-                 m_swap_data[m_render_swap_data_index].m_game_object_resource_desc.has_value() ||
-                 m_swap_data[m_render_swap_data_index].m_game_object_to_delete.has_value() ||
-                 m_swap_data[m_render_swap_data_index].m_camera_swap_data.has_value() ||
-                 m_swap_data[m_render_swap_data_index].m_particle_submit_request.has_value() ||
-                 m_swap_data[m_render_swap_data_index].m_emitter_tick_request.has_value() ||
-                 m_swap_data[m_render_swap_data_index].m_emitter_transform_request.has_value() ||
-                 !m_swap_data[m_render_swap_data_index].m_point_lights.empty());
-    }
-
-    void RenderSwapContext::resetLevelRsourceSwapData()
-    {
-        m_swap_data[m_render_swap_data_index].m_level_resource_desc.reset();
-    }
-
-    void RenderSwapContext::resetGameObjectResourceSwapData()
-    {
-        m_swap_data[m_render_swap_data_index].m_game_object_resource_desc.reset();
-    }
-
-    void RenderSwapContext::resetGameObjectToDelete()
-    {
-        m_swap_data[m_render_swap_data_index].m_game_object_to_delete.reset();
-    }
-
-    void RenderSwapContext::resetPartilceBatchSwapData()
-    {
-        m_swap_data[m_render_swap_data_index].m_particle_submit_request.reset();
-    }
-
-    void RenderSwapContext::resetCameraSwapData() { m_swap_data[m_render_swap_data_index].m_camera_swap_data.reset(); }
-
-    void RenderSwapContext::resetEmitterTickSwapData()
-    {
-        m_swap_data[m_render_swap_data_index].m_emitter_tick_request.reset();
-    }
-
-    void RenderSwapContext::resetEmitterTransformSwapData()
-    {
-        m_swap_data[m_render_swap_data_index].m_emitter_transform_request.reset();
-    }
-
-    void RenderSwapContext::swap()
-    {
-        resetLevelRsourceSwapData();
-        resetGameObjectResourceSwapData();
-        resetGameObjectToDelete();
-        resetCameraSwapData();
-        resetEmitterTickSwapData();
-        resetEmitterTransformSwapData();
-        resetPartilceBatchSwapData();
-        std::swap(m_logic_swap_data_index, m_render_swap_data_index);
+        const auto& frame = m_swap_data[m_render_swap_data_index];
+        return !frame.m_level_resource_desc && !frame.m_game_object_resource_desc && !frame.m_game_object_to_delete &&
+               !frame.m_camera_swap_data && !frame.m_particle_submit_request && !frame.m_emitter_tick_request &&
+               !frame.m_emitter_transform_request && frame.m_point_lights.empty();
     }
 
     void RenderSwapData::addDirtyGameObject(GameObjectDesc desc)

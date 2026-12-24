@@ -229,5 +229,25 @@ namespace Piccolo
         m_parent = parent_bone;
     }
 
+    void Bone::applyPose(const Quaternion& rotation, const Vector3& scale, const Vector3& position)
+    {
+        // Animated rotation is local, translation is in parent space. Write the full
+        // local pose once instead of resetting and dirtying it after each operation.
+        Quaternion normalized = rotation;
+        normalized.normalise();
+        m_orientation = m_initial_orientation * normalized;
+        m_scale       = m_initial_scale * scale;
+        m_position    = m_initial_position + position;
+        update();
+    }
+
+    Matrix4x4_ Bone::skinningMatrix() const
+    {
+        Matrix4x4 matrix;
+        matrix.makeTransform(m_derived_position, m_derived_scale, m_derived_orientation);
+        return (m_inverse_Tpose.isAffine() ? matrix.concatenateAffine(m_inverse_Tpose) : matrix * m_inverse_Tpose)
+            .toMatrix4x4_();
+    }
+
     size_t Bone::getID(void) const { return m_id; }
 } // namespace Piccolo

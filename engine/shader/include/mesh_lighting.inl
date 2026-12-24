@@ -35,14 +35,20 @@ for (highp uint i = lightRange.x; i < lightRange.y; ++i)
 highp vec3 La = basecolor * ambient_light * (1.0 - metallic);
 
 // indirect environment
-highp vec3 irradiance = texture(irradiance_sampler, origin_samplecube_N).rgb;
-highp vec3 diffuse    = irradiance * basecolor;
+highp float blend = environment_params.x;
+highp vec3 irradiance = blend < 1.0 ? textureLod(irradiance_sampler,origin_samplecube_N,0.0).rgb : vec3(0.0);
+if (blend > 0.0)
+    irradiance = mix(irradiance,textureLod(secondary_irradiance,origin_samplecube_N,0.0).rgb,blend);
+highp vec3 diffuse = irradiance * sky_tint.rgb * basecolor;
 
 highp vec3 F       = F_SchlickR(clamp(dot(N, V), 0.0, 1.0), F0, roughness);
 highp vec2 brdfLUT = texture(brdfLUT_sampler, vec2(clamp(dot(N, V), 0.0, 1.0), roughness)).rg;
 
 highp float lod        = roughness * MAX_REFLECTION_LOD;
-highp vec3  reflection = textureLod(specular_sampler, origin_samplecube_R, lod).rgb;
+highp vec3 reflection = blend < 1.0 ? textureLod(specular_sampler,origin_samplecube_R,lod).rgb : vec3(0.0);
+if (blend > 0.0)
+    reflection = mix(reflection,textureLod(secondary_sky,origin_samplecube_R,lod).rgb,blend);
+reflection *= sky_tint.rgb;
 highp vec3  specular   = reflection * (F * brdfLUT.x + brdfLUT.y);
 
 highp vec3 kD = 1.0 - F;

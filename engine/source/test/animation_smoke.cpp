@@ -229,6 +229,46 @@ static void checkPlayback(const SkeletonData& rig, const AnimationClip& clip)
         throw std::runtime_error("Animation settings failed to round trip independently of preview");
 }
 
+static void checkParentPose()
+{
+    SkeletonData rig {};
+    rig.is_flat = rig.in_topological_order = true;
+    rig.bones_map.resize(2);
+    auto& root = rig.bones_map[0];
+    root.index = 0;
+    root.parent_index = -1;
+    root.binding_pose.m_rotation = Quaternion(0.f, 0.f, 0.f, 1.f);
+    root.binding_pose.m_scale = Vector3(2.f, 1.f, 1.f);
+    root.binding_pose.m_position = Vector3::UNIT_Y;
+    auto& child = rig.bones_map[1];
+    child.index = 1;
+    child.parent_index = 0;
+    child.binding_pose.m_position = Vector3::UNIT_X;
+
+    Skeleton skeleton;
+    skeleton.buildSkeleton(rig);
+    BlendStateWithClipData state {};
+    state.clip_count = 1;
+    auto& clip = state.blend_clip.emplace_back();
+    clip.total_frame = 1;
+    auto& channel = clip.node_channels.emplace_back();
+    channel.position_keys = {Vector3::UNIT_X};
+    channel.scaling_keys = {Vector3(3.f, 1.f, 1.f)};
+    channel.rotation_keys = {Quaternion(2.f, 0.f, 0.f, 0.f)};
+    state.blend_anim_skel_map.emplace_back().convert = {0};
+    state.blend_weight.emplace_back().blend_weight = {1.f, 0.f};
+    state.blend_ratio = {0.f};
+    skeleton.applyAnimation(state);
+    const auto result = skeleton.outputAnimationResult();
+    const Matrix4x4 matrix(result.node[1].transform);
+    if (matrix.m_mat[0][3] != -5.f || matrix.m_mat[1][3] != 1.f || matrix.m_mat[0][0] != -6.f)
+        throw std::runtime_error("Masked child did not inherit the animated parent transform");
+    state.blend_weight[0].blend_weight[0] = 0.f;
+    skeleton.applyAnimation(state);
+    if (skeleton.getBones()[1]._getDerivedPosition() != Vector3(-2.f, 1.f, 0.f))
+        throw std::runtime_error("Masked parent did not restore the bind transform of its child");
+}
+
 static void checkClipReload(const AnimationClip& clip)
 {
     auto& context = g_runtime_global_context;
@@ -256,6 +296,7 @@ static void checkClipReload(const AnimationClip& clip)
 
 int main()
 {
+    checkParentPose();
     SkeletonData rig {};
     rig.is_flat = rig.in_topological_order = true;
     rig.bones_map.resize(1);

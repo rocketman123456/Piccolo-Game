@@ -25,14 +25,17 @@ namespace Piccolo
     class CharacterController : public Controller
     {
     public:
-        CharacterController(const Capsule& capsule);
+        explicit CharacterController(const Capsule& capsule, float ground_clearance = 0.f);
+        bool followsGround() const { return m_ground_clearance > 0.f; }
+        const RigidBodyShape& collisionShape() const { return m_rigidbody_shape; }
+        bool snapToGround(class PhysicsScene& scene, Vector3& position, float descent) const;
         bool canTraverse(class PhysicsScene& scene, Vector3 from, Vector3 to) const;
         ~CharacterController() = default;
 
         Vector3 move(const Vector3& current_position, const Vector3& displacement) override;
 
     private:
-        Capsule        m_capsule;
+        float          m_ground_clearance;
         RigidBodyShape m_rigidbody_shape;
     };
 } // namespace Piccolo

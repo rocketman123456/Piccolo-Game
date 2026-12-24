@@ -39,6 +39,13 @@ namespace Piccolo
         RHIImageView* _specular_texture_image_view;
         RHISampler* _specular_texture_sampler;
         VmaAllocation _specular_texture_image_allocation;
+
+        RHIImage*     secondary_irradiance {};
+        RHIImageView* secondary_irradiance_view {};
+        VmaAllocation secondary_irradiance_allocation {};
+        RHIImage*     secondary_specular {};
+        RHIImageView* secondary_specular_view {};
+        VmaAllocation secondary_specular_allocation {};
     };
 
     struct ColorGradingResource
@@ -97,6 +104,8 @@ namespace Piccolo
     class RenderResource : public RenderResourceBase
     {
     public:
+        using RenderResourceBase::RenderResourceBase;
+
         void clear() override final;
         void clearLevelAssets(const std::array<size_t, 3>& axis_mesh_ids);
 
@@ -106,21 +115,14 @@ namespace Piccolo
         // Between frames only. Refresh the scene and LUT descriptors on success.
         bool replaceEnvironment(std::shared_ptr<RHI> rhi, const LevelResourceDesc& desc);
 
-        virtual void uploadGameObjectRenderResource(std::shared_ptr<RHI> rhi,
-                                                    const RenderEntity&  render_entity,
-                                                    RenderMeshData       mesh_data,
-                                                    RenderMaterialData   material_data) override final;
 
         virtual void uploadGameObjectRenderResource(std::shared_ptr<RHI> rhi,
                                                     const RenderEntity&  render_entity,
                                                     RenderMeshData       mesh_data) override final;
 
-        virtual void uploadGameObjectRenderResource(std::shared_ptr<RHI> rhi,
-                                                    const RenderEntity&  render_entity,
-                                                    RenderMaterialData   material_data) override final;
+        void uploadMaterial(RHI& rhi, const RenderEntity& entity, const MaterialSourceDesc& source);
 
-        virtual void updatePerFrameBuffer(std::shared_ptr<RenderScene>  render_scene,
-                                          std::shared_ptr<RenderCamera> camera) override final;
+        void updatePerFrameBuffer(const RenderScene& scene, RenderCamera& camera) override final;
 
         VulkanMesh& getEntityMesh(const RenderEntity& entity);
 
@@ -145,8 +147,8 @@ namespace Piccolo
         std::map<size_t, VulkanPBRMaterial> m_vulkan_pbr_materials;
 
         // descriptor set layout in main camera pass will be used when uploading resource
-        RHIDescriptorSetLayout* const* m_mesh_descriptor_set_layout {nullptr};
-        RHIDescriptorSetLayout* const* m_material_descriptor_set_layout {nullptr};
+        RHIDescriptorSetLayout* m_mesh_descriptor_set_layout {nullptr};
+        RHIDescriptorSetLayout* m_material_descriptor_set_layout {nullptr};
 
     private:
         std::shared_ptr<RHI> m_environment_rhi;
@@ -155,11 +157,23 @@ namespace Piccolo
         std::vector<RHIDescriptorSet*> m_free_mesh_sets;
         std::vector<RHIDescriptorSet*> m_free_material_sets;
 
-        void createAndMapStorageBuffer(std::shared_ptr<RHI> rhi);
-        void createIBLSamplers(std::shared_ptr<RHI> rhi);
+        void clearCachedAssets();
+        void createAndMapStorageBuffer(RHI& rhi, const RHIPhysicalDeviceLimits& limits);
+        void createIBLSamplers(RHI& rhi, const RHIPhysicalDeviceLimits& limits);
+        bool uploadEnvironment(RHI& rhi, const LevelResourceDesc& desc, const RHIPhysicalDeviceLimits& limits);
 
         void uploadMesh(RHI& rhi, size_t asset_id, const RenderMeshData& mesh_data);
-        VulkanPBRMaterial&
-        getOrCreateVulkanMaterial(RHI& rhi, const RenderEntity& entity, const RenderMaterialData& material_data);
+        struct MaterialTexture
+        {
+            RHIImage* image {};
+            VmaAllocation allocation {};
+            RHIDescriptorImageInfo binding {};
+        };
+        // File identity includes color space. Neutral pixels have no file and are shared by RGBA.
+        std::array<std::map<std::string, MaterialTexture>, 2> m_textures;
+        std::map<std::array<uint8_t, 4>, MaterialTexture> m_neutral_textures;
+        const MaterialTexture* materialTexture(RHI& rhi, const std::string& path, bool srgb = false);
+        RHIDescriptorImageInfo neutralTexture(RHI& rhi, std::array<uint8_t, 4> pixel);
+        void clearMaterialTextures();
     };
 } // namespace Piccolo

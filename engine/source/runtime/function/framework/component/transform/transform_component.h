@@ -6,6 +6,8 @@
 #include "runtime/function/framework/component/component.h"
 #include "runtime/function/framework/object/object.h"
 
+#include <cstdint>
+
 namespace Piccolo
 {
     REFLECTION_TYPE(TransformComponent)
@@ -29,11 +31,12 @@ namespace Piccolo
 
         void setRotation(const Quaternion& new_rotation);
 
+        uint64_t revision() const { return m_revision; }
         const Transform& getAuthoredTransform() const { return m_transform; }
         const Transform& getTransformConst() const { return m_transform_buffer[m_current_index]; }
         Transform&       getTransform()
         {
-            m_pending = true;
+            markPending();
             return m_transform_buffer[m_next_index];
         }
 
@@ -52,7 +55,19 @@ namespace Piccolo
         // Writers may run after the Transform phase. Keep their pending pose
         // independent of the committed pose observed by this frame's readers.
         bool      m_pending {true};
+        bool      m_restored {false};
+        uint64_t  m_revision {0};
         size_t    m_current_index {0};
         size_t    m_next_index {1};
+
+    private:
+        void markPending();
+#ifndef __REFLECTION_PARSER__
+        friend struct ComponentMeta;
+        void bindSchedule(entt::registry& registry, entt::entity entity);
+        static void tickScheduled(entt::registry& registry, float dt);
+        entt::registry* m_registry {nullptr};
+        entt::entity m_entity {entt::null};
+#endif
     };
 } // namespace Piccolo

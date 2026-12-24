@@ -1,5 +1,6 @@
 #pragma once
 
+#include "runtime/function/render/mesh_draw_list.h"
 #include "runtime/function/render/point_shadow_atlas.h"
 #include "runtime/function/render/render_graph.h"
 #include "runtime/function/render/render_pass.h"
@@ -32,6 +33,7 @@ namespace Piccolo
         void setupPipelines();
         void drawModel(const std::vector<RenderMeshNode>& visible, const std::vector<VulkanScenePointLight>& redraw);
 
+        MeshDrawList            m_draws;
         PointShadowCache        m_cache;
         RHIRenderPass*          m_preserve_pass {nullptr};
         const Light             m_light;

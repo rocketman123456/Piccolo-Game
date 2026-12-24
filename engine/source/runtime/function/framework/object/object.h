@@ -10,6 +10,7 @@
 namespace Piccolo
 {
     struct ComponentMeta;
+    struct LevelMaterials;
 
     // An entity handle for scripts, the inspector and serialized object metadata.
     // Component data belongs exclusively to the level's registry.
@@ -53,9 +54,9 @@ namespace Piccolo
         template<typename T>
         void setScriptField(T& field, T value);
         static void restoreScriptEdits(entt::registry& registry);
-        bool prepareComponents(const ObjectInstanceRes& instance);
+        bool prepareComponents(const ObjectInstanceRes& instance, const Json& definition);
         void bindComponent(const ComponentMeta& meta, const Json& context, bool inherited);
-        void activateComponents();
+        void activateComponents(LevelMaterials* materials = nullptr);
 
         struct Binding
         {

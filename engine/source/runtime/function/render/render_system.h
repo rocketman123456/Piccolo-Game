@@ -6,16 +6,20 @@
 #include "runtime/function/render/render_type.h"
 
 #include <array>
+#include <filesystem>
 #include <memory>
 #include <optional>
+#include <string>
 #include <unordered_map>
 
 namespace Piccolo
 {
     class WindowSystem;
     class RHI;
-    class RenderResourceBase;
-    class RenderPipelineBase;
+    class AssetManager;
+    class ParticleManager;
+    class RenderResource;
+    class RenderPipeline;
     class RenderScene;
     class RenderCamera;
     class WindowUI;
@@ -23,8 +27,11 @@ namespace Piccolo
 
     struct RenderSystemInitInfo
     {
-        std::shared_ptr<WindowSystem> window_system;
+        std::shared_ptr<WindowSystem>     window_system;
+        std::shared_ptr<ParticleManager>  particles;
         std::shared_ptr<DebugDrawManager> debugdraw_manager;
+        std::string                       rendering_profile;
+        bool                              dynamic_fxaa {false};
     };
 
     struct EngineContentViewport
@@ -38,7 +45,7 @@ namespace Piccolo
     class RenderSystem
     {
     public:
-        RenderSystem() = default;
+        explicit RenderSystem(std::shared_ptr<AssetManager> assets);
         ~RenderSystem();
 
         void initialize(RenderSystemInitInfo init_info);
@@ -54,6 +61,7 @@ namespace Piccolo
         bool      pointShadowsEnabled() const;
         void      setPointShadowsEnabled(bool enabled);
         PointLightStats pointLightStats() const;
+        bool exportRenderGraph(const std::filesystem::path& path) const;
         bool      directionalShadowsEnabled() const;
         void      setDirectionalShadowsEnabled(bool enabled);
         void      initializeUIRenderBackend(WindowUI* window_ui);
@@ -76,11 +84,14 @@ namespace Piccolo
 
         void clearForLevelReloading();
         bool applyRenderingProfile(const std::string& url);
+        void setEnvironmentHour(float hour);
+        void resetEnvironmentHour();
 
     private:
-        RENDER_PIPELINE_TYPE m_render_pipeline_type {RENDER_PIPELINE_TYPE::DEFERRED_PIPELINE};
-
-        RenderSwapContext m_swap_context;
+        void processSwapData();
+        void syncObjects(RenderSwapData& frame);
+        void syncObjectPart(const GameObjectDesc& object, size_t index);
+        void syncCamera(std::optional<CameraSwapData>& camera);
 
         struct PreparedMesh
         {
@@ -88,16 +99,20 @@ namespace Piccolo
             RenderMeshData data;
         };
         using MeshCache = std::unordered_map<MeshSourceDesc, PreparedMesh>;
+
+        RENDER_PIPELINE_TYPE     m_render_pipeline_type {RENDER_PIPELINE_TYPE::DEFERRED_PIPELINE};
+        RenderSwapContext        m_swap_context;
         MeshCache                m_meshes;
         std::optional<MeshCache> m_candidate_meshes;
 
-        std::shared_ptr<RHI>                m_rhi;
-        std::shared_ptr<RenderCamera>       m_render_camera;
-        std::shared_ptr<RenderScene>        m_render_scene;
-        std::shared_ptr<RenderResourceBase> m_render_resource;
-        std::shared_ptr<RenderPipelineBase> m_render_pipeline;
+        std::shared_ptr<RHI>            m_rhi;
+        std::shared_ptr<RenderCamera>   m_render_camera;
+        std::shared_ptr<RenderScene>    m_render_scene;
+        std::shared_ptr<AssetManager>   m_assets;
+        std::shared_ptr<RenderResource> m_render_resource;
+        std::unique_ptr<RenderPipeline> m_render_pipeline;
 
-        std::string m_rendering_profile;
-        void processSwapData();
+        std::string        m_rendering_profile;
+        MaterialSourceDesc m_default_material;
     };
 } // namespace Piccolo

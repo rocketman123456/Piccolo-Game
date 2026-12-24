@@ -10,6 +10,7 @@
 
 namespace Piccolo
 {
+    class TransformComponent;
     // Called by the generated reflection wrappers, including wrappers for non-component resources.
     template<typename T>
     void ComponentMeta::registerType(const char* name)
@@ -28,6 +29,8 @@ namespace Piccolo
                         Serializer::read(context, component);
                         if (!component.validateResource())
                             throw SerializationError(component.resourceConstraint());
+                        if constexpr (std::is_same_v<T, TransformComponent>)
+                            component.bindSchedule(registry, entity);
                     }
                     catch (...)
                     {
@@ -38,7 +41,9 @@ namespace Piccolo
                 },
                 [](entt::registry& registry, entt::entity entity) -> Component* { return registry.try_get<T>(entity); },
                 [](entt::registry& registry, float dt) {
-                    if constexpr (!std::is_same_v<decltype(&T::tick), decltype(&Component::tick)>)
+                    if constexpr (std::is_same_v<T, TransformComponent>)
+                        T::tickScheduled(registry, dt);
+                    else if constexpr (!std::is_same_v<decltype(&T::tick), decltype(&Component::tick)>)
                         registry.view<T>().each([dt](T& component) { component.tick(dt); });
                 }};
             entt::meta_factory<T>()

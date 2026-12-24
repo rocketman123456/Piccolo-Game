@@ -38,6 +38,7 @@ namespace Piccolo
         void resetMotion(const Vector3& position);
 
         const Vector3& getTargetPosition() const { return m_target_position; }
+        const RigidBodyShape* collisionShape() const { return m_controller ? &m_controller->collisionShape() : nullptr; }
 
         float getSpeedRatio() const { return m_move_speed_ratio; }
         bool  getIsMoving() const { return m_is_moving; }
@@ -71,7 +72,7 @@ namespace Piccolo
         bool       m_just_landed {false};
 
         ControllerType m_controller_type {ControllerType::none};
-        Controller*    m_controller {nullptr};
+        CharacterController* m_controller {nullptr};
 
         META(Enable)
         bool m_is_moving {false};

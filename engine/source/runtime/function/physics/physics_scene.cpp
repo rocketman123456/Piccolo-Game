@@ -1,4 +1,5 @@
 #include "runtime/function/physics/physics_scene.h"
+#include "runtime/function/physics/collision_debug_shape.h"
 
 #include "core/base/macro.h"
 
@@ -29,6 +30,21 @@
 
 namespace Piccolo
 {
+    namespace
+    {
+        class QueryLayers final : public JPH::ObjectLayerFilter
+        {
+        public:
+            explicit QueryLayers(PhysicsScene::SweepFilter filter = PhysicsScene::SweepFilter::World) : m_filter(filter) {}
+            bool ShouldCollide(JPH::ObjectLayer layer) const override
+            {
+                return layer != Layers::RESIDENT || m_filter == PhysicsScene::SweepFilter::WorldAndResidents;
+            }
+        private:
+            PhysicsScene::SweepFilter m_filter;
+        };
+    }
+
     PhysicsScene::PhysicsScene(const Vector3& gravity)
     {
         static_assert(s_invalid_rigidbody_id == JPH::BodyID::cInvalidBodyID);
@@ -75,60 +91,31 @@ namespace Piccolo
     {
         JPH::BodyInterface& body_interface = m_physics.m_jolt_physics_system->GetBodyInterface();
 
-        struct JPHShapeData
+        JPH::Ref<JPH::StaticCompoundShapeSettings> compound = new JPH::StaticCompoundShapeSettings;
+        compound->mSubShapes.reserve(rigidbody_actor_res.m_shapes.size());
+        const auto model = global_transform.getMatrix();
+        for (const auto& shape : rigidbody_actor_res.m_shapes)
         {
-            JPH::Ref<JPH::Shape> shape;
-            Transform   local_transform;
-            Vector3     global_position;
-            Vector3     global_scale;
-            Quaternion  global_rotation;
-        };
-
-        std::vector<JPHShapeData> jph_shapes;
-
-        for (size_t shape_index = 0; shape_index < rigidbody_actor_res.m_shapes.size(); shape_index++)
-        {
-            const RigidBodyShape& shape = rigidbody_actor_res.m_shapes[shape_index];
-
-            const Matrix4x4 shape_global_transform = global_transform.getMatrix() * shape.m_local_transform.getMatrix();
-
-            Vector3    global_position, global_scale;
-            Quaternion global_rotation;
-
-            shape_global_transform.decomposition(global_position, global_scale, global_rotation);
-
-            JPH::Ref<JPH::Shape> jph_shape = toShape(shape, global_scale);
-
-            if (jph_shape)
-            {
-                jph_shapes.push_back(
-                    {jph_shape, shape.m_local_transform, global_position, global_scale, global_rotation});
-            }
+            const auto& local = shape.m_local_transform;
+            const auto transform = model.concatenateAffine(local.getMatrix());
+            Vector3 position, scale;
+            Quaternion rotation;
+            transform.decomposition(position, scale, rotation);
+            JPH::Ref<JPH::Shape> child = toShape(shape, scale);
+            if (child)
+                compound->AddShape(toVec3(local.m_position * scale), toQuat(local.m_rotation), child);
         }
-
-        if (jph_shapes.empty())
+        if (compound->mSubShapes.empty())
         {
             LOG_ERROR("Create JPH Shapes Failed");
             return JPH::BodyID::cInvalidBodyID;
         }
 
-        //$TODO: currently just support static object
-        JPH::EMotionType motion_type = JPH::EMotionType::Static;
-        JPH::ObjectLayer layer       = Layers::NON_MOVING;
-
-        JPH::Ref<JPH::StaticCompoundShapeSettings> compund_shape_setting = new JPH::StaticCompoundShapeSettings;
-        for (const JPHShapeData& shape_data : jph_shapes)
-        {
-            compund_shape_setting->AddShape(toVec3(shape_data.local_transform.m_position * shape_data.global_scale),
-                                            toQuat(shape_data.local_transform.m_rotation),
-                                            shape_data.shape);
-        }
-
-        JPH::Body* jph_body = body_interface.CreateBody(JPH::BodyCreationSettings(compund_shape_setting,
+        JPH::Body* jph_body = body_interface.CreateBody(JPH::BodyCreationSettings(compound,
                                                                                   toVec3(global_transform.m_position),
                                                                                   toQuat(global_transform.m_rotation),
-                                                                                  motion_type,
-                                                                                  layer));
+                                                                                  JPH::EMotionType::Static,
+                                                                                  Layers::NON_MOVING));
 
         if (jph_body == nullptr)
         {
@@ -140,6 +127,41 @@ namespace Piccolo
         LOG_INFO("Add Body: {}", jph_body->GetID().GetIndexAndSequenceNumber());
 
         return jph_body->GetID().GetIndexAndSequenceNumber();
+    }
+
+    uint32_t PhysicsScene::acquireResident(size_t actor, const RigidBodyShape& shape, const Vector3& foot)
+    {
+        if (auto it = m_residents.find(actor); it != m_residents.end())
+        {
+            ++it->second.owners;
+            return it->second.id;
+        }
+        const auto& local = shape.m_local_transform;
+        JPH::Ref<JPH::Shape> capsule = toShape(shape, local.m_scale);
+        const JPH::BodyCreationSettings settings(capsule, toVec3(foot + local.m_position), toQuat(local.m_rotation),
+                                                  JPH::EMotionType::Kinematic, Layers::RESIDENT);
+        auto& bodies = m_physics.m_jolt_physics_system->GetBodyInterface();
+        const auto id = bodies.CreateAndAddBody(settings, JPH::EActivation::DontActivate).GetIndexAndSequenceNumber();
+        if (id != s_invalid_rigidbody_id)
+            m_residents.emplace(actor, ResidentBody {id, 1});
+        return id;
+    }
+
+    void PhysicsScene::moveResident(uint32_t body_id, const RigidBodyShape& shape, const Vector3& foot)
+    {
+        const auto& local = shape.m_local_transform;
+        m_physics.m_jolt_physics_system->GetBodyInterface().SetPositionAndRotationWhenChanged(
+            JPH::BodyID(body_id), toVec3(foot + local.m_position), toQuat(local.m_rotation), JPH::EActivation::DontActivate);
+    }
+
+    void PhysicsScene::releaseResident(size_t actor)
+    {
+        const auto it = m_residents.find(actor);
+        if (--it->second.owners == 0)
+        {
+            removeRigidBodyNow(it->second.id);
+            m_residents.erase(it);
+        }
     }
 
     void PhysicsScene::removeRigidBody(uint32_t body_id) { m_pending_remove_bodies.push_back(body_id); }
@@ -189,23 +211,16 @@ namespace Piccolo
 
         JPH::AllHitCollisionCollector<JPH::CastRayCollector> collector;
 
-        scene_query.CastRay(ray, raycast_setting, collector);
-
-        if (!collector.HadHit())
-        {
+        scene_query.CastRay(ray, raycast_setting, collector, {}, QueryLayers {});
+        out_hits.resize(collector.mHits.size());
+        if (out_hits.empty())
             return false;
-        }
+        if (out_hits.size() > 1)
+            collector.Sort();
 
-        collector.Sort();
-
-        std::vector<JPH::RayCastResult> raycast_results(collector.mHits.begin(), collector.mHits.end());
-
-        out_hits.clear();
-        out_hits.resize(raycast_results.size());
-
-        for (size_t index = 0; index < raycast_results.size(); index++)
+        for (size_t index = 0; index < out_hits.size(); ++index)
         {
-            const JPH::RayCastResult& cast_result = raycast_results[index];
+            const auto& cast_result = collector.mHits[index];
 
             PhysicsHitInfo& hit = out_hits[index];
             hit.hit_position    = toVec3(ray.mOrigin + cast_result.mFraction * ray.mDirection);
@@ -227,7 +242,8 @@ namespace Piccolo
                              const Matrix4x4&             shape_transform,
                              Vector3                      sweep_direction,
                              float                        sweep_length,
-                             std::vector<PhysicsHitInfo>& out_hits)
+                             std::vector<PhysicsHitInfo>& out_hits,
+                             SweepFilter                  filter)
     {
         const JPH::NarrowPhaseQuery& scene_query = m_physics.m_jolt_physics_system->GetNarrowPhaseQuery();
 
@@ -242,6 +258,7 @@ namespace Piccolo
 
         if (jph_shape == nullptr)
         {
+            out_hits.clear();
             return false;
         }
 
@@ -254,22 +271,16 @@ namespace Piccolo
         JPH::AllHitCollisionCollector<JPH::CastShapeCollector> collector;
         JPH::ShapeCastSettings settings;
         settings.mReturnDeepestPoint = true;
-        scene_query.CastShape(shape_cast, settings, JPH::RVec3::sZero(), collector);
-        if (!collector.HadHit())
-        {
+        scene_query.CastShape(shape_cast, settings, JPH::RVec3::sZero(), collector, {}, QueryLayers(filter));
+        out_hits.resize(collector.mHits.size());
+        if (out_hits.empty())
             return false;
-        }
+        if (out_hits.size() > 1)
+            collector.Sort();
 
-        collector.Sort();
-
-        std::vector<JPH::ShapeCastResult> sweep_results(collector.mHits.begin(), collector.mHits.end());
-
-        out_hits.clear();
-        out_hits.resize(sweep_results.size());
-
-        for (size_t index = 0; index < sweep_results.size(); index++)
+        for (size_t index = 0; index < out_hits.size(); ++index)
         {
-            const JPH::ShapeCastResult& sweep_result = sweep_results[index];
+            const auto& sweep_result = collector.mHits[index];
 
             PhysicsHitInfo& hit = out_hits[index];
             hit.hit_position    = toVec3(sweep_result.mContactPointOn2);
@@ -306,9 +317,56 @@ namespace Piccolo
                                  toMat44(shape_global_transform),
                                  JPH::CollideShapeSettings(),
                                  JPH::RVec3::sZero(),
-                                 collector);
+                                 collector, {}, QueryLayers {});
 
         return collector.HadHit();
+    }
+
+    void PhysicsScene::collectDebugShapes(std::vector<CollisionDebugShape>& shapes) const
+    {
+        struct Collector final : JPH::TransformedShapeCollector
+        {
+            explicit Collector(std::vector<CollisionDebugShape>& shapes) : output(shapes) {}
+            void OnBody(const JPH::Body& body) override { resident = body.GetObjectLayer() == Layers::RESIDENT; }
+            void AddHit(const ResultType& shape) override
+            {
+                using Type = CollisionDebugShape::Type;
+                const auto scale = shape.GetShapeScale().Abs();
+                const auto append = [&](Type type, Vector3 dimensions) {
+                    output.push_back({type, toVec3(shape.mShapePositionCOM), toQuat(shape.mShapeRotation),
+                                      dimensions, resident});
+                };
+                switch (shape.mShape->GetSubType())
+                {
+                    case JPH::EShapeSubType::Box:
+                    {
+                        const auto& box = static_cast<const JPH::BoxShape&>(*shape.mShape);
+                        append(Type::Box, toVec3(box.GetHalfExtent() * scale));
+                        break;
+                    }
+                    case JPH::EShapeSubType::Sphere:
+                    {
+                        const auto& sphere = static_cast<const JPH::SphereShape&>(*shape.mShape);
+                        append(Type::Sphere, {sphere.GetRadius() * scale.GetX(), 0, 0});
+                        break;
+                    }
+                    case JPH::EShapeSubType::Capsule:
+                    {
+                        const auto& capsule = static_cast<const JPH::CapsuleShape&>(*shape.mShape);
+                        append(Type::Capsule, {capsule.GetRadius() * scale.GetX(),
+                                               capsule.GetHalfHeightOfCylinder() * scale.GetY(), 0});
+                        break;
+                    }
+                    default: break;
+                }
+            }
+            std::vector<CollisionDebugShape>& output;
+            bool resident {false};
+        } collector(shapes);
+
+        shapes.clear();
+        // Query all active layers, including sleeping bodies and the residents excluded from navigation.
+        m_physics.m_jolt_physics_system->GetNarrowPhaseQuery().CollectTransformedShapes(JPH::AABox::sBiggest(), collector);
     }
 
     void PhysicsScene::getShapeBoundingBoxes(uint32_t body_id, std::vector<AxisAlignedBox>& out_bounding_boxes) const
@@ -320,28 +378,18 @@ namespace Piccolo
 
         struct Collector : JPH::TransformedShapeCollector
         {
-            virtual void AddHit(const ResultType& inResult) override { mShapes.push_back(inResult); }
-
-            std::vector<JPH::TransformedShape> mShapes;
+            explicit Collector(std::vector<AxisAlignedBox>& boxes) : output(boxes) {}
+            void AddHit(const ResultType& shape) override
+            {
+                assert(shape.mShape->GetType() == JPH::EShapeType::Convex);
+                const auto bounds = shape.GetWorldSpaceBounds();
+                output.emplace_back(toVec3(bounds.GetCenter()), toVec3(bounds.GetExtent()));
+            }
+            std::vector<AxisAlignedBox>& output;
         };
 
-        Collector collector;
+        Collector collector(out_bounding_boxes);
         body_transformed_shape.CollectTransformedShapes(body_transformed_shape.GetWorldSpaceBounds(), collector);
-
-        for (const JPH::TransformedShape& ts : collector.mShapes)
-        {
-            const JPH::Shape* shape = ts.mShape;
-
-            assert(shape->GetType() == JPH::EShapeType::Convex);
-
-            RigidBodyShape rigid_body_shape;
-
-            JPH::AABox jph_bounding_box = ts.GetWorldSpaceBounds();
-            Vector3    center           = toVec3(jph_bounding_box.GetCenter());
-            Vector3    extent           = toVec3(jph_bounding_box.GetExtent());
-
-            out_bounding_boxes.emplace_back(center, extent);
-        }
     }
 
 #ifdef ENABLE_PHYSICS_DEBUG_RENDERER

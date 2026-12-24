@@ -5,6 +5,7 @@
 #include "runtime/engine.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/render/render_camera.h"
+#include "runtime/function/render/render_debug_config.h"
 #include "runtime/function/render/render_system.h"
 #include "runtime/function/render/window_system.h"
 
@@ -16,6 +17,16 @@ namespace Piccolo
 
     void InputSystem::onKey(int key, int scancode, int action, int mods)
     {
+        if (key == GLFW_KEY_F7)
+        {
+            if (action == GLFW_PRESS && g_runtime_global_context.m_render_debug_config)
+            {
+                using Mode = RenderDebugConfig::Collisions;
+                auto& mode = g_runtime_global_context.m_render_debug_config->collisions;
+                mode = mode == Mode::Off ? Mode::Wireframe : mode == Mode::Wireframe ? Mode::Solid : Mode::Off;
+            }
+            return;
+        }
         if (!g_is_editor_mode)
         {
             onKeyInGameMode(key, scancode, action, mods);

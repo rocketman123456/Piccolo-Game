@@ -1,44 +1,31 @@
 #include "debug_draw_manager.h"
-#include "runtime/function/global/global_context.h"
-#include "runtime/function/render/render_system.h"
+#include <iterator>
 #include "runtime/core/math/math_headers.h"
 
 namespace Piccolo
 {
-    void DebugDrawManager::initialize()
+    void DebugDrawManager::initialize(const std::shared_ptr<RHI>& rhi, const std::filesystem::path& font_path)
     {
-        m_rhi = g_runtime_global_context.m_render_system->getRHI();
-        setupPipelines();
-    }
-
-    void DebugDrawManager::setupPipelines()
-    {
-        //setup pipelines
+        m_rhi = rhi;
+        m_font.initialize(*rhi, font_path);
         for (uint8_t i = 0; i < DebugDrawPipelineType::_debug_draw_pipeline_type_count; i++)
         {
             m_debug_draw_pipeline[i] = new DebugDrawPipeline((DebugDrawPipelineType)i);
-            m_debug_draw_pipeline[i]->initialize();
+            m_debug_draw_pipeline[i]->initialize(rhi);
         }
         m_buffer_allocator = new DebugDrawAllocator();
-        m_font = new DebugDrawFont();
-        m_font->inialize();
-        m_buffer_allocator->initialize(m_font);
+        m_buffer_allocator->initialize(rhi, &m_font);
     }
 
-    void DebugDrawManager::destory()
+    DebugDrawManager::~DebugDrawManager()
     {
-        for (uint8_t i = 0; i < DebugDrawPipelineType::_debug_draw_pipeline_type_count; i++)
-        {
-            m_debug_draw_pipeline[i]->destory();
-            delete m_debug_draw_pipeline[i];
-        }
-
-        m_buffer_allocator->destory();
+        if (m_rhi)
+            m_rhi->queueWaitIdle(m_rhi->getGraphicsQueue());
+        for (auto* pipeline : m_debug_draw_pipeline)
+            delete pipeline;
         delete m_buffer_allocator;
-        
-        //m_font->destroy();
-        delete m_font;
     }
+
     void DebugDrawManager::clear()
     {
         std::lock_guard<std::mutex> guard(m_mutex);
@@ -64,7 +51,8 @@ namespace Piccolo
     {
         const RenderResource* resource = static_cast<const RenderResource*>(render_resource.get());
         m_proj_view_matrix = resource->m_mesh_perframe_storage_buffer_object.proj_view_matrix;
-
+        swapDataToRender();
+        prepareDrawBuffer();
     }
 
     void DebugDrawManager::swapDataToRender()
@@ -81,13 +69,35 @@ namespace Piccolo
         }
     }
 
+    void DebugDrawManager::drawCollisions(const DebugDrawPipelineBase& lines, const DebugDrawPipelineBase& faces)
+    {
+        if (!m_collision_end_offset) return;
+        const auto target = m_rhi->getSwapchainInfo();
+        const auto scissor = collisionScissor(*target.viewport, target.extent);
+        if (!scissor.extent.width || !scissor.extent.height) return;
+
+        auto* command = m_rhi->getCurrentCommandBuffer();
+        m_rhi->cmdSetViewportPFN(command, 0, 1, target.viewport);
+        m_rhi->cmdSetScissorPFN(command, 0, 1, &scissor);
+        RHIBuffer* buffer = m_buffer_allocator->getVertexBuffer();
+        const RHIDeviceSize offset = 0;
+        m_rhi->cmdBindVertexBuffersPFN(command, 0, 1, &buffer, &offset);
+        const auto draw = [&](const DebugDrawPipelineBase& pipeline, size_t begin, size_t end) {
+            if (begin == end) return;
+            const uint32_t dynamic_offset = 0;
+            m_rhi->cmdBindPipelinePFN(command, RHI_PIPELINE_BIND_POINT_GRAPHICS, pipeline.pipeline);
+            m_rhi->cmdBindDescriptorSetsPFN(command, RHI_PIPELINE_BIND_POINT_GRAPHICS, pipeline.layout, 0, 1,
+                                             &m_buffer_allocator->getDescriptorSet(), 1, &dynamic_offset);
+            m_rhi->cmdDraw(command, end - begin, 1, begin, 0);
+        };
+        draw(lines, 0, m_collision_faces_offset);
+        draw(faces, m_collision_faces_offset, m_collision_end_offset);
+    }
+
     void DebugDrawManager::draw(uint32_t current_swapchain_image_index)
     {
-        swapDataToRender();
-        if (!prepareDrawBuffer())
-        {
+        if (m_text_end_offset == m_collision_end_offset && !m_debug_draw_group_for_render.getUniformDynamicDataCount())
             return;
-        }
 
         float color[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
         m_rhi->pushEvent(m_rhi->getCurrentCommandBuffer(), "DebugDrawManager", color);
@@ -100,11 +110,16 @@ namespace Piccolo
         m_rhi->popEvent(m_rhi->getCurrentCommandBuffer());
     }
 
-    bool DebugDrawManager::prepareDrawBuffer()
+    void DebugDrawManager::prepareDrawBuffer()
     {
         m_buffer_allocator->clear();
 
-        std::vector<DebugDrawVertex> vertexs;
+        auto& vertexs = m_staging_vertices;
+        m_debug_draw_group_for_render.writeCollisionData(vertexs, false);
+        m_buffer_allocator->cacheVertexs(vertexs);
+        m_debug_draw_group_for_render.writeCollisionData(vertexs, true);
+        m_collision_faces_offset = m_buffer_allocator->cacheVertexs(vertexs);
+        m_collision_end_offset = m_buffer_allocator->getVertexCacheOffset();
 
         m_debug_draw_group_for_render.writePointData(vertexs, false);
         m_point_start_offset = m_buffer_allocator->cacheVertexs(vertexs);
@@ -130,15 +145,13 @@ namespace Piccolo
         m_no_depth_test_triangle_start_offset = m_buffer_allocator->cacheVertexs(vertexs);
         m_no_depth_test_triangle_end_offset = m_buffer_allocator->getVertexCacheOffset();
 
-        m_debug_draw_group_for_render.writeTextData(vertexs, m_font, m_proj_view_matrix);
+        m_debug_draw_group_for_render.writeTextData(vertexs, m_font, m_proj_view_matrix, *m_rhi->getSwapchainInfo().viewport);
         m_text_start_offset = m_buffer_allocator->cacheVertexs(vertexs);
         m_text_end_offset = m_buffer_allocator->getVertexCacheOffset();
 
         if (m_buffer_allocator->getVertexCacheOffset() == 0 &&
             m_debug_draw_group_for_render.getUniformDynamicDataCount() == 0)
-        {
-            return false;
-        }
+            return;
 
         m_buffer_allocator->cacheUniformObject(m_proj_view_matrix);
 
@@ -149,7 +162,6 @@ namespace Piccolo
         m_buffer_allocator->cacheUniformDynamicObject(dynamicObject);//cache the wire frame uniform dynamic object
 
         m_buffer_allocator->allocator();
-        return true;
     }
 
     void DebugDrawManager::drawPointLineTriangleBox(uint32_t current_swapchain_image_index)
@@ -163,21 +175,21 @@ namespace Piccolo
         RHIDeviceSize offsets[] = { 0 };
         m_rhi->cmdBindVertexBuffersPFN(m_rhi->getCurrentCommandBuffer(), 0, 1, vertex_buffers, offsets);
 
-        std::vector<DebugDrawPipeline*>vc_pipelines{ m_debug_draw_pipeline[DebugDrawPipelineType::_debug_draw_pipeline_type_point],
+        DebugDrawPipeline* const vc_pipelines[] = { m_debug_draw_pipeline[DebugDrawPipelineType::_debug_draw_pipeline_type_point],
                                                      m_debug_draw_pipeline[DebugDrawPipelineType::_debug_draw_pipeline_type_line],
                                                      m_debug_draw_pipeline[DebugDrawPipelineType::_debug_draw_pipeline_type_triangle],
                                                      m_debug_draw_pipeline[DebugDrawPipelineType::_debug_draw_pipeline_type_point_no_depth_test],
                                                      m_debug_draw_pipeline[DebugDrawPipelineType::_debug_draw_pipeline_type_line_no_depth_test],
                                                      m_debug_draw_pipeline[DebugDrawPipelineType::_debug_draw_pipeline_type_triangle_no_depth_test],
                                                      m_debug_draw_pipeline[DebugDrawPipelineType::_debug_draw_pipeline_type_triangle_no_depth_test] };
-        std::vector<size_t>vc_start_offsets{ m_point_start_offset,
+        const size_t vc_start_offsets[] = { m_point_start_offset,
                                              m_line_start_offset,
                                              m_triangle_start_offset,
                                              m_no_depth_test_point_start_offset,
                                              m_no_depth_test_line_start_offset,
                                              m_no_depth_test_triangle_start_offset,
                                              m_text_start_offset };
-        std::vector<size_t>vc_end_offsets{ m_point_end_offset,
+        const size_t vc_end_offsets[] = { m_point_end_offset,
                                            m_line_end_offset,
                                            m_triangle_end_offset,
                                            m_no_depth_test_point_end_offset,
@@ -194,7 +206,7 @@ namespace Piccolo
         renderpass_begin_info.clearValueCount = (sizeof(clear_values) / sizeof(clear_values[0]));
         renderpass_begin_info.pClearValues = clear_values;
 
-        for (size_t i = 0; i < vc_pipelines.size(); i++)
+        for (size_t i = 0; i < std::size(vc_pipelines); i++)
         {
             if (vc_end_offsets[i] - vc_start_offsets[i] == 0)
             {

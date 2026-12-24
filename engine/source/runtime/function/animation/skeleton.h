@@ -18,6 +18,10 @@ namespace Piccolo
             Vector3    scale {Vector3::UNIT_SCALE};
             Quaternion rotation {Quaternion::IDENTITY};
             float      weight {0.f};
+            size_t     parent {};
+            bool       animated {false};
+            bool       updated {false};
+            Matrix4x4_ skinning;
         };
 
         std::vector<Bone> m_bones;

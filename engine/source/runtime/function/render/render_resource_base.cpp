@@ -3,10 +3,8 @@
 #include "runtime/core/base/macro.h"
 
 #include "runtime/resource/asset_manager/asset_manager.h"
-#include "runtime/resource/config_manager/config_manager.h"
 #include "runtime/resource/res_type/data/mesh_data.h"
 
-#include "runtime/function/global/global_context.h"
 
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
@@ -21,16 +19,13 @@
 
 namespace Piccolo
 {
-    std::shared_ptr<TextureData> RenderResourceBase::loadTextureHDR(std::string file, int desired_channels)
+    std::shared_ptr<TextureData> RenderResourceBase::loadTextureHDR(const std::string& file, int desired_channels)
     {
-        std::shared_ptr<AssetManager> asset_manager = g_runtime_global_context.m_asset_manager;
-        ASSERT(asset_manager);
-
         std::shared_ptr<TextureData> texture = std::make_shared<TextureData>();
 
         int iw, ih, n;
         texture->m_pixels =
-            stbi_loadf(asset_manager->getFullPath(file).generic_string().c_str(), &iw, &ih, &n, desired_channels);
+            stbi_loadf(m_assets.getFullPath(file).generic_string().c_str(), &iw, &ih, &n, desired_channels);
 
         if (!texture->m_pixels)
             return nullptr;
@@ -58,15 +53,12 @@ namespace Piccolo
         return texture;
     }
 
-    std::shared_ptr<TextureData> RenderResourceBase::loadTexture(std::string file, bool is_srgb)
+    std::shared_ptr<TextureData> RenderResourceBase::loadTexture(const std::string& file, bool is_srgb)
     {
-        std::shared_ptr<AssetManager> asset_manager = g_runtime_global_context.m_asset_manager;
-        ASSERT(asset_manager);
-
         std::shared_ptr<TextureData> texture = std::make_shared<TextureData>();
 
         int iw, ih, n;
-        texture->m_pixels = stbi_load(asset_manager->getFullPath(file).generic_string().c_str(), &iw, &ih, &n, 4);
+        texture->m_pixels = stbi_load(m_assets.getFullPath(file).generic_string().c_str(), &iw, &ih, &n, 4);
 
         if (!texture->m_pixels)
             return nullptr;
@@ -83,14 +75,11 @@ namespace Piccolo
         return texture;
     }
 
-    RenderMeshData RenderResourceBase::loadMeshData(const MeshSourceDesc& source, AxisAlignedBox& bounding_box)
+    RenderMeshData RenderResourceBase::loadMeshData(const AssetManager& assets, const MeshSourceDesc& source, AxisAlignedBox& bounding_box)
     {
-        std::shared_ptr<AssetManager> asset_manager = g_runtime_global_context.m_asset_manager;
-        ASSERT(asset_manager);
-
         RenderMeshData ret;
         bounding_box = {};
-        const auto path = asset_manager->getFullPath(source.m_mesh_file);
+        const auto path = assets.getFullPath(source.m_mesh_file);
         const auto ext  = path.extension();
         if (ext == ".obj")
         {
@@ -99,7 +88,7 @@ namespace Piccolo
         else if (ext == ".json" || ext == ".mesh" || ext == ".mesh_bind")
         {
             MeshData mesh;
-            if (!asset_manager->loadAsset(source.m_mesh_file, mesh) || mesh.vertex_buffer.empty() ||
+            if (!assets.loadAsset(source.m_mesh_file, mesh) || mesh.vertex_buffer.empty() ||
                 mesh.vertex_buffer.size() > UINT16_MAX + 1u || mesh.index_buffer.empty() ||
                 mesh.index_buffer.size() > UINT32_MAX || mesh.index_buffer.size() % 3 != 0 ||
                 (!mesh.bind.empty() && mesh.bind.size() != mesh.vertex_buffer.size()) ||
@@ -162,19 +151,6 @@ namespace Piccolo
         return ret;
     }
 
-    RenderMaterialData RenderResourceBase::loadMaterialData(const MaterialSourceDesc& source)
-    {
-        RenderMaterialData ret;
-        ret.m_base_color_texture         = loadTexture(source.m_base_color_file, true);
-        ret.m_metallic_roughness_texture = loadTexture(source.m_metallic_roughness_file);
-        ret.m_normal_texture             = loadTexture(source.m_normal_file);
-        if (!source.m_occlusion_file.empty())
-            ret.m_occlusion_texture = source.m_occlusion_file == source.m_metallic_roughness_file ?
-                                          ret.m_metallic_roughness_texture : loadTexture(source.m_occlusion_file);
-        if (!source.m_emissive_file.empty())
-            ret.m_emissive_texture = loadTexture(source.m_emissive_file);
-        return ret;
-    }
 
     StaticMeshData RenderResourceBase::loadStaticMesh(const std::string& filename, AxisAlignedBox& bounding_box)
     {
@@ -208,6 +184,8 @@ namespace Piccolo
 
         for (size_t s = 0; s < shapes.size(); s++)
         {
+            // Only opted-in OBJ groups use the third texture coordinate for wind.
+            const bool wind = shapes[s].name == "wind";
             size_t index_offset = 0;
             for (size_t f = 0; f < shapes[s].mesh.num_face_vertices.size(); f++)
             {
@@ -236,8 +214,6 @@ namespace Piccolo
                     vertex[v].x = static_cast<float>(vx);
                     vertex[v].y = static_cast<float>(vy);
                     vertex[v].z = static_cast<float>(vz);
-
-                    bounding_box.merge(Vector3(vertex[v].x, vertex[v].y, vertex[v].z));
 
                     if (idx.normal_index >= 0)
                     {
@@ -327,6 +303,21 @@ namespace Piccolo
                     if (!std::isfinite(vertex[i].squaredLength()) || !std::isfinite(normal[i].squaredLength()) ||
                         !std::isfinite(tangent.squaredLength()) || !std::isfinite(uv[i].x) || !std::isfinite(uv[i].y))
                         throw std::runtime_error("Invalid OBJ vertex in " + filename);
+                    const int texcoord = shapes[s].mesh.indices[index_offset - fv + i].texcoord_index;
+                    if (wind && texcoord >= 0)
+                        mesh_vert.wind = attrib.texcoord_ws[texcoord];
+                    if (mesh_vert.wind != 0.f)
+                    {
+                        const float radius = std::abs(mesh_vert.wind);
+                        const Vector3 extent {radius, radius, radius};
+                        if (!std::isfinite(radius) || !std::isfinite((vertex[i] + extent).squaredLength()) ||
+                            !std::isfinite((vertex[i] - extent).squaredLength()))
+                            throw std::runtime_error("Invalid wind displacement in " + filename);
+                        bounding_box.merge(vertex[i] - extent);
+                        bounding_box.merge(vertex[i] + extent);
+                    }
+                    else
+                        bounding_box.merge(vertex[i]);
                     vertices[next] = mesh_vert;
                     indices[next]  = static_cast<uint16_t>(next);
                     ++next;

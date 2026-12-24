@@ -7,6 +7,7 @@
 namespace Piccolo
 {
     FrameGraph::FrameGraph(std::vector<Pass> passes, std::vector<FrameResource> outputs)
+        : m_outputs(std::move(outputs))
     {
         std::unordered_map<FrameResource, size_t> writers;
         for (size_t i = 0; i < passes.size(); ++i)
@@ -25,7 +26,7 @@ namespace Piccolo
         };
 
         std::vector<size_t> roots;
-        for (const auto output : outputs)
+        for (const auto output : m_outputs)
             roots.push_back(producer(output));
         const auto order = graphOrder(passes.size(), roots, [&](size_t i, auto visit) {
             for (auto input : passes[i].reads)

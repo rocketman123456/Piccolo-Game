@@ -44,7 +44,11 @@ namespace Piccolo
             return;
 
         m_current_active_level->tick(delta_time);
-        if (m_level_debugger)
+    }
+
+    void WorldManager::drawDebug() const
+    {
+        if (m_current_active_level && m_level_debugger)
             m_level_debugger->tick(m_current_active_level);
     }
 

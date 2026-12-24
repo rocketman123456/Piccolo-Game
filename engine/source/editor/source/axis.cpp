@@ -1,5 +1,7 @@
 #include "editor/include/axis.h"
 
+#include <cstring>
+
 namespace Piccolo
 {
     EditorTranslationAxis::EditorTranslationAxis()
@@ -15,6 +17,7 @@ namespace Piccolo
         size_t vertex_data_size = (3 * segments + 2) * 3 * stride;
         m_mesh_data.m_static_mesh_data.m_vertex_buffer = std::make_shared<BufferData>(vertex_data_size);
         uint8_t* vertex_data = static_cast<uint8_t*>(m_mesh_data.m_static_mesh_data.m_vertex_buffer->m_data);
+        std::memset(vertex_data, 0, vertex_data_size);
 
         // x
         for (int i = 0; i < segments; ++i)
@@ -164,6 +167,7 @@ namespace Piccolo
         size_t vertex_data_size = 2 * 3 * segments * stride;
         m_mesh_data.m_static_mesh_data.m_vertex_buffer = std::make_shared<BufferData>(vertex_data_size);
         uint8_t* vertex_data = static_cast<uint8_t*>(m_mesh_data.m_static_mesh_data.m_vertex_buffer->m_data);
+        std::memset(vertex_data, 0, vertex_data_size);
 
         // inner xy
         for (int i = 0; i < segments; i++)
@@ -310,6 +314,7 @@ namespace Piccolo
         size_t vertex_data_size = ((2 * segments + 8) * 3 + 8) * stride;
         m_mesh_data.m_static_mesh_data.m_vertex_buffer = std::make_shared<BufferData>(vertex_data_size);
         uint8_t* vertex_data = static_cast<uint8_t*>(m_mesh_data.m_static_mesh_data.m_vertex_buffer->m_data);
+        std::memset(vertex_data, 0, vertex_data_size);
 
         for (int i = 0; i < segments; ++i)
         {

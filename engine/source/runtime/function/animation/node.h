@@ -104,6 +104,10 @@ namespace Piccolo
     class Bone : public Node
     {
         friend class LoDSkeleton;
+        friend class Skeleton;
+
+        void applyPose(const Quaternion& rotation, const Vector3& scale, const Vector3& position);
+        Matrix4x4_ skinningMatrix() const;
 
     protected:
         size_t m_id {std::numeric_limits<size_t>::max()};

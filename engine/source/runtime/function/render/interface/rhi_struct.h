@@ -1,7 +1,11 @@
 #pragma once
 
-#include "runtime/function/render/render_type.h"
+#include "runtime/function/render/interface/rhi_types.h"
+#include <cstddef>
 #include <optional>
+#include <vector>
+#include <vulkan/vulkan.h>
+
 namespace Piccolo
 {
     /////////////////////////////////////////////////
@@ -1106,7 +1110,6 @@ namespace Piccolo
         RHIFormat   image_format;
         RHIViewport* viewport;
         RHIRect2D* scissor;
-        std::vector<RHIImageView*> imageViews;
     };
 
     struct RHIDepthImageDesc

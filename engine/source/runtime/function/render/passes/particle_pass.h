@@ -11,6 +11,7 @@ namespace Piccolo
     struct ParticlePassInitInfo : RenderPassInitInfo
     {
         std::shared_ptr<ParticleManager> m_particle_manager;
+        std::shared_ptr<RenderCamera>    camera;
     };
 
     class ParticleEmitterBufferBatch
@@ -102,11 +103,8 @@ namespace Piccolo
 
         void setupPipelines();
 
-        void allocateDescriptorSet();
-
-        void updateDescriptorSet();
-
-        void setupParticleDescriptorSet();
+        void setupEmitterDescriptors(size_t first);
+        void updateCollisionDescriptors();
 
         RHIPipeline* m_kickoff_pipeline = nullptr;
         RHIPipeline* m_emit_pipeline = nullptr;
@@ -119,8 +117,6 @@ namespace Piccolo
         RHIBuffer* m_scene_uniform_buffer = nullptr;
         RHIBuffer* m_compute_uniform_buffer = nullptr;
         RHIBuffer* m_particle_billboard_uniform_buffer = nullptr;
-
-        RHIViewport m_viewport_params;
 
         RHIFence* m_fence = nullptr;
 
@@ -145,9 +141,6 @@ namespace Piccolo
         VmaAllocation m_piccolo_logo_texture_vma_allocation;
 
         RHIRenderPass* m_render_pass = nullptr;
-
-        ParticleBillboardPerframeStorageBufferObject m_particlebillboard_perframe_storage_buffer_object;
-        ParticleCollisionPerframeStorageBufferObject m_particle_collision_perframe_storage_buffer_object;
 
         void* m_particle_compute_buffer_mapped {nullptr};
         void* m_particle_billboard_uniform_buffer_mapped {nullptr};
@@ -206,6 +199,7 @@ namespace Piccolo
         ParticleEmitterPool              m_emitters;
         std::shared_ptr<ParticleManager> m_particle_manager;
 
+        std::shared_ptr<RenderCamera> m_camera;
         DefaultRNG m_random_engine;
 
         static constexpr bool s_verbose_particle_alive_info {false};

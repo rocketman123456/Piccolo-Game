@@ -1,11 +1,7 @@
 #pragma once
 
-#include <stdexcept>
-#include <vector>
-#include "runtime/function/global/global_context.h"
-#include "runtime/resource/config_manager/config_manager.h"
-#include "runtime/function/render/render_system.h"
 #include "runtime/function/render/interface/rhi.h"
+#include <filesystem>
 
 namespace Piccolo
 {
@@ -13,10 +9,14 @@ namespace Piccolo
     class DebugDrawFont
     {
     public:
-        void getCharacterTextureRect(const unsigned char character, float &x1, float &y1, float &x2, float &y2);
+        DebugDrawFont() = default;
+        DebugDrawFont(const DebugDrawFont&) = delete;
+        DebugDrawFont& operator=(const DebugDrawFont&) = delete;
+        ~DebugDrawFont();
+
+        void initialize(RHI& rhi, const std::filesystem::path& path);
+        void getCharacterTextureRect(unsigned char character, float& x1, float& y1, float& x2, float& y2) const;
         RHIImageView* getImageView() const;
-        void inialize();
-        void destroy();
         
     private:
         const unsigned char m_range_l = 32, m_range_r = 126;
@@ -29,10 +29,8 @@ namespace Piccolo
 
         RHIImage*        m_font_image = nullptr;
         RHIImageView*    m_font_imageView = nullptr;
-        RHIDeviceMemory* m_font_imageMemory = nullptr;
-        VmaAllocation    m_allocation;
-
-        void loadFont();
+        VmaAllocation m_allocation {};
+        RHI* m_rhi = nullptr;
 
     };
 }

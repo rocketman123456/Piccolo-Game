@@ -2,6 +2,8 @@
 
 #include "debug_draw_primitive.h"
 #include "debug_draw_font.h"
+#include "runtime/function/physics/collision_debug_shape.h"
+#include <vector>
 #include <mutex>
 #include <list>
 
@@ -23,6 +25,15 @@ namespace Piccolo
         std::list<DebugDrawSphere>   m_spheres;
         std::list<DebugDrawCapsule>  m_capsules;
         std::list<DebugDrawText>     m_texts;
+
+        struct CollisionOverlay
+        {
+            CollisionDebugShape shape;
+            Vector4             color;
+            bool                solid;
+        };
+        std::vector<CollisionOverlay> m_collisions;
+        size_t                        m_previous_collision_count {0};
 
     public:
         virtual ~DebugDrawGroup();
@@ -96,6 +107,7 @@ namespace Piccolo
                         const float    life_time = k_debug_draw_one_frame,
                         const bool     no_depth_test = true);
 
+        void addCollisionShape(const CollisionDebugShape& shape, const Vector4& color, bool solid);
         void addText(const std::string& content,
                      const Vector4&     color,
                      const Vector3&     coordinate,
@@ -114,8 +126,10 @@ namespace Piccolo
         void writePointData(std::vector<DebugDrawVertex>& vertexs, bool no_depth_test);
         void writeLineData(std::vector<DebugDrawVertex>& vertexs, bool no_depth_test);
         void writeTriangleData(std::vector<DebugDrawVertex>& vertexs, bool no_depth_test);
+        void writeCollisionData(std::vector<DebugDrawVertex>& vertices, bool solid) const;
         void writeUniformDynamicDataToCache(std::vector<std::pair<Matrix4x4, Vector4> >& datas);
-        void writeTextData(std::vector<DebugDrawVertex>& vertexs, DebugDrawFont* font, Matrix4x4 m_proj_view_matrix);
+        void writeTextData(std::vector<DebugDrawVertex>& vertexs, const DebugDrawFont& font,
+                           const Matrix4x4& proj_view, const RHIViewport& viewport);
 
         size_t getSphereCount(bool no_depth_test) const;
         size_t getCylinderCount(bool no_depth_test) const;

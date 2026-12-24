@@ -37,6 +37,8 @@ namespace Piccolo
         }
 
         Capsule m_capsule_shape;
+        // Positive: follow physical floors at this foot clearance instead of the legacy Z=0 plane.
+        float m_ground_clearance {0.f};
     };
 
     REFLECTION_TYPE(MotorComponentRes)

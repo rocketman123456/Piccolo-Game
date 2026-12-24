@@ -6,6 +6,9 @@
 namespace Piccolo
 {
 
+    class RenderGraph;
+    RHIRect2D collisionScissor(const RHIViewport& viewport, RHIExtent2D extent);
+
     struct DebugDrawFramebuffer
     {
         int           width;
@@ -37,20 +40,24 @@ namespace Piccolo
     public:
         DebugDrawPipelineType m_pipeline_type;
         DebugDrawPipeline(DebugDrawPipelineType pipelineType) {m_pipeline_type = pipelineType; }
-        void initialize();
-        void destory();
+        void initialize(const std::shared_ptr<RHI>& rhi);
+        void initializeScene(const std::shared_ptr<RHI>& rhi, RHIRenderPass* render_pass, uint32_t subpass);
+        DebugDrawPipeline(const DebugDrawPipeline&) = delete;
+        DebugDrawPipeline& operator=(const DebugDrawPipeline&) = delete;
+        ~DebugDrawPipeline();
         const DebugDrawPipelineBase &getPipeline() const;
         const DebugDrawFramebuffer &getFramebuffer() const;
 
         void recreateAfterSwapchain();
+        static const RenderGraph& graph();
 
     private:
         void setupFramebuffer();
         void setupRenderPass();
         void setupDescriptorLayout();
-        void setupPipelines();
+        void setupPipelines(RHIRenderPass* render_pass, uint32_t subpass);
 
-        RHIDescriptorSetLayout* m_descriptor_layout;
+        RHIDescriptorSetLayout* m_descriptor_layout {};
         std::vector<DebugDrawPipelineBase> m_render_pipelines;
         DebugDrawFramebuffer m_framebuffer;
         std::shared_ptr<RHI> m_rhi;

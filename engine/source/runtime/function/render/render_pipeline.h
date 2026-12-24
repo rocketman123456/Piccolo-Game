@@ -7,6 +7,8 @@
 
 namespace Piccolo
 {
+    struct RenderSwapData;
+
     class RenderPipeline : public RenderPipelineBase
     {
     public:
@@ -15,9 +17,13 @@ namespace Piccolo
         void render(RENDER_PIPELINE_TYPE type, float delta_time) override;
 
         void clear() override;
+        void clearForLevelReloading(size_t next_emitter_count);
+        void processEmitters(const RenderSwapData& frame);
         void refreshEnvironment(std::optional<bool> enable_fxaa = std::nullopt);
 
         virtual uint32_t getGuidOfPickedMesh(const Vector2& picked_uv) override final;
+
+        std::string graphSnapshot(RENDER_PIPELINE_TYPE type, bool directional, bool point) const;
 
         void setAxisVisibleState(bool state);
 

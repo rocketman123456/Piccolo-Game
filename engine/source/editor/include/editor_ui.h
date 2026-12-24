@@ -1,22 +1,28 @@
 #pragma once
 
+#include "editor/include/editor_asset_tool.h"
 #include "editor/include/editor_file_service.h"
 #include "editor/include/scene_history.h"
+#include "editor/include/story_editor.h"
 #include "runtime/function/ui/window_ui.h"
 
-#include <string>
 #include <functional>
+#include <memory>
+#include <string>
 
 namespace Piccolo
 {
     class Level;
     class GObject;
     class AnimationComponent;
+    class EditorSceneManager;
+    class WindowSystem;
 
     class EditorUI final : public WindowUI
     {
     public:
         std::function<bool(float,float,float,float)> gameOverlay;
+        std::unique_ptr<EditorAssetTool> assetTool;
         void initialize(WindowUIInitInfo init_info) override;
         void preRender() override;
         void beforeTick();
@@ -44,8 +50,13 @@ namespace Piccolo
             Exit
         };
 
+        static std::shared_ptr<Level> level();
+        static EditorSceneManager* scene();
+        static WindowSystem* window();
+        static void resetInputCommands();
+
         void drawWorkspace();
-        void drawMenuBar();
+        void drawMenuBar(const Level* active);
         void drawScene();
         void drawHierarchy();
         void drawAssets();
@@ -76,12 +87,14 @@ namespace Piccolo
         bool             m_show_triggers {};
         bool             m_load_pending {};
         bool             m_open_picker {};
+        unsigned int     m_tool_dock {};
         bool             m_focus_scene {};
         std::string      m_target_level;
         char             m_level_search[128] {};
         Confirm          m_confirm {Confirm::None};
         bool             m_exit_confirmed {};
         SceneHistory     m_history;
+        StoryEditor      m_story_editor;
         bool             m_show_history {};
         std::string      m_status;
         bool             m_error {};

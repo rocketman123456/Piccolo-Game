@@ -1,5 +1,6 @@
 #pragma once
 
+#include "runtime/core/meta/json.h"
 #include "runtime/resource/res_type/common/level.h"
 #include <memory>
 
@@ -25,6 +26,12 @@ namespace Piccolo
     public:
         void                add(const ProximityRes& config, std::shared_ptr<GObject> target);
         void                resetDoors();
+        Json                snapshotDoors() const;
+        bool                validateDoors(const Json& doors, std::string& error) const
+        {
+            return decodeDoors(doors, error, nullptr);
+        }
+        bool                restoreDoors(const Json& doors, std::string& error);
         bool                references(const std::shared_ptr<GObject>& object) const;
         void                tick(const Vector3& player, bool pressed, float dt, bool alternate);
         bool                isActive(size_t index, bool alternate) const;
@@ -40,6 +47,7 @@ namespace Piccolo
         void                                 save(LevelRes& res) const;
 
     private:
+        bool decodeDoors(const Json& doors, std::string& error, std::vector<size_t>* drivers) const;
         struct Trigger
         {
             ProximityRes           config;

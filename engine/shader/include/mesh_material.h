@@ -21,10 +21,15 @@ layout(location = 0) in highp vec3 in_world_position;
 layout(location = 1) in highp vec3 in_normal;
 layout(location = 2) in highp vec3 in_tangent;
 layout(location = 3) in highp vec2 in_texcoord;
+layout(location = 5) in highp float in_wind;
 
 highp vec3 surfaceNormal()
 {
     highp vec3 N = normalize(in_normal);
+    // Track the bent triangle, preserving its authored facing on both sides.
+    highp vec3 face = cross(dFdx(in_world_position), dFdy(in_world_position));
+    if (in_wind > 0.0 && dot(face, face) > 0.0)
+        N = normalize(dot(face, N) < 0.0 ? -face : face);
     highp vec3 tangent = in_tangent - N * dot(N, in_tangent);
     highp float len2 = dot(tangent, tangent);
     if (len2 < 1e-8)
@@ -46,3 +51,13 @@ highp vec3 surfaceORM()
 
 highp vec3 surfaceColor() { return texture(base_color_texture_sampler, in_texcoord).rgb * baseColorFactor.rgb; }
 highp vec3 surfaceEmission() { return texture(emissive_color_texture_sampler, in_texcoord).rgb * emissiveFactor; }
+
+// Self-lit decals have underlying surfaces. Fade their coverage, not their RGB to opaque black.
+void applyEmissionCoverage(highp vec4 environment)
+{
+    if (environment.z > 0.0 && environment.y < 1.0)
+    {
+        highp float threshold = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy),vec2(0.06711056,0.00583715))));
+        if (threshold >= environment.y) discard;
+    }
+}

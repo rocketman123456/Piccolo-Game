@@ -18,6 +18,11 @@ namespace Piccolo
     class GObject;
     class ObjectInstanceRes;
     class PhysicsScene;
+    class AudioSourceComponent;
+    class MeshComponent;
+    class RigidBodyComponent;
+    class TransformComponent;
+    class WorldLayerComponent;
 
     using ObjectRecord = std::pair<GObjectID, std::shared_ptr<GObject>>;
 
@@ -49,6 +54,7 @@ namespace Piccolo
         void                     setAlternateLayer(bool alternate) { m_alternate = alternate; }
         bool                     isAlternateLayer() const { return m_alternate; }
         const InteractionSystem& interactions() const { return m_interactions; }
+        bool restoreDoors(const Json& doors, std::string& error) { return m_interactions.restoreDoors(doors, error); }
         const std::string&       getInteractionPrompt() const { return m_interactions.prompt(); }
         const auto&              getInteractionEvents() const { return m_interactions.events(); }
 
@@ -76,7 +82,7 @@ namespace Piccolo
         std::weak_ptr<PhysicsScene> getPhysicsScene() const { return m_physics_scene; }
 
     protected:
-        std::shared_ptr<GObject> stageObject(const ObjectInstanceRes& instance, std::size_t index);
+        std::shared_ptr<GObject> stageObject(const ObjectInstanceRes& instance, std::size_t index, const Json& definition);
         void                     clear();
         void                     updatePlayMode();
         void                     syncWorldLayer();
@@ -98,6 +104,17 @@ namespace Piccolo
         std::vector<GObjectID> m_object_ids;
         // Keep the same order for lights without scanning every non-light each frame.
         std::vector<entt::entity> m_point_light_entities;
+
+        // Components use in-place storage and live until their entity is destroyed.
+        struct LayerBinding
+        {
+            const WorldLayerComponent* layer;
+            AudioSourceComponent*      audio;
+            MeshComponent*             mesh;
+            RigidBodyComponent*        body;
+            const TransformComponent*  pose;
+        };
+        std::vector<LayerBinding> m_layer_bindings;
 
         std::shared_ptr<Character> m_current_active_character;
 

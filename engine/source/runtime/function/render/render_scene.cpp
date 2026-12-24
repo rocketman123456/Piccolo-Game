@@ -8,6 +8,26 @@
 
 namespace Piccolo
 {
+    void RenderEntity::setGeometry(const Matrix4x4& model, const AxisAlignedBox& bounds)
+    {
+        m_model_matrix = model;
+        m_bounding_box = bounds;
+        m_world_bounds.reset();
+        const auto& lo = bounds.getMinCorner();
+        const auto& hi = bounds.getMaxCorner();
+        if (lo.x > hi.x || lo.y > hi.y || lo.z > hi.z)
+            return;
+        const auto world = BoundingBoxTransform({lo, hi}, model);
+        if (std::isfinite(world.min_bound.squaredLength()) && std::isfinite(world.max_bound.squaredLength()))
+            m_world_bounds = world;
+    }
+
+    void RenderEntity::setModelMatrix(const Matrix4x4& model)
+    {
+        if (model != m_model_matrix)
+            setGeometry(model, m_bounding_box);
+    }
+
     void RenderScene::clear()
     {
         clearForLevelReloading();
@@ -17,6 +37,66 @@ namespace Piccolo
         m_axis_node = {};
         m_instance_id_allocator.clear();
         m_mesh_asset_id_allocator.clear();
+    }
+
+    namespace
+    {
+        constexpr size_t lights_per_leaf = 8;
+    }
+
+    void RenderScene::buildShadowRegion(size_t begin, size_t end)
+    {
+        BoundingBox bounds;
+        for (size_t i = begin; i < end; ++i)
+        {
+            const auto& sphere = m_shadow_lights[i];
+            const float r = sphere.m_radius;
+            const Vector3 extent {r, r, r};
+            bounds.merge(sphere.m_center - extent);
+            bounds.merge(sphere.m_center + extent);
+        }
+        const size_t index = m_shadow_regions.size();
+        m_shadow_regions.push_back({bounds, begin, end, 0});
+        if (end - begin > lights_per_leaf)
+        {
+            const auto size = bounds.max_bound - bounds.min_bound;
+            size_t axis = size.x > size.y ? 0 : 1;
+            if (size.z > size[axis])
+                axis = 2;
+            const auto middle = begin + (end - begin) / 2;
+            auto first = m_shadow_lights.begin();
+            std::nth_element(first + begin, first + middle, first + end, [axis](const auto& a, const auto& b) {
+                return a.m_center[axis] < b.m_center[axis];
+            });
+            buildShadowRegion(begin, middle);
+            buildShadowRegion(middle, end);
+        }
+        // Preorder escape index skips an entire rejected subtree without a traversal stack.
+        m_shadow_regions[index].next = m_shadow_regions.size();
+    }
+
+    bool RenderScene::intersectsShadowLight(const BoundingBox& box) const
+    {
+        const auto hit = [&](const BoundingSphere& light) { return BoxIntersectsWithSphere(box, light); };
+        const auto first = m_shadow_lights.begin();
+        if (m_shadow_regions.empty())
+            return std::any_of(first, m_shadow_lights.end(), hit);
+        for (size_t i = 0; i < m_shadow_regions.size();)
+        {
+            const auto& region = m_shadow_regions[i];
+            const auto& lo = region.bounds.min_bound;
+            const auto& hi = region.bounds.max_bound;
+            if (box.max_bound.x < lo.x || box.min_bound.x > hi.x || box.max_bound.y < lo.y ||
+                box.min_bound.y > hi.y || box.max_bound.z < lo.z || box.min_bound.z > hi.z)
+            {
+                i = region.next;
+                continue;
+            }
+            ++i;
+            if (i == region.next && std::any_of(first + region.begin, first + region.end, hit))
+                return true;
+        }
+        return false;
     }
 
     void RenderScene::updateVisibleObjects(std::shared_ptr<RenderResource> render_resource,
@@ -34,42 +114,45 @@ namespace Piccolo
             return;
 
         const auto  view          = CreateClusterFrustumFromMatrix(frame.proj_view_matrix, -1, 1, -1, 1, 0, 1);
-        const auto& lights        = render_resource->m_point_lights;
-        const bool  point_shadows = render_resource->m_point_light_stats.allocated != 0;
+        m_shadow_lights.clear();
+        m_shadow_regions.clear();
+        if (render_resource->m_point_light_stats.allocated)
+        {
+            for (const auto& light : render_resource->m_point_lights)
+                if (light.shadow_tile)
+                    m_shadow_lights.push_back({light.position, light.radius});
+            if (m_shadow_lights.size() > lights_per_leaf && m_render_entities.size() >= 64)
+                buildShadowRegion(0, m_shadow_lights.size());
+        }
         for (const auto& entity : m_render_entities)
         {
-            const auto& lo = entity.m_bounding_box.getMinCorner();
-            const auto& hi = entity.m_bounding_box.getMaxCorner();
-            if (lo.x > hi.x || lo.y > hi.y || lo.z > hi.z)
+            // Emissive overlays fade over the underlying geometry and never block light.
+            const bool overlay = entity.m_self_lit && m_environment.lighting.z > 0.f;
+            if (overlay && m_environment.lighting.y == 0.f)
                 continue;
-            const auto world = BoundingBoxTransform({lo, hi}, entity.m_model_matrix);
-            if (!std::isfinite(world.min_bound.squaredLength()) || !std::isfinite(world.max_bound.squaredLength()))
+            if (!entity.worldBounds())
                 continue;
-
+            const auto& world = *entity.worldBounds();
             const bool visible = TiledFrustumIntersectBox(view, world);
-            const bool point =
-                point_shadows && std::any_of(lights.begin(), lights.end(), [&](const auto& light) {
-                    return light.shadow_tile && BoxIntersectsWithSphere(world, {light.position, light.radius});
-                });
+            const bool point = !overlay && !m_shadow_lights.empty() && intersectsShadowLight(world);
             // The sun's projection already encloses the entire level, including
             // off-screen casters. Do not cull those against the main camera.
-            if (!sun && !point && !visible)
+            if ((!sun || overlay) && !point && !visible)
                 continue;
 
             RenderMeshNode node {};
             node.node_id      = entity.m_instance_id;
-            node.model_matrix = &entity.m_model_matrix;
+            node.model_matrix = &entity.modelMatrix();
             node.ref_mesh     = &render_resource->getEntityMesh(entity);
             node.world_min    = world.min_bound;
             node.world_max    = world.max_bound;
-            if (entity.m_enable_vertex_blending && node.ref_mesh->enable_vertex_blending &&
-                !entity.m_joint_matrices.empty())
+            if (entity.m_enable_vertex_blending && node.ref_mesh->enable_vertex_blending)
             {
                 node.enable_vertex_blending = true;
-                node.joint_count            = static_cast<uint32_t>(entity.m_joint_matrices.size());
-                node.joint_matrices         = entity.m_joint_matrices.data();
+                node.joint_count            = static_cast<uint32_t>(entity.m_joint_matrices->size());
+                node.joint_matrices         = entity.m_joint_matrices->data();
             }
-            if (sun)
+            if (sun && !overlay)
                 m_directional_light_visible_mesh_nodes.push_back(node);
             if (point)
                 m_point_lights_visible_mesh_nodes.push_back(node);
@@ -106,9 +189,14 @@ namespace Piccolo
     RenderEntity& RenderScene::getOrCreateEntity(GameObjectPartId part)
     {
         const auto id             = static_cast<uint32_t>(m_instance_id_allocator.allocGuid(part));
-        const auto [it, inserted] = m_instances.try_emplace(id, Instance {part.m_go_id, m_render_entities.size()});
+        const auto [it, inserted] = m_instances.try_emplace(id, Instance {part.m_go_id, m_render_entities.size(), 0});
         if (inserted)
+        {
+            auto& head = m_first_part[part.m_go_id];
+            it->second.next_part = head;
+            head = id;
             m_render_entities.emplace_back().m_instance_id = id;
+        }
         return m_render_entities[it->second.index];
     }
 
@@ -123,20 +211,19 @@ namespace Piccolo
         if (go_id == k_invalid_gobject_id)
             return std::nullopt;
 
+        const auto head = m_first_part.find(go_id);
+        if (head == m_first_part.end())
+            return std::nullopt;
         std::optional<AxisAlignedBox> bounds;
-        for (const auto& entity : m_render_entities)
+        for (auto id = head->second; id != s_invalid_guid;)
         {
-            if (getGObjectIDByMeshID(entity.m_instance_id) != go_id)
-                continue;
+            const auto& part = m_instances.at(id);
+            const auto& entity = m_render_entities[part.index];
+            id = part.next_part;
 
-            const auto& min = entity.m_bounding_box.getMinCorner();
-            const auto& max = entity.m_bounding_box.getMaxCorner();
-            if (min.x > max.x || min.y > max.y || min.z > max.z)
+            if (!entity.worldBounds())
                 continue;
-
-            const auto world = BoundingBoxTransform({min, max}, entity.m_model_matrix);
-            if (!std::isfinite(world.min_bound.squaredLength()) || !std::isfinite(world.max_bound.squaredLength()))
-                continue;
+            const auto& world = *entity.worldBounds();
             if (!bounds)
                 bounds.emplace();
             bounds->merge(world.min_bound);
@@ -149,6 +236,8 @@ namespace Piccolo
     {
         // A layer change may remove many objects together. Compact once and
         // preserve draw order while repairing indices of the surviving parts.
+        for (auto id : ids)
+            m_first_part.erase(id);
         size_t kept = 0;
         for (size_t i = 0; i < m_render_entities.size(); ++i)
         {
@@ -177,6 +266,9 @@ namespace Piccolo
         for (const auto& entry : m_instances)
             m_instance_id_allocator.freeGuid(entry.first);
         m_instances.clear();
+        m_first_part.clear();
+        m_shadow_lights.clear();
+        m_shadow_regions.clear();
         if (m_axis_mesh_ids.front() == s_invalid_guid)
             m_mesh_asset_id_allocator.clear();
         else
@@ -199,7 +291,7 @@ namespace Piccolo
         {
             RenderEntity& axis = *m_render_axis;
 
-            m_axis_node.model_matrix = axis.m_model_matrix;
+            m_axis_node.model_matrix = axis.modelMatrix();
             m_axis_node.node_id      = axis.m_instance_id;
 
             VulkanMesh& mesh_asset             = resource.getEntityMesh(axis);

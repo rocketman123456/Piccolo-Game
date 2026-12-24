@@ -11,7 +11,6 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
-#include <map>
 #include <stdexcept>
 
 namespace Piccolo
@@ -113,7 +112,9 @@ namespace Piccolo
         if (!render_resource)
             return;
         const auto& resource = static_cast<const RenderResource&>(*render_resource);
-        m_camera.proj_view_matrix = resource.m_mesh_inefficient_pick_perframe_storage_buffer_object.proj_view_matrix;
+        const auto& frame = resource.m_mesh_inefficient_pick_perframe_storage_buffer_object;
+        m_camera.proj_view_matrix = frame.proj_view_matrix;
+        m_camera.wind_params      = frame.wind_params;
     }
 
     void PickPass::setupAttachments()
@@ -459,15 +460,15 @@ namespace Piccolo
         }
 
         // Picking only needs position, skinning and object ID. Materials do not split a batch.
-        std::map<VulkanMesh*, std::vector<const RenderMeshNode*>> batches;
+        m_draws.clear();
         for (const auto& node : *visible)
         {
             if (node.ref_mesh && node.model_matrix)
-                batches[node.ref_mesh].push_back(&node);
+                m_draws.add(node);
         }
+        m_draws.sort(MeshDrawList::Key::Mesh);
 
         using Instances = MeshInefficientPickPerdrawcallStorageBufferObject;
-        constexpr auto max_instances = s_mesh_per_drawcall_max_instance_count;
         constexpr auto max_joints    = s_mesh_vertex_blending_max_joint_count;
         constexpr uint32_t joint_bytes = sizeof(Matrix4x4) * max_joints;
         const auto alignment = m_global_render_resource->_storage_buffer._min_storage_buffer_offset_alignment;
@@ -478,14 +479,16 @@ namespace Piccolo
         // Keep a valid binding for rigid meshes. Skinned draws only upload their active instances.
         uint32_t joint_range = sizeof(Matrix4x4);
         uint64_t last_joint_offset = 0;
-        for (const auto& [mesh, nodes] : batches)
+        for (size_t index = 0; index < m_draws.size();)
         {
-            for (size_t first = 0; first < nodes.size(); first += max_instances)
+            auto        group = m_draws.nextGroup(index);
+            const auto* mesh  = group.nodes[0]->ref_mesh;
+            while (group.remaining)
             {
+                const auto count = group.takeBatch().count;
                 bytes += instance_stride;
                 if (mesh->enable_vertex_blending)
                 {
-                    const auto count = static_cast<uint32_t>(std::min<size_t>(max_instances, nodes.size() - first));
                     joint_range = std::max(joint_range, count * joint_bytes);
                     last_joint_offset = bytes;
                     bytes += roundUp(count * joint_bytes, alignment);
@@ -496,7 +499,7 @@ namespace Piccolo
         bytes = std::max(bytes, last_joint_offset + joint_range);
         if (bytes > std::numeric_limits<uint32_t>::max())
             throw std::runtime_error("picking storage exceeds dynamic offset range");
-        if (!batches.empty())
+        if (!m_draws.empty())
         {
             ensureUploadBuffer(static_cast<uint32_t>(bytes), joint_range);
             m_camera.rt_width  = swapchain.extent.width;
@@ -522,17 +525,19 @@ namespace Piccolo
         m_rhi->cmdSetViewportPFN(m_commands, 0, 1, &viewport);
         m_rhi->cmdSetScissorPFN(m_commands, 0, 1, swapchain.scissor);
 
-        for (const auto& [mesh, nodes] : batches)
+        for (size_t index = 0; index < m_draws.size();)
         {
+            auto  group = m_draws.nextGroup(index);
+            auto* mesh  = group.nodes[0]->ref_mesh;
             const RHIDeviceSize vertex_offset = 0;
             m_rhi->cmdBindVertexBuffersPFN(m_commands, 0, 1, &mesh->mesh_vertex_position_buffer, &vertex_offset);
             m_rhi->cmdBindIndexBufferPFN(m_commands, mesh->mesh_index_buffer, 0, RHI_INDEX_TYPE_UINT16);
             const RHIDescriptorSet* sets[] = {m_descriptor_infos[0].descriptor_set,
                                               mesh->mesh_vertex_blending_descriptor_set};
 
-            for (size_t first = 0; first < nodes.size(); first += max_instances)
+            while (group.remaining)
             {
-                const auto count = static_cast<uint32_t>(std::min<size_t>(max_instances, nodes.size() - first));
+                const auto [nodes, count] = group.takeBatch();
                 const uint32_t instance_offset = cursor;
                 cursor += instance_stride;
                 const uint32_t joint_offset = mesh->enable_vertex_blending ? cursor : 0;
@@ -542,7 +547,7 @@ namespace Piccolo
                 Instances instances {};
                 for (uint32_t i = 0; i < count; ++i)
                 {
-                    const auto& node = *nodes[first + i];
+                    const auto& node = *nodes[i];
                     const bool skinned = mesh->enable_vertex_blending && node.enable_vertex_blending &&
                                          node.joint_matrices && node.joint_count;
                     instances.model_matrices[i] = *node.model_matrix;

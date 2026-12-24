@@ -10,11 +10,14 @@
 
 namespace Piccolo
 {
-    CharacterController::CharacterController(const Capsule& capsule) : m_capsule(capsule)
+    static constexpr float walkable_normal_z = .9f;
+
+    CharacterController::CharacterController(const Capsule& capsule, float ground_clearance) :
+        m_ground_clearance(ground_clearance)
     {
         m_rigidbody_shape                                    = RigidBodyShape();
         m_rigidbody_shape.m_geometry                         = PICCOLO_REFLECTION_NEW(Capsule);
-        *static_cast<Capsule*>(m_rigidbody_shape.m_geometry) = m_capsule;
+        *static_cast<Capsule*>(m_rigidbody_shape.m_geometry) = capsule;
 
         m_rigidbody_shape.m_type = RigidBodyShapeType::capsule;
 
@@ -33,6 +36,21 @@ namespace Piccolo
             return !scene.isOverlap(m_rigidbody_shape, pose.getMatrix());
         std::vector<PhysicsHitInfo> hits;
         return !scene.sweep(m_rigidbody_shape, pose.getMatrix(), delta.normalisedCopy(), delta.length(), hits);
+    }
+
+    bool CharacterController::snapToGround(PhysicsScene& scene, Vector3& position, float descent) const
+    {
+        // Probe from slightly above the resolved foot, never from above a low wall.
+        const float lift = m_ground_clearance + .01f;
+        std::vector<PhysicsHitInfo> hits;
+        if (!scene.raycast(position + Vector3::UNIT_Z * lift, -Vector3::UNIT_Z,
+                           lift + m_ground_clearance + descent + .002f, hits))
+            return false;
+        const auto& floor = hits.front();
+        if (floor.hit_normal.z < walkable_normal_z)
+            return false;
+        position.z = floor.hit_position.z + m_ground_clearance;
+        return true;
     }
 
     Vector3 CharacterController::move(const Vector3& current_position, const Vector3& displacement)
@@ -54,7 +72,8 @@ namespace Piccolo
                 break;
             const Vector3 direction = remaining / length;
             const Transform pose(position, Quaternion::IDENTITY, Vector3::UNIT_SCALE);
-            if (!physics_scene->sweep(m_rigidbody_shape, pose.getMatrix(), direction, length + skin, hits))
+            if (!physics_scene->sweep(m_rigidbody_shape, pose.getMatrix(), direction, length + skin, hits,
+                                      PhysicsScene::SweepFilter::WorldAndResidents))
                 return position + remaining;
 
             const auto hit = std::find_if(hits.begin(), hits.end(), [&](const PhysicsHitInfo& contact) {
@@ -68,9 +87,8 @@ namespace Piccolo
             position += direction * travel;
             remaining -= direction * travel;
             Vector3 normal = hit->hit_normal;
-            // Walking has no ground snap. Slide along low edges in the walking
-            // plane, but keep the full contact normal for jumps and falls.
-            if (displacement.z == 0.f)
+            // Preserve the uphill tangent on a walkable incline, not on walls or low lips.
+            if (displacement.z == 0.f && (!followsGround() || normal.z < walkable_normal_z))
             {
                 normal.z = 0.f;
                 normal.normalise();

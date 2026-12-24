@@ -35,4 +35,11 @@ namespace Piccolo
     };
 
     RenderGraph makeMainCameraGraph(bool enable_fxaa);
+
+    // The composite's first input is also the texture sampled by detached Scene windows.
+    inline uint32_t sceneColorSubpass(const RenderGraph& graph)
+    {
+        const auto& combine = graph.passes().at(graph.subpass(_main_camera_subpass_combine_ui));
+        return graph.subpass(combine.inputs.front().writer);
+    }
 } // namespace Piccolo

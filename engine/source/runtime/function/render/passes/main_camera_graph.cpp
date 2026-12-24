@@ -46,7 +46,7 @@ namespace Piccolo
                  {{base, _main_camera_pass_gbuffer_a},
                   {base, _main_camera_pass_gbuffer_b},
                   {base, _main_camera_pass_gbuffer_c},
-                  {base, depth}},
+                  {base, depth, Read::Sample}},
                  {hdr}},
                 {base,
                  {},

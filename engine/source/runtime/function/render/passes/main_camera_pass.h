@@ -1,7 +1,9 @@
 #pragma once
 
-#include "runtime/function/render/render_pass.h"
+#include "runtime/function/render/mesh_draw_list.h"
 #include "runtime/function/render/passes/main_camera_graph.h"
+#include "runtime/function/render/debugdraw/debug_draw_pipeline.h"
+#include "runtime/function/render/render_pass.h"
 
 #include "runtime/function/render/passes/color_grading_pass.h"
 #include "runtime/function/render/passes/combine_ui_pass.h"
@@ -13,19 +15,13 @@
 namespace Piccolo
 {
     class RenderResourceBase;
+    class DebugDrawManager;
 
     class MainCameraPass : public RenderPass
     {
     public:
         explicit MainCameraPass(bool enable_fxaa) : m_graph(makeMainCameraGraph(enable_fxaa)) {}
 
-        // 1: per mesh layout
-        // 2: global layout
-        // 3: mesh per material layout
-        // 4: sky box layout
-        // 5: axis layout
-        // 6: billboard type particle layout
-        // 7: gbuffer lighting
         enum LayoutType : uint8_t
         {
             _per_mesh = 0,
@@ -33,15 +29,10 @@ namespace Piccolo
             _mesh_per_material,
             _skybox,
             _axis,
-            _particle,
             _deferred_lighting,
             _layout_type_count
         };
 
-        // 1. model
-        // 2. sky box
-        // 3. axis
-        // 4. billboard type particle
         enum RenderPipeLineType : uint8_t
         {
             _render_pipeline_type_mesh_gbuffer = 0,
@@ -49,7 +40,6 @@ namespace Piccolo
             _render_pipeline_type_mesh_lighting,
             _render_pipeline_type_skybox,
             _render_pipeline_type_axis,
-            _render_pipeline_type_particle,
             _render_pipeline_type_count
         };
 
@@ -63,7 +53,8 @@ namespace Piccolo
                        ColorGradingPass& color_grading,
                        FXAAPass&         fxaa,
                        UIPass&           ui,
-                       CombineUIPass&    combine);
+                       CombineUIPass&    combine,
+                       DebugDrawManager& debug);
 
         const RenderGraph& graph() const { return m_graph; }
         RHIImageView*      inputView(uint32_t pass, size_t slot = 0) const
@@ -98,22 +89,17 @@ namespace Piccolo
         void setupFramebufferDescriptorSet();
         void setupSwapchainFramebuffers();
 
-        void setupModelGlobalDescriptorSet();
-        void setupSkyboxDescriptorSet();
-        void writeModelGlobalDescriptors();
-        void writeSkyboxDescriptors();
-        void setupAxisDescriptorSet();
-        void setupParticleDescriptorSet();
-        void setupGbufferLightingDescriptorSet();
-
         void drawMeshes(RenderPipeLineType type);
         void drawDeferredLighting();
         void drawSkybox();
         void drawAxis();
 
-    private:
+        MeshDrawList                  m_draws;
         uint32_t                      m_perframe_dynamic_offset {0};
         const RenderGraph             m_graph;
+        const uint32_t                m_scene_color_subpass {sceneColorSubpass(m_graph)};
+        DebugDrawPipeline             m_collision_lines {_debug_draw_pipeline_type_line_no_depth_test};
+        DebugDrawPipeline             m_collision_faces {_debug_draw_pipeline_type_triangle_no_depth_test};
         std::vector<RHIClearValue>    m_clear_values;
         std::vector<RHIFramebuffer*>  m_swapchain_framebuffers;
         std::shared_ptr<ParticlePass> m_particle_pass;

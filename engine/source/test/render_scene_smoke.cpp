@@ -1,14 +1,17 @@
 #include "runtime/core/math/transform.h"
 #include "runtime/function/render/light_clusters.h"
+#include "runtime/function/render/mesh_draw_list.h"
 #include "runtime/function/render/point_shadow_atlas.h"
 #include "runtime/function/render/render_camera.h"
 #include "runtime/function/render/render_helper.h"
 #include "runtime/function/render/render_resource.h"
 #include "runtime/function/render/render_scene.h"
+#include "runtime/resource/asset_manager/asset_manager.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <initializer_list>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -70,17 +73,66 @@ static void checkCulling()
         throw std::runtime_error("Incorrect frustum or sphere boundary culling");
 }
 
+static void checkDrawOrder()
+{
+    VulkanMesh meshes[2] {};
+    VulkanPBRMaterial materials[2] {};
+    RenderMeshNode nodes[5] {};
+    MeshDrawList draws;
+    for (size_t i = 0; i < 5; ++i)
+    {
+        nodes[i].ref_mesh = &meshes[i == 1];
+        nodes[i].ref_material = &materials[i == 0 || i == 3];
+        draws.add(nodes[i]);
+    }
+    size_t cursor = 0;
+    const auto expectGroup = [&](std::initializer_list<size_t> indices) {
+        if (cursor >= draws.size())
+            throw std::runtime_error("Missing mesh group");
+        auto group = draws.nextGroup(cursor);
+        if (group.remaining != indices.size())
+            throw std::runtime_error("Unexpected material or mesh boundary");
+        const auto batch = group.takeBatch();
+        size_t     i     = 0;
+        for (const auto index : indices)
+            if (batch.nodes[i++] != &nodes[index])
+                throw std::runtime_error("Instance order changed within a mesh group");
+    };
+
+    draws.sort(MeshDrawList::Key::MaterialAndMesh);
+    expectGroup({2, 4});
+    expectGroup({1});
+    expectGroup({0, 3});
+    if (cursor != draws.size())
+        throw std::runtime_error("Unexpected geometry instances");
+
+    draws.clear();
+    for (const auto& node : nodes)
+        if (&node != &nodes[2])
+            draws.add(node);
+    draws.sort(MeshDrawList::Key::Mesh);
+    cursor = 0;
+    expectGroup({0, 3, 4});
+    expectGroup({1});
+    if (cursor != draws.size())
+        throw std::runtime_error("Filtered draw retained stale instances");
+}
+
 static void checkMeshBatch()
 {
-    RenderSwapData                  queue;
-    std::vector<GameObjectPartDesc> parts(1);
-    auto&                           bones = parts.front().m_skeleton_animation_result.m_transforms;
-    bones.resize(64);
-    const auto* original = bones.data();
-    queue.addDirtyGameObject(GameObjectDesc {1, std::move(parts)});
-    const auto& queued = queue.m_game_object_resource_desc->getNextProcessObject().getObjectParts();
-    if (queued.at(0).m_skeleton_animation_result.m_transforms.data() != original)
-        throw std::runtime_error("Submitting a mesh copied its skeleton snapshot");
+    RenderSwapData queue;
+    auto parts = std::make_shared<MeshParts>(2);
+    (*parts)[1].m_transform_desc.m_transform_matrix[0][3] = 3.f;
+    auto model = Matrix4x4::IDENTITY;
+    model[0][0] = 2.f;
+    auto bones = std::make_shared<JointPalette>(64);
+    const auto* original = bones->data();
+    queue.addDirtyGameObject(GameObjectDesc {1, std::move(parts), model, std::move(bones)});
+    model[0][0] = 4.f;
+    const auto& queued = queue.m_game_object_resource_desc->getNextProcessObject();
+    if (queued.joints()->data() != original || queued.partTransform(1).getTrans().x != 6.f ||
+        queued.partTransform(0).getTrans().x != 0.f)
+        throw std::runtime_error("Queued mesh lost its pose or applied local transforms in the wrong order");
 
     constexpr size_t     range  = sizeof(MeshPerdrawcallVertexBlendingStorageBufferObject);
     constexpr size_t     stride = s_mesh_vertex_blending_max_joint_count * sizeof(Matrix4x4);
@@ -134,7 +186,8 @@ static void checkVisibility()
 {
     RenderScene scene;
     auto        camera                                                = std::make_shared<RenderCamera>();
-    auto        resources                                             = std::make_shared<RenderResource>();
+    AssetManager assets;
+    auto resources = std::make_shared<RenderResource>(assets);
     resources->m_mesh_perframe_storage_buffer_object.proj_view_matrix = Matrix4x4::IDENTITY;
     resources->m_vulkan_meshes.try_emplace(1);
     resources->m_vulkan_pbr_materials.try_emplace(1);
@@ -146,8 +199,7 @@ static void checkVisibility()
         auto& entity                = scene.getOrCreateEntity({i, 0});
         entity.m_mesh_asset_id      = 1;
         entity.m_material_asset_id  = 1;
-        entity.m_model_matrix[0][3] = i == 1 ? 0.f : 3.f;
-        entity.m_bounding_box       = AxisAlignedBox(Vector3::ZERO, {.25f, .25f, .25f});
+        entity.setGeometry(Matrix4x4::getTrans({i == 1 ? 0.f : 3.f, 0, 0}), {Vector3::ZERO, {.25f, .25f, .25f}});
     }
     scene.updateVisibleObjects(resources, camera);
     const auto& main  = scene.m_main_camera_visible_mesh_nodes;
@@ -156,12 +208,52 @@ static void checkVisibility()
     if (main.size() != 1 || main[0].occlusion_radius != .5f || sun.size() != 2 || sun[0].occlusion_radius != 0.f ||
         lamps.size() != 1 || lamps[0].node_id != sun[1].node_id)
         throw std::runtime_error("Main camera occlusion or culling changed the shadow casters");
+    scene.m_render_entities[0].m_self_lit = true;
+    scene.m_render_entities[1].m_self_lit = true;
+    scene.m_environment.lighting.z = 1.f;
+    scene.updateVisibleObjects(resources, camera);
+    if (main.size() != 1 || !sun.empty() || !lamps.empty())
+        throw std::runtime_error("Emissive overlays blocked light");
+    scene.m_environment.lighting.y = 0.f;
+    scene.updateVisibleObjects(resources, camera);
+    if (!main.empty() || !sun.empty() || !lamps.empty())
+        throw std::runtime_error("Fully faded overlays survived in a draw list");
+    scene.m_environment.lighting.z = 0.f;
     scene.m_directional_light.m_cast_shadows = false;
     resources->m_point_light_stats.allocated = 0;
     scene.m_occlusion                        = {};
     scene.updateVisibleObjects(resources, camera);
     if (main.size() != 1 || main[0].occlusion_radius != 0.f || !sun.empty() || !lamps.empty())
         throw std::runtime_error("Stale shadow casters or occlusion after disabling shadows");
+
+    // Out-of-view meshes still cast into allocated lights, including tangencies.
+    for (size_t i = 3; i < 132; ++i)
+    {
+        auto& entity = scene.getOrCreateEntity({i, 0});
+        entity.m_mesh_asset_id = entity.m_material_asset_id = 1;
+        entity.setGeometry(Matrix4x4::getTrans(float(i), 0, 0), {Vector3::ZERO, Vector3::ZERO});
+    }
+    for (size_t i = 1; i < 24; ++i)
+        resources->m_point_lights.push_back({{float(i * 5), 0, 0}, 1.f, {}, i % 4 ? 1u : 0u});
+    resources->m_point_light_stats.allocated = 19;
+    for (int frame = 0; frame < 2; ++frame)
+    {
+        scene.updateVisibleObjects(resources, camera);
+        size_t found = 0;
+        for (const auto& entity : scene.m_render_entities)
+        {
+            const auto& lights = resources->m_point_lights;
+            const bool hits = std::any_of(lights.begin(), lights.end(), [&](const auto& light) {
+                return light.shadow_tile && BoxIntersectsWithSphere(*entity.worldBounds(), {light.position, light.radius});
+            });
+            if (hits && (found >= lamps.size() || lamps[found++].node_id != entity.m_instance_id))
+                throw std::runtime_error("Shadow index missed or reordered a caster");
+        }
+        if (found != lamps.size())
+            throw std::runtime_error("Shadow index retained stale casters");
+        for (auto& light : resources->m_point_lights)
+            light.position.y += 8.f;
+    }
 }
 
 static void checkLightClusters()
@@ -331,14 +423,27 @@ static void checkPointShadowCache()
     caster.node_id                            = 42;
     caster.world_min                          = {-1, -1, -1};
     caster.world_max                          = {1, 1, 1};
-    const auto check                          = [&](size_t count, bool preserve, int index = -1) {
-        const auto update = cache.update(lights, nodes);
+    Vector4 wind {};
+    const auto check = [&](size_t count, bool preserve, int index = -1) {
+        const auto update = cache.update(lights, nodes, wind);
         if (update.redraw.size() != count || update.preserve != preserve ||
             (index >= 0 && update.redraw.at(0).shadow_tile != lights.at(index).shadow_tile))
             throw std::runtime_error("Unexpected shadow cache invalidation");
     };
     check(2, false);
     lights[1].intensity.x = 3.f;
+    check(0, true);
+    wind = {1,0,.75f,1};
+    check(0, true); // No deforming casters yet.
+    mesh.has_wind = true;
+    wind.w = 2;
+    check(1, true, 0);
+    check(0, true); // Paused animation.
+    wind.w = 3;
+    check(1, true, 0);
+    wind.z = 0;
+    check(1, true, 0); // Return to the authored pose.
+    wind.w = 4;
     check(0, true);
     caster.joint_matrices         = &bone;
     caster.enable_vertex_blending = true;
@@ -430,13 +535,12 @@ static void checkDirectionalShadows()
     inside(projection(Vector3::ZERO), Vector3::ZERO);
     scene.m_render_entities.emplace_back(); // Unloaded mesh has an inverted bounding box.
     auto& caster          = scene.m_render_entities.emplace_back();
-    caster.m_bounding_box = AxisAlignedBox(Vector3::ZERO, Vector3::ZERO);
     const Vector3 top {-12.f, -16.f, 6.f};
-    caster.m_model_matrix = Transform(top, Quaternion::IDENTITY, Vector3::UNIT_SCALE).getMatrix();
+    caster.setGeometry(Matrix4x4::getTrans(top), {Vector3::ZERO, Vector3::ZERO});
     inside(projection(Vector3::UNIT_Z), top);
 
     auto& floor            = scene.m_render_entities.emplace_back();
-    floor.m_bounding_box   = AxisAlignedBox({-12.f, -16.f, 0.f}, {8.f, 8.f, 0.f});
+    floor.setGeometry(Matrix4x4::IDENTITY, {{-12.f, -16.f, 0.f}, {8.f, 8.f, 0.f}});
     const auto    vertical = projection(Vector3::UNIT_Z);
     const Vector3 base {-12.f, -16.f, 0.f};
     if (vertical != projection(Vector3::ZERO) || inside(vertical, top).z >= inside(vertical, base).z ||
@@ -463,6 +567,7 @@ int main()
 {
     checkInstanceIds();
     checkCulling();
+    checkDrawOrder();
     checkMeshBatch();
     checkVisibility();
     checkLightClusters();
@@ -476,8 +581,7 @@ int main()
     ids.allocGuid(axis);
     auto addMesh = [&](GameObjectPartId part, const Transform& transform, const AxisAlignedBox& bounds) {
         auto& entity          = scene.getOrCreateEntity(part);
-        entity.m_model_matrix = transform.getMatrix();
-        entity.m_bounding_box = bounds;
+        entity.setGeometry(transform.getMatrix(), bounds);
         return entity.m_instance_id;
     };
 
@@ -495,6 +599,15 @@ int main()
     if (!bounds || bounds->getMinCorner().distance({-6.f, 0.f, 0.f}) > 0.001f ||
         bounds->getMaxCorner().distance({6.f, 7.f, 6.f}) > 0.001f || scene.getObjectWorldBounds(99))
         throw std::runtime_error("World bounds must include each transformed part of just one object");
+
+    auto& moved = scene.getOrCreateEntity({1, 0});
+    moved.setModelMatrix(Matrix4x4::getTrans({8.f, 0.f, 0.f}));
+    const auto updated = scene.getObjectWorldBounds(1);
+    if (!updated || updated->getMinCorner().x != 7.f)
+        throw std::runtime_error("Moved mesh retained stale world bounds");
+    moved.setGeometry(moved.modelMatrix(), {});
+    if (scene.getObjectWorldBounds(1))
+        throw std::runtime_error("Empty replacement mesh retained old world bounds");
 
     scene.deleteEntityByGObjectID(0);
     scene.deleteEntityByGObjectID(0);

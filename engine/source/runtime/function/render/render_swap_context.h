@@ -22,6 +22,7 @@ namespace Piccolo
         SkyBoxIrradianceMap m_skybox_irradiance_map;
         SkyBoxSpecularMap   m_skybox_specular_map;
         std::string         m_brdf_map;
+        std::string         m_secondary_profile;
     };
 
     struct LevelColorGradingResourceDesc
@@ -119,13 +120,6 @@ namespace Piccolo
         RenderSwapData& getLogicSwapData();
         RenderSwapData& getRenderSwapData();
         void            swapLogicRenderData();
-        void            resetLevelRsourceSwapData();
-        void            resetGameObjectResourceSwapData();
-        void            resetGameObjectToDelete();
-        void            resetCameraSwapData();
-        void            resetPartilceBatchSwapData();
-        void            resetEmitterTickSwapData();
-        void            resetEmitterTransformSwapData();
 
     private:
         uint8_t        m_logic_swap_data_index {LogicSwapDataType};
@@ -133,6 +127,5 @@ namespace Piccolo
         RenderSwapData m_swap_data[SwapDataTypeCount];
 
         bool isReadyToSwap() const;
-        void swap();
     };
 } // namespace Piccolo

@@ -124,6 +124,7 @@ namespace Piccolo
         RHIQueue* getGraphicsQueue() const override;
         RHIQueue* getComputeQueue() const override;
         RHISwapChainDesc getSwapchainInfo() override;
+        const std::vector<RHIImageView*>& getSwapchainImageViews() const override { return m_swapchain_imageviews; }
         RHIDepthImageDesc getDepthImageInfo() const override;
         uint8_t getMaxFramesInFlight() const override;
         uint8_t getCurrentFrameIndex() const override;

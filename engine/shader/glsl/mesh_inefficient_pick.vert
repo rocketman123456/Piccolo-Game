@@ -4,12 +4,14 @@
 
 #include "constants.h"
 #include "structures.h"
+#include "mesh_wind.h"
 
 layout(set = 0, binding = 0) readonly buffer _unused_name_perframe
 {
     mat4 proj_view_matrix;
     uint rt_width;
     uint rt_height;
+    highp vec4 wind_params;
 };
 
 layout(set = 0, binding = 1) readonly buffer _unused_name_perdrawcall
@@ -29,7 +31,7 @@ layout(set = 1, binding = 0) readonly buffer _unused_name_per_mesh_joint_binding
     VulkanMeshVertexJointBinding indices_and_weights[];
 };
 
-layout(location = 0) in vec3 in_position;
+layout(location = 0) in highp vec4 in_position;
 
 layout(location = 0) flat out highp uint out_nodeid;
 
@@ -70,14 +72,15 @@ void main()
             vertex_blending_matrix += joint_matrices[m_mesh_vertex_blending_max_joint_count * gl_InstanceIndex + in_indices.w] * in_weights.w;
         }
 
-        model_position = (vertex_blending_matrix * vec4(in_position, 1.0)).xyz;
+        model_position = (vertex_blending_matrix * vec4(in_position.xyz, 1.0)).xyz;
     }
     else
     {
-        model_position = in_position;
+        model_position = in_position.xyz;
     }
 
-    gl_Position = proj_view_matrix * model_matrix * vec4(model_position, 1.0);
+    highp vec3 world = windPosition(model_matrix, model_position, in_position.w, wind_params);
+    gl_Position = proj_view_matrix * vec4(world, 1.0);
 
     out_nodeid = node_ids[gl_InstanceIndex];
 }

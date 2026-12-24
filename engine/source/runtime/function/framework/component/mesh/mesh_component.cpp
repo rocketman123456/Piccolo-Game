@@ -40,7 +40,7 @@ namespace Piccolo
                 else if (m_parent_object.expired())
                 {
                     AxisAlignedBox bounds;
-                    RenderResourceBase::loadMeshData(source, bounds);
+                    RenderResourceBase::loadMeshData(*assets, source, bounds);
                 }
             }
             catch (const std::runtime_error& e)
@@ -59,26 +59,45 @@ namespace Piccolo
 
     void MeshComponent::postLoadResource(std::weak_ptr<GObject> parent_object)
     {
+        bindMeshes(parent_object, nullptr);
+    }
+
+    void MeshComponent::bindMeshes(std::weak_ptr<GObject> parent_object, LevelMaterials* materials)
+    {
         m_parent_object = parent_object;
 
-        std::shared_ptr<AssetManager> asset_manager = g_runtime_global_context.m_asset_manager;
+        const auto object = parent_object.lock();
+        m_transform = object ? object->tryGetComponent(TransformComponent) : nullptr;
+        m_animation = object ? object->tryGetComponent(AnimationComponent) : nullptr;
+
+        const auto& asset_manager = g_runtime_global_context.m_asset_manager;
         ASSERT(asset_manager);
 
-        m_raw_meshes.resize(m_mesh_res.m_sub_meshes.size());
+        auto parts = std::make_shared<MeshParts>(m_mesh_res.m_sub_meshes.size());
 
         size_t raw_mesh_count = 0;
         for (const SubMeshRes& sub_mesh : m_mesh_res.m_sub_meshes)
         {
-            GameObjectPartDesc& meshComponent = m_raw_meshes[raw_mesh_count];
+            GameObjectPartDesc& meshComponent = (*parts)[raw_mesh_count];
             meshComponent.m_mesh_desc.m_mesh_file =
                 asset_manager->getFullPath(sub_mesh.m_obj_file_ref).generic_string();
 
-            meshComponent.m_material_desc.m_with_texture = sub_mesh.m_material.empty() == false;
-
-            if (meshComponent.m_material_desc.m_with_texture)
+            meshComponent.m_transform_desc.m_transform_matrix = sub_mesh.m_transform.getMatrix();
+            ++raw_mesh_count;
+            if (!sub_mesh.m_material.empty())
             {
+                if (materials)
+                {
+                    const auto found = materials->resolved.find(sub_mesh.m_material);
+                    if (found != materials->resolved.end())
+                    {
+                        meshComponent.m_material_desc = found->second;
+                        continue;
+                    }
+                }
+                meshComponent.m_material_desc.m_with_texture = true;
                 MaterialRes material_res;
-                asset_manager->loadAsset(sub_mesh.m_material, material_res);
+                const bool loaded = asset_manager->loadAsset(sub_mesh.m_material, material_res);
 
                 meshComponent.m_material_desc.m_base_color_texture_file =
                     asset_manager->getFullPath(material_res.m_base_colour_texture_file).generic_string();
@@ -91,61 +110,48 @@ namespace Piccolo
                 if (material_res.m_self_lit && !material_res.m_emissive_texture_file.empty())
                     meshComponent.m_material_desc.m_emissive_texture_file =
                         asset_manager->getFullPath(material_res.m_emissive_texture_file).generic_string();
+                if (loaded && materials)
+                    materials->resolved.emplace(sub_mesh.m_material, meshComponent.m_material_desc);
             }
-
-            auto object_space_transform = sub_mesh.m_transform.getMatrix();
-
-            meshComponent.m_transform_desc.m_transform_matrix = object_space_transform;
-
-            ++raw_mesh_count;
         }
+        m_parts = std::move(parts);
+        m_joints.reset();
+        m_submitted = false;
     }
 
     void MeshComponent::tick(float delta_time)
     {
-        auto object = m_parent_object.lock();
-        if (!object || !g_runtime_global_context.m_render_system)
+        const auto& render = g_runtime_global_context.m_render_system;
+        if (!render || (!m_visible && !m_submitted) || !m_transform)
             return;
+        if (m_visible && m_submitted && m_transform_revision == m_transform->revision() &&
+            (!m_animation || m_pose_revision == m_animation->poseRevision()))
+            return;
+
+        const auto object = m_parent_object.lock();
+        if (!object)
+            return;
+        auto& queue = render->getSwapContext().getLogicSwapData();
         if (!m_visible)
         {
-            if (m_submitted)
-            {
-                g_runtime_global_context.m_render_system->getSwapContext().getLogicSwapData().addDeleteGameObject(
-                    GameObjectDesc {object->getID(), {}});
-                m_submitted = false;
-            }
+            queue.addDeleteGameObject(GameObjectDesc {object->getID()});
+            m_submitted = false;
             return;
         }
 
-        const auto* transform = object->tryGetComponent(TransformComponent);
-        const auto* animation = object->tryGetComponent(AnimationComponent);
-        const auto revision = animation ? animation->poseRevision() : 0;
-        if (m_submitted && !transform->isDirty() && m_pose_revision == revision)
-            return;
-        m_pose_revision = revision;
-
-        const auto model = transform->getMatrix();
-        // Keep the local mesh descriptions immutable. Only the outgoing
-        // snapshot owns the per-frame transforms and optional joint arrays.
-        auto parts = m_raw_meshes;
-        for (auto& part : parts)
+        if (m_animation && (!m_submitted || m_pose_revision != m_animation->poseRevision()))
         {
-            auto& matrix = part.m_transform_desc.m_transform_matrix;
-            matrix       = model * matrix;
-            if (animation)
-            {
-                const auto& bones  = animation->getResult().node;
-                auto&       joints = part.m_skeleton_animation_result.m_transforms;
-                joints.reserve(bones.size() + 1);
-                joints.push_back({Matrix4x4::IDENTITY});
-                for (const auto& bone : bones)
-                    joints.push_back({Matrix4x4(bone.transform)});
-                part.m_with_animation                                = true;
-                part.m_skeleton_binding_desc.m_skeleton_binding_file = part.m_mesh_desc.m_mesh_file;
-            }
+            const auto& bones = m_animation->getResult().node;
+            auto joints = std::make_shared<JointPalette>();
+            joints->reserve(bones.size() + 1);
+            joints->push_back(Matrix4x4::IDENTITY);
+            for (const auto& bone : bones)
+                joints->emplace_back(bone.transform);
+            m_joints = std::move(joints);
         }
-        auto& queue = g_runtime_global_context.m_render_system->getSwapContext().getLogicSwapData();
-        queue.addDirtyGameObject(GameObjectDesc {object->getID(), std::move(parts)});
+        queue.addDirtyGameObject(GameObjectDesc {object->getID(), m_parts, m_transform->getMatrix(), m_joints});
+        m_transform_revision = m_transform->revision();
+        m_pose_revision = m_animation ? m_animation->poseRevision() : 0;
         m_submitted = true;
     }
 } // namespace Piccolo

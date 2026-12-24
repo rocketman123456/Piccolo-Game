@@ -21,6 +21,8 @@ namespace Piccolo
             return;
         }
 
+        if (columns > (std::numeric_limits<int>::max() - 1) / rows)
+            return;
         const int count = columns * rows;
         auto      point = [&](int i) {
             return i == count ? start : origin + Vector3(i % columns * spacing, i / columns * spacing, 0);

@@ -6,11 +6,18 @@
 
 #include "runtime/function/render/render_object.h"
 
+#include <unordered_map>
 #include <vector>
 
 namespace Piccolo
 {
-    class RenderSwapContext;
+    struct LevelMaterials
+    {
+        std::unordered_map<std::string, GameObjectMaterialDesc> resolved;
+    };
+
+    class AnimationComponent;
+    class TransformComponent;
 
     REFLECTION_TYPE(MeshComponent)
     CLASS(MeshComponent : public Component, WhiteListFields)
@@ -23,8 +30,7 @@ namespace Piccolo
 
         bool validateResource() const override;
         void postLoadResource(std::weak_ptr<GObject> parent_object) override;
-
-        const std::vector<GameObjectPartDesc>& getRawMeshes() const { return m_raw_meshes; }
+        void bindMeshes(std::weak_ptr<GObject> parent_object, LevelMaterials* materials);
 
         void tick(float delta_time) override;
         void setVisible(bool visible) { m_visible = visible; }
@@ -35,6 +41,10 @@ namespace Piccolo
         bool m_visible {true};
         bool m_submitted {false};
         uint64_t m_pose_revision {0};
+        uint64_t m_transform_revision {0};
+        // Sibling components are in-place and share this mesh's entity lifetime.
+        const TransformComponent* m_transform {nullptr};
+        const AnimationComponent* m_animation {nullptr};
 
         META(Enable)
         bool m_fade_when_obstructing {false};
@@ -42,6 +52,7 @@ namespace Piccolo
         META(Enable)
         MeshComponentRes m_mesh_res;
 
-        std::vector<GameObjectPartDesc> m_raw_meshes;
+        std::shared_ptr<const MeshParts> m_parts;
+        std::shared_ptr<const JointPalette> m_joints;
     };
 } // namespace Piccolo

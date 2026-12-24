@@ -8,11 +8,17 @@
 
 #include <algorithm>
 #include <cstring>
-#include <map>
 #include <stdexcept>
 
 namespace Piccolo
 {
+    struct ShadowViewData
+    {
+        Matrix4x4 light_proj_view;
+        Vector4   wind_params;
+    };
+    static_assert(sizeof(ShadowViewData) == 80 && offsetof(ShadowViewData, wind_params) == 64);
+
     RenderGraph ShadowPass::makeGraph()
     {
         constexpr auto stages = RHI_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
@@ -130,7 +136,7 @@ namespace Piccolo
             throw std::runtime_error("allocate shadow descriptors");
 
         const auto&             storage  = m_global_render_resource->_storage_buffer;
-        const RHIDeviceSize     ranges[] = {sizeof(Matrix4x4),
+        const RHIDeviceSize     ranges[] = {sizeof(ShadowViewData),
                                             sizeof(MeshPerdrawcallStorageBufferObject),
                                             sizeof(MeshPerdrawcallVertexBlendingStorageBufferObject)};
         RHIDescriptorBufferInfo buffers[3] {};
@@ -259,8 +265,9 @@ namespace Piccolo
         {
             if (has_casters)
             {
-                auto& resource                       = static_cast<RenderResource&>(*m_render_resource);
-                update                               = m_cache.update(resource.m_point_lights, *visible);
+                auto& resource = static_cast<RenderResource&>(*m_render_resource);
+                update = m_cache.update(
+                    resource.m_point_lights, *visible, resource.m_mesh_perframe_storage_buffer_object.wind_params);
                 resource.m_point_light_stats.redrawn = update.redraw.size();
                 if (update.redraw.empty())
                     return;
@@ -286,6 +293,7 @@ namespace Piccolo
         if (update.preserve)
         {
             std::vector<RHIClearRect> rectangles;
+            rectangles.reserve(update.redraw.size());
             for (const auto& light : update.redraw)
             {
                 const auto      tile = PointShadowTile::unpack(light.shadow_tile);
@@ -308,7 +316,7 @@ namespace Piccolo
                                const std::vector<VulkanScenePointLight>& redraw)
     {
         // Materials never enter the shadow shaders. Batch all instances of each mesh together.
-        std::map<VulkanMesh*, std::vector<const RenderMeshNode*>> batches;
+        m_draws.clear();
         for (const auto& node : visible)
         {
             if (!node.ref_mesh || !node.model_matrix)
@@ -317,10 +325,11 @@ namespace Piccolo
                     return BoxIntersectsWithSphere({node.world_min, node.world_max}, {light.position, light.radius});
                 }))
                 continue;
-            batches[node.ref_mesh].push_back(&node);
+            m_draws.add(node);
         }
-        if (batches.empty())
+        if (m_draws.empty())
             return;
+        m_draws.sort(MeshDrawList::Key::Mesh);
 
         auto&      storage = m_global_render_resource->_storage_buffer;
         const auto frame   = m_rhi->getCurrentFrameIndex();
@@ -338,16 +347,17 @@ namespace Piccolo
         };
         std::vector<View> views;
         views.reserve(m_light == Light::Directional ? 1 : redraw.size() * s_point_shadow_faces);
-        const auto        add_view = [&](const Matrix4x4& matrix, uint32_t x, uint32_t y, uint32_t side) {
-            const auto offset = storage.reserveFrameBytes(frame, sizeof(matrix), sizeof(matrix));
-            std::memcpy(upload + offset, &matrix, sizeof(matrix));
+        const auto& resource = static_cast<const RenderResource&>(*m_render_resource);
+        const auto add_view = [&](const Matrix4x4& matrix, uint32_t x, uint32_t y, uint32_t side) {
+            const ShadowViewData data {matrix, resource.m_mesh_perframe_storage_buffer_object.wind_params};
+            const auto offset = storage.reserveFrameBytes(frame, sizeof(data), sizeof(data));
+            std::memcpy(upload + offset, &data, sizeof(data));
             const auto size = static_cast<float>(side);
             views.push_back({offset,
                              {static_cast<float>(x), static_cast<float>(y), size, size, 0.f, 1.f},
                              {{static_cast<int32_t>(x), static_cast<int32_t>(y)}, {side, side}},
                              CreateClusterFrustumFromMatrix(matrix, -1, 1, -1, 1, 0, 1)});
         };
-        const auto& resource = static_cast<const RenderResource&>(*m_render_resource);
         if (m_light == Light::Directional)
             add_view(resource.m_mesh_perframe_storage_buffer_object.directional_light_proj_view, 0, 0, m_dimension);
         else
@@ -364,25 +374,26 @@ namespace Piccolo
         }
 
         // Reuse the same instance and skinning uploads for every light and face.
-        constexpr auto max_instances = s_mesh_per_drawcall_max_instance_count;
-        for (const auto& [mesh, nodes] : batches)
+        for (size_t cursor = 0; cursor < m_draws.size();)
         {
+            auto group = m_draws.nextGroup(cursor);
+            auto* mesh = group.nodes[0]->ref_mesh;
             const RHIDeviceSize vertex_offset = 0;
             m_rhi->cmdBindVertexBuffersPFN(commands, 0, 1, &mesh->mesh_vertex_position_buffer, &vertex_offset);
             m_rhi->cmdBindIndexBufferPFN(commands, mesh->mesh_index_buffer, 0, RHI_INDEX_TYPE_UINT16);
             const RHIDescriptorSet* sets[] = {m_descriptor_infos[0].descriptor_set,
                                               mesh->mesh_vertex_blending_descriptor_set};
 
-            for (size_t first = 0; first < nodes.size(); first += max_instances)
+            while (group.remaining)
             {
-                const auto count = static_cast<uint32_t>(std::min<size_t>(max_instances, nodes.size() - first));
-                const auto batch = storage.uploadMeshBatch(frame, nodes.data() + first, count);
+                const auto [nodes, count] = group.takeBatch();
+                const auto batch = storage.uploadMeshBatch(frame, nodes, count);
                 for (const auto& view : views)
                 {
                     // Skip faces that cannot contain any rigid instance in this batch.
                     // Skinned vertices may leave the bind-pose bounds during animation.
                     if (m_light == Light::Point && !batch.joints &&
-                        std::none_of(nodes.begin() + first, nodes.begin() + first + count, [&](const auto* node) {
+                        std::none_of(nodes, nodes + count, [&](const auto* node) {
                             return TiledFrustumIntersectBox(view.frustum, {node->world_min, node->world_max});
                         }))
                         continue;

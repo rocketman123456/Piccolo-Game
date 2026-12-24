@@ -12,10 +12,13 @@ namespace Piccolo
 {
     void Skeleton::resetSkeleton()
     {
-        for (auto& bone : m_bones)
+        for (size_t i = 0; i < m_bones.size(); ++i)
         {
+            auto& bone = m_bones[i];
             bone.resetToInitialPose();
             bone.update();
+            m_poses[i].animated = false;
+            m_poses[i].skinning = bone.skinningMatrix();
         }
     }
 
@@ -34,13 +37,16 @@ namespace Piccolo
             const auto& bone = definition.bones_map[i];
             const auto parent = static_cast<size_t>(bone.parent_index);
             m_bones[i].initialize(bone, parent < i ? &m_bones[parent] : nullptr);
+            m_poses[i].parent = parent;
+            m_poses[i].skinning = m_bones[i].skinningMatrix();
         }
     }
 
     void Skeleton::applyAnimation(const BlendStateWithClipData& state)
     {
-        for (int i = 0; i < state.clip_count && i < state.blend_clip.size() && i < state.blend_anim_skel_map.size() &&
-                        i < state.blend_weight.size() && i < state.blend_ratio.size(); ++i)
+        const auto count = std::min({size_t(std::max(0, int(state.clip_count))), state.blend_clip.size(),
+                                     state.blend_anim_skel_map.size(), state.blend_weight.size(), state.blend_ratio.size()});
+        for (size_t i = 0; i < count; ++i)
             blendClip(state.blend_clip[i], state.blend_anim_skel_map[i], state.blend_weight[i].blend_weight,
                       state.blend_ratio[i], 1.f);
         applyPose();
@@ -70,7 +76,8 @@ namespace Piccolo
                 return keys.back();
             return Vector3::lerp(keys[lo], keys[lo + 1], t);
         };
-        for (size_t j = 0; j < clip.node_channels.size() && j < map.convert.size(); ++j)
+        const size_t channels = std::min(clip.node_channels.size(), map.convert.size());
+        for (size_t j = 0; j < channels; ++j)
         {
             const size_t id = map.convert[j];
             if (id >= m_poses.size() || id >= weights.size())
@@ -108,15 +115,26 @@ namespace Piccolo
         {
             auto& bone = m_bones[i];
             auto& pose = m_poses[i];
-            bone.resetToInitialPose();
-            if (pose.weight > 0.f)
+            // A masked joint can still move with its parent. When its last layer
+            // disappears, restore its local bind pose exactly once.
+            const bool animated = pose.weight > 0.f;
+            pose.updated = animated || pose.animated || bone.isDirty() ||
+                           (pose.parent < i && m_poses[pose.parent].updated);
+            if (!pose.updated)
+                continue;
+            if (animated)
             {
-                bone.rotate(pose.rotation);
-                bone.scale(pose.scale);
-                bone.translate(pose.position);
+                bone.applyPose(pose.rotation, pose.scale, pose.position);
                 pose.weight = 0.f;
             }
-            bone.update();
+            else
+            {
+                if (pose.animated)
+                    bone.resetToInitialPose();
+                bone.update();
+            }
+            pose.animated = animated;
+            pose.skinning = bone.skinningMatrix();
         }
     }
 
@@ -128,9 +146,7 @@ namespace Piccolo
             const auto& bone = m_bones[i];
             auto& node = result.node[i];
             node.index = bone.getID() + 1;
-            const auto matrix = Transform(bone._getDerivedPosition(), bone._getDerivedOrientation(),
-                                          bone._getDerivedScale()).getMatrix();
-            node.transform = (matrix * bone._getInverseTpose()).toMatrix4x4_();
+            node.transform = m_poses[i].skinning;
         }
     }
 

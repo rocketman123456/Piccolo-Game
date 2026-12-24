@@ -4,9 +4,12 @@
 #include "runtime/function/render/render_common.h"
 
 #include <unordered_map>
+#include <vector>
 
 namespace Piccolo
 {
+    struct BoundingBox;
+
     // A tile holds six square faces side by side. Splitting a tile halves each
     // face dimension in both axes and gives four complete, independent cubes.
     struct PointShadowTile
@@ -36,11 +39,14 @@ namespace Piccolo
             std::vector<VulkanScenePointLight> redraw;
             bool                               preserve {false};
         };
-        Update update(const std::vector<VulkanScenePointLight>& lights, const std::vector<RenderMeshNode>& nodes);
+        Update update(const std::vector<VulkanScenePointLight>& lights,
+                      const std::vector<RenderMeshNode>&        nodes,
+                      const Vector4&                            wind_params = {});
 
     private:
         struct Caster
         {
+            bool                   seen {};
             const VulkanMesh*      mesh {};
             Matrix4x4              model {Matrix4x4::IDENTITY};
             Vector3                lo, hi;
@@ -50,7 +56,12 @@ namespace Piccolo
         {
             Vector3 position;
             float   radius;
+            bool    seen {};
         };
+
+        std::vector<BoundingBox> collectChangedBounds(const std::vector<RenderMeshNode>& nodes, const Vector4& wind);
+
+        Vector4                                  m_wind_params {};
         std::unordered_map<uint32_t, Caster>     m_casters;
         std::unordered_map<uint32_t, Projection> m_tiles;
     };

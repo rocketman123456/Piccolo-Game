@@ -1,4 +1,5 @@
 #include "runtime/function/render/render_pipeline.h"
+#include "runtime/function/render/graph_snapshot.h"
 #include "runtime/function/render/interface/vulkan/vulkan_rhi.h"
 
 #include "runtime/function/render/passes/color_grading_pass.h"
@@ -12,12 +13,13 @@
 
 #include "runtime/function/render/debugdraw/debug_draw_manager.h"
 
-#include "runtime/core/base/macro.h"
+#include <utility>
 
 namespace Piccolo
 {
     void RenderPipeline::initialize(RenderPipelineInitInfo init_info)
     {
+        m_rhi = std::move(init_info.rhi);
         m_point_light_shadow_pass = std::make_shared<ShadowPass>(ShadowPass::Light::Point);
         m_directional_light_pass  = std::make_shared<ShadowPass>(ShadowPass::Light::Directional);
         m_main_camera_pass        = std::make_shared<MainCameraPass>(init_info.enable_fxaa || init_info.dynamic_fxaa);
@@ -53,7 +55,8 @@ namespace Piccolo
 
         ParticlePassInitInfo particle_init_info {};
         particle_init_info.subpass            = graph.subpass(_main_camera_subpass_forward_lighting);
-        particle_init_info.m_particle_manager = g_runtime_global_context.m_particle_manager;
+        particle_init_info.m_particle_manager = std::move(init_info.particles);
+        particle_init_info.camera             = init_info.camera;
         m_particle_pass->initialize(&particle_init_info);
 
         main_camera_pass->m_point_light_shadow_color_image_view =
@@ -64,13 +67,14 @@ namespace Piccolo
         main_camera_pass->setParticlePass(particle_pass);
         m_main_camera_pass->initialize(nullptr);
 
-        std::static_pointer_cast<ParticlePass>(m_particle_pass)->setupParticlePass();
+        particle_pass->setupParticlePass();
 
-        std::vector<RHIDescriptorSetLayout*> descriptor_layouts = main_camera_pass->getDescriptorSetLayouts();
-        std::static_pointer_cast<ShadowPass>(m_point_light_shadow_pass)
-            ->setPerMeshLayout(descriptor_layouts[MainCameraPass::LayoutType::_per_mesh]);
-        std::static_pointer_cast<ShadowPass>(m_directional_light_pass)
-            ->setPerMeshLayout(descriptor_layouts[MainCameraPass::LayoutType::_per_mesh]);
+        const auto& descriptors = main_camera_pass->m_descriptor_infos;
+        auto* mesh_layout = descriptors[MainCameraPass::_per_mesh].layout;
+        init_info.render_resource->m_mesh_descriptor_set_layout = mesh_layout;
+        init_info.render_resource->m_material_descriptor_set_layout = descriptors[MainCameraPass::_mesh_per_material].layout;
+        static_cast<ShadowPass&>(*m_point_light_shadow_pass).setPerMeshLayout(mesh_layout);
+        static_cast<ShadowPass&>(*m_directional_light_pass).setPerMeshLayout(mesh_layout);
 
         m_point_light_shadow_pass->postInitialize();
         m_directional_light_pass->postInitialize();
@@ -107,7 +111,7 @@ namespace Piccolo
         m_combine_ui_pass->initialize(&combine);
 
         PickPassInitInfo pick {};
-        pick.per_mesh_layout = descriptor_layouts[MainCameraPass::LayoutType::_per_mesh];
+        pick.per_mesh_layout = mesh_layout;
         m_pick_pass->initialize(&pick);
         buildGraphs(init_info);
     }
@@ -122,7 +126,8 @@ namespace Piccolo
         auto& camera = static_cast<MainCameraPass&>(*m_main_camera_pass);
         auto& directional = static_cast<ShadowPass&>(*m_directional_light_pass);
         auto& point = static_cast<ShadowPass&>(*m_point_light_shadow_pass);
-        auto resource = std::static_pointer_cast<RenderResource>(info.render_resource);
+        const auto& resource = info.render_resource;
+        const auto& debug = info.debugdraw_manager;
 
         // A pick is requested between frames. Draw from the last presented
         // visibility set without acquiring or advancing the swapchain.
@@ -154,7 +159,7 @@ namespace Piccolo
                 return true;
             }, [&ui] { ui.releaseSceneTexture(); }},
             {"Visibility", {R::Viewport}, {R::VisibleScene}, [resource, scene=info.scene, view=info.camera, &camera] {
-                resource->updatePerFrameBuffer(scene, view);
+                resource->updatePerFrameBuffer(*scene, *view);
                 scene->updateVisibleObjects(resource, view);
                 camera.preparePassData(resource);
                 return true;
@@ -168,23 +173,22 @@ namespace Piccolo
                 return true;
             }},
             {"Main camera", {R::DirectionalShadow, R::PointShadow, R::AcquiredImage, R::VisibleScene},
-             {R::SceneColor, R::Depth, R::Normals, R::Composite}, [this, &rhi, &camera, &particles, &ui, resource] {
+             {R::SceneColor, R::Depth, R::Normals, R::Composite}, [this, &rhi, &camera, &particles, &ui, resource, debug] {
                 particles.preparePassData(resource);
+                debug->tick(m_delta_time);
+                debug->preparePassData(resource);
                 camera.drawFrame(rhi.m_current_swapchain_image_index,
                                  m_type == RENDER_PIPELINE_TYPE::DEFERRED_PIPELINE,
                                  static_cast<ToneMappingPass&>(*m_tone_mapping_pass),
                                  static_cast<ColorGradingPass&>(*m_color_grading_pass),
                                  static_cast<FXAAPass&>(*m_fxaa_pass),
-                                 ui, static_cast<CombineUIPass&>(*m_combine_ui_pass));
+                                 ui, static_cast<CombineUIPass&>(*m_combine_ui_pass), *debug);
                 return true;
             }, [this] { rebuildCameraTargets(); }},
-            {"Debug overlays", {R::Composite, R::Depth}, {R::DebugColor, R::DebugDepth}, [this, &rhi, resource] {
-                auto& debug = *g_runtime_global_context.m_debugdraw_manager;
-                debug.preparePassData(resource);
-                debug.tick(m_delta_time);
-                debug.draw(rhi.m_current_swapchain_image_index);
+            {"Debug overlays", {R::Composite, R::Depth}, {R::DebugColor, R::DebugDepth}, [&rhi, debug] {
+                debug->draw(rhi.m_current_swapchain_image_index);
                 return true;
-            }, [] { g_runtime_global_context.m_debugdraw_manager->updateAfterRecreateSwapchain(); }},
+            }, [debug] { debug->updateAfterRecreateSwapchain(); }},
             {"Submit and present", {R::DebugColor}, {R::Submitted}, [&rhi] {
                 rhi.submitRendering();
                 return true;
@@ -217,8 +221,20 @@ namespace Piccolo
         m_can_pick = m_frame_graph->execute();
     }
 
+    std::string RenderPipeline::graphSnapshot(RENDER_PIPELINE_TYPE type, bool directional, bool point) const
+    {
+        const auto& camera = static_cast<const MainCameraPass&>(*m_main_camera_pass).graph();
+        const auto& pick = static_cast<const PickPass&>(*m_pick_pass).graph();
+        const bool fxaa = static_cast<const FXAAPass&>(*m_fxaa_pass).enabled();
+        return graphSnapshotJson(*m_frame_graph, *m_pick_graph, camera, pick,
+                                 {type == RENDER_PIPELINE_TYPE::DEFERRED_PIPELINE, fxaa, directional, point}).dump();
+    }
+
     void RenderPipeline::clear()
     {
+        // Embedded collision pipelines are owned by the camera, independently of the overlay manager.
+        if (m_rhi)
+            m_rhi->queueWaitIdle(m_rhi->getGraphicsQueue());
         m_can_pick = false;
         m_pick_graph.reset();
         m_frame_graph.reset();
@@ -226,6 +242,18 @@ namespace Piccolo
             static_cast<ParticlePass&>(*m_particle_pass).clearForLevelReloading(0);
         if (m_ui_pass)
             static_cast<UIPass&>(*m_ui_pass).shutdown();
+    }
+
+    void RenderPipeline::clearForLevelReloading(size_t next_emitter_count)
+    {
+        // A new level can reuse both a caster ID and the old GPU wrapper's address.
+        static_cast<ShadowPass&>(*m_point_light_shadow_pass).invalidateCache();
+        static_cast<ParticlePass&>(*m_particle_pass).clearForLevelReloading(next_emitter_count);
+    }
+
+    void RenderPipeline::processEmitters(const RenderSwapData& frame)
+    {
+        static_cast<ParticlePass&>(*m_particle_pass).processEmitters(frame);
     }
 
     void RenderPipeline::refreshEnvironment(std::optional<bool> enable_fxaa)

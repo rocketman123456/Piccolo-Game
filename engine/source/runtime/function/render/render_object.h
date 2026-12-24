@@ -3,6 +3,7 @@
 #include "runtime/core/math/matrix4.h"
 #include "runtime/function/framework/object/object_id_allocator.h"
 
+#include <memory>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -89,20 +90,29 @@ namespace Piccolo
         bool   isValid() const { return m_go_id != k_invalid_gobject_id && m_part_id != k_invalid_part_id; }
     };
 
+    // Queued frames can outlive the originating component. Never borrow its mutable data.
+    using MeshParts = std::vector<GameObjectPartDesc>;
+    using JointPalette = std::vector<Matrix4x4>;
+
     class GameObjectDesc
     {
     public:
-        GameObjectDesc() : m_go_id(0) {}
-        GameObjectDesc(GObjectID go_id, std::vector<GameObjectPartDesc> parts) :
-            m_go_id(go_id), m_object_parts(std::move(parts))
+        explicit GameObjectDesc(GObjectID id) : m_go_id(id) {}
+        GameObjectDesc(GObjectID id, std::shared_ptr<const MeshParts> parts, const Matrix4x4& model,
+                       std::shared_ptr<const JointPalette> joints) :
+            m_go_id(id), m_parts(std::move(parts)), m_model(model), m_joints(std::move(joints))
         {}
 
-        GObjectID                              getId() const { return m_go_id; }
-        const std::vector<GameObjectPartDesc>& getObjectParts() const { return m_object_parts; }
+        GObjectID getId() const { return m_go_id; }
+        const auto& parts() const { return m_parts; }
+        const auto& joints() const { return m_joints; }
+        Matrix4x4 partTransform(size_t i) const { return m_model * (*m_parts)[i].m_transform_desc.m_transform_matrix; }
 
     private:
-        GObjectID                       m_go_id {k_invalid_gobject_id};
-        std::vector<GameObjectPartDesc> m_object_parts;
+        GObjectID m_go_id;
+        std::shared_ptr<const MeshParts> m_parts;
+        Matrix4x4 m_model;
+        std::shared_ptr<const JointPalette> m_joints;
     };
 } // namespace Piccolo
 

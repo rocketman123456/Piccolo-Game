@@ -13,6 +13,9 @@ layout(set = 0, binding = 5) uniform samplerCube specular_sampler;
 layout(set = 0, binding = 6) uniform highp sampler2D point_lights_shadow;
 layout(set = 0, binding = 7) uniform highp sampler2D directional_light_shadow;
 
+layout(set = 0, binding = 8) uniform highp samplerCube secondary_irradiance;
+layout(set = 0, binding = 9) uniform highp samplerCube secondary_sky;
+#include "atmosphere.h"
 #include "mesh_material.h"
 #include "mesh_lighting.h"
 
@@ -34,5 +37,10 @@ void main()
 
     applyCameraOcclusion();
     highp vec3 Le = surfaceEmission();
-    out_scene_color = vec4(any(greaterThan(Le, vec3(0.0))) ? Le : result_color, 1.0);
+    if (any(greaterThan(Le, vec3(0.0))))
+    {
+        applyEmissionCoverage(environment_params);
+        result_color = Le;
+    }
+    out_scene_color = vec4(aerialPerspective(result_color, in_world_position), 1.0);
 }

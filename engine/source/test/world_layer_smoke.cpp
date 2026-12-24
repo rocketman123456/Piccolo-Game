@@ -162,18 +162,58 @@ namespace
         const auto& submitted = queue.m_game_object_resource_desc;
         check(submitted && submitted->m_game_object_descs.size() == 1 &&
                   submitted->m_game_object_descs.front().getId() == shared->getID() &&
-                  submitted->m_game_object_descs.front()
-                          .getObjectParts()
-                          .at(0)
-                          .m_transform_desc.m_transform_matrix.getTrans()
-                          .x == 15.f &&
+                  submitted->m_game_object_descs.front().partTransform(0).getTrans().x == 15.f &&
                   hit(level, 15) && !hit(level, 12) && queue.m_point_lights.at(0).m_position.x == 15.f,
               "Mesh, rigid body and point light did not commit the same pending pose");
         queue = {};
         level.tick(0.f);
         check(!queue.m_game_object_resource_desc && pose->getPosition().x == 15.f && hit(level, 15),
               "A committed pose reverted or resubmitted on an idle frame");
+        pose->setPosition({16, 0, 0});
+        pose->setPosition({15, 0, 0});
+        pose->setScale(pose->getScale());
+        pose->setRotation(pose->getRotation());
+        level.tick(0.f);
+        check(!queue.m_game_object_resource_desc && hit(level, 15),
+              "Canceled or unchanged writes resubmitted a stationary mesh");
+
+        // Story movement can commit after Render and repeat the same write for the next frame.
         pose->setPosition({12, 0, 0});
+        pose->tick(0.f);
+        pose->setPosition({12, 0, 0});
+        level.tick(0.f);
+        mesh->tick(0.f);
+        check(queue.m_game_object_resource_desc && queue.m_game_object_resource_desc->m_game_object_descs.size() == 1 &&
+                  queue.m_game_object_resource_desc->getNextProcessObject().partTransform(0).getTrans().x == 12.f &&
+                  hit(level, 12),
+              "A late commit was lost or delivered twice");
+    }
+
+    void checkLayerEdits(Level& level)
+    {
+        ObjectInstanceRes instance;
+        instance.m_definition = "tile.object.json";
+        instance.m_instanced_components = {
+            Json::object {{"$typeName", "WorldLayerComponent"}, {"$context", Json::object {{"alternate", true}}}}};
+        const auto id = level.createObject(instance);
+        const auto object = level.getGObjectByID(id).lock();
+        check(object != nullptr, "Cannot add a layered object");
+        auto* mesh = object->tryGetComponent(MeshComponent);
+        level.tick(0.f);
+        check(!mesh->isVisible() && !hit(level, 0), "New object ignored the current layer");
+        object->tryGetComponent(WorldLayerComponent)->m_alternate = false;
+        level.tick(0.f);
+        check(mesh->isVisible() && hit(level, 0), "Changing layer membership did not update visibility and collision");
+        check(level.deleteGObjectByID(id), "Cannot remove a layered object");
+        instance.m_instanced_components.clear();
+        const auto replacement = level.createObject(instance);
+        check(replacement != k_invalid_gobject_id, "Cannot create shared replacement");
+        level.setAlternateLayer(true);
+        level.tick(0.f);
+        check(level.getGObjectByID(replacement).lock()->tryGetComponent(MeshComponent)->isVisible() && hit(level, 0),
+              "A shared replacement inherited the deleted object's layer");
+        check(level.deleteGObjectByID(replacement), "Cannot remove shared replacement");
+        level.setAlternateLayer(false);
         level.tick(0.f);
     }
 
@@ -268,11 +308,7 @@ namespace
         const auto& submitted = queue.m_game_object_resource_desc;
         check(submitted && submitted->m_game_object_descs.size() == 1 &&
                   submitted->m_game_object_descs.front().getId() == object->getID() &&
-                  submitted->m_game_object_descs.front()
-                          .getObjectParts()
-                          .at(0)
-                          .m_transform_desc.m_transform_matrix.getTrans()
-                          .x == 10.f,
+                  submitted->m_game_object_descs.front().partTransform(0).getTrans().x == 10.f,
               "Re-enabled door submitted a stale render transform");
     }
 
@@ -360,7 +396,7 @@ int main()
     ctx.m_physics_manager = std::make_shared<PhysicsManager>();
     ctx.m_physics_manager->initialize();
     // Keep the logic submission queue, without creating a window or GPU backend.
-    ctx.m_render_system = std::make_shared<RenderSystem>();
+    ctx.m_render_system = std::make_shared<RenderSystem>(ctx.m_asset_manager);
     auto& world         = ctx.m_world_manager;
     world               = std::make_shared<WorldManager>();
     world->initialize();
@@ -369,6 +405,7 @@ int main()
     check(level != nullptr, "Layer fixture did not load");
     checkLayer(*level, false);
     checkDeferredMovement(*level);
+    checkLayerEdits(*level);
 
     auto& queue = ctx.m_render_system->getSwapContext().getLogicSwapData();
     queue       = {};

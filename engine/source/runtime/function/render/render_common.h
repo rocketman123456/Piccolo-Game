@@ -4,7 +4,6 @@
 #include "runtime/core/math/vector3.h"
 #include "runtime/core/math/vector4.h"
 
-#include "runtime/function/render/render_type.h"
 #include "interface/rhi.h"
 
 #include <cstddef>
@@ -51,10 +50,17 @@ namespace Piccolo
         uint32_t                    cluster_slices;
         VulkanSceneDirectionalLight scene_directional_light;
         Matrix4x4                   directional_light_proj_view;
+        Matrix4x4                   inverse_proj_view_matrix;
+        Vector4                     ssao_params;
+        Vector4                     wind_params;
+        Vector4                     fog_params;
+        Vector4                     fog_color;
+        Vector4                     environment_params;
+        Vector4                     sky_tint;
     };
 
     // mesh_frame.h appends two uvec4s per light, then the cluster offsets and indices.
-    static_assert(sizeof(MeshPerframeStorageBufferObject) == 208 &&
+    static_assert(sizeof(MeshPerframeStorageBufferObject) == 368 &&
                   offsetof(MeshPerframeStorageBufferObject, scene_directional_light) == 112);
 
     struct VulkanMeshInstance
@@ -132,6 +138,7 @@ namespace Piccolo
         Matrix4x4 proj_view_matrix;
         uint32_t  rt_width;
         uint32_t  rt_height;
+        alignas(16) Vector4 wind_params;
     };
 
     struct MeshInefficientPickPerdrawcallStorageBufferObject
@@ -150,6 +157,7 @@ namespace Piccolo
     struct VulkanMesh
     {
         bool enable_vertex_blending;
+        bool has_wind {false};
 
         uint32_t mesh_vertex_count;
 
@@ -176,25 +184,6 @@ namespace Piccolo
     // material
     struct VulkanPBRMaterial
     {
-        RHIImage*       base_color_texture_image;
-        RHIImageView*   base_color_image_view;
-        VmaAllocation   base_color_image_allocation;
-
-        RHIImage*       metallic_roughness_texture_image;
-        RHIImageView*   metallic_roughness_image_view;
-        VmaAllocation   metallic_roughness_image_allocation;
-
-        RHIImage*       normal_texture_image;
-        RHIImageView*   normal_image_view;
-        VmaAllocation   normal_image_allocation;
-
-        RHIImage*       occlusion_texture_image;
-        RHIImageView*   occlusion_image_view;
-        VmaAllocation   occlusion_image_allocation;
-
-        RHIImage*       emissive_texture_image;
-        RHIImageView*   emissive_image_view;
-        VmaAllocation   emissive_image_allocation;
 
         RHIBuffer*      material_uniform_buffer;
         VmaAllocation   material_uniform_buffer_allocation;

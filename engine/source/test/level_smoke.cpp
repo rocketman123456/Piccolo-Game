@@ -56,7 +56,7 @@ static void checkIndexedMesh(const AssetManager& assets)
         if (!assets.saveAsset(mesh, "test.mesh.json"))
             throw std::logic_error("Cannot create mesh fixture");
         AxisAlignedBox bounds;
-        return RenderResourceBase::loadMeshData({"test.mesh.json"}, bounds);
+        return RenderResourceBase::loadMeshData(assets, {"test.mesh.json"}, bounds);
     };
     const auto  data   = load();
     const auto& buffer = data.m_skeleton_binding_buffer;
@@ -417,7 +417,11 @@ int main()
                   world->getCurrentActivePhysicsScene().lock() == original_scene.lock() && hitsDoor(),
               "Failed reload replaced the active level or physics scene");
     }
+    std::ofstream(root / "empty.object.json") << R"({"components":false})";
     std::ofstream(path) << saved.dump();
+    check(!world->reloadCurrentLevel() && world->getCurrentActiveLevel().lock() == level && hitsDoor(),
+          "Reload reused stale object definitions or replaced the live scene on failure");
+    std::ofstream(root / "empty.object.json") << R"({"components":[{"$typeName":"TransformComponent","$context":{}}]})";
     check(world->reloadCurrentLevel() && original_scene.expired() && level->getObjectIDs().empty() && !level->save(),
           "Successful reload retained stale level state");
     check(!level->registry().valid(door_entity) && !door->tryGetComponent(TransformComponent),
@@ -465,7 +469,7 @@ int main()
               "Failed switch changed the active level, layer or physics");
 
     // Fail after activation, when the new physics scene and emitter IDs already exist.
-    ctx.m_render_system = std::make_shared<RenderSystem>();
+    ctx.m_render_system = std::make_shared<RenderSystem>(ctx.m_asset_manager);
     auto& pending = ctx.m_render_system->getSwapContext().getLogicSwapData();
     pending.addTickParticleEmitter(ParticleEmitterIDAllocator::alloc());
     const auto next_id = ParticleEmitterIDAllocator::nextID();

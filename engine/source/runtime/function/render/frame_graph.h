@@ -49,8 +49,10 @@ namespace Piccolo
         bool                     execute() const;
         void                     resize() const;
         const std::vector<Pass>& passes() const { return m_passes; }
+        const std::vector<FrameResource>& outputs() const { return m_outputs; }
 
     private:
         std::vector<Pass> m_passes;
+        std::vector<FrameResource> m_outputs;
     };
 } // namespace Piccolo

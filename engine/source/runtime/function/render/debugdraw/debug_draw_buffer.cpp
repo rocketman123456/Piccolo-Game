@@ -1,39 +1,55 @@
 #include "debug_draw_buffer.h"
+#include "runtime/function/render/interface/vulkan/vulkan_rhi.h"
 #include <stdexcept>
-#include "runtime/function/global/global_context.h"
-#include "runtime/function/render/render_system.h"
 
 namespace Piccolo
 {
-    void DebugDrawAllocator::initialize(DebugDrawFont* font)
+    void DebugDrawAllocator::initialize(const std::shared_ptr<RHI>& rhi, DebugDrawFont* font)
     { 
-        m_rhi = g_runtime_global_context.m_render_system->getRHI();
+        m_rhi = rhi;
         m_font = font;
         setupDescriptorSet(); 
     }
-    void DebugDrawAllocator::destory()
+    DebugDrawAllocator::~DebugDrawAllocator()
     {
-        clear();
-        unloadMeshBuffer();
+        if (!m_rhi)
+            return;
+        for (uint32_t frame = 0; frame < k_deferred_delete_resource_frame_count; ++frame)
+            flushPendingDelete(frame);
+        for (auto resource : {m_vertex_resource, m_uniform_resource, m_uniform_dynamic_resource,
+                              m_sphere_resource, m_cylinder_resource, m_capsule_resource})
+            release(resource);
+        // The global descriptor pool owns the native sets, not their wrappers.
+        for (auto* set : m_descriptor.descriptor_set)
+            delete static_cast<VulkanDescriptorSet*>(set);
+        if (auto* layout = static_cast<VulkanDescriptorSetLayout*>(m_descriptor.layout))
+        {
+            vkDestroyDescriptorSetLayout(static_cast<VulkanRHI&>(*m_rhi).m_device, layout->getResource(), nullptr);
+            delete layout;
+        }
     }
 
     void DebugDrawAllocator::tick()
     {
-        flushPendingDelete();
         m_current_frame = (m_current_frame + 1) % k_deferred_delete_resource_frame_count;
+        flushPendingDelete(m_current_frame);
     }
 
     RHIBuffer* DebugDrawAllocator::getVertexBuffer(){return m_vertex_resource.buffer;}
     RHIDescriptorSet* &DebugDrawAllocator::getDescriptorSet() { return m_descriptor.descriptor_set[m_rhi->getCurrentFrameIndex()]; }
 
-    size_t DebugDrawAllocator::cacheVertexs(const std::vector<DebugDrawVertex>& vertexs)
+    size_t DebugDrawAllocator::cacheVertexs(std::vector<DebugDrawVertex>& vertices)
     {
-        size_t offset = m_vertex_cache.size();
-        m_vertex_cache.resize(offset + vertexs.size());
-        for (size_t i = 0; i < vertexs.size(); i++)
-        {
-            m_vertex_cache[i + offset] = vertexs[i];
-        }
+        const size_t offset = m_vertex_cache.size();
+        if (vertices.empty())
+            return offset;
+
+        // A collision overlay usually occupies a single batch. Transfer its storage directly.
+        if (offset == 0)
+            m_vertex_cache.swap(vertices);
+        else
+            m_vertex_cache.insert(m_vertex_cache.end(), vertices.begin(), vertices.end());
+        vertices.clear();
         return offset;
     }
     void DebugDrawAllocator::cacheUniformObject(Matrix4x4 proj_view_matrix)
@@ -146,16 +162,21 @@ namespace Piccolo
         }
     }
 
-    void DebugDrawAllocator::flushPendingDelete()
+    void DebugDrawAllocator::release(Resource resource)
     {
-        uint32_t current_frame_to_delete = (m_current_frame + 1) % k_deferred_delete_resource_frame_count;
-        while (!m_deffer_delete_queue[current_frame_to_delete].empty())
+        if (resource.buffer)
+            m_rhi->destroyBuffer(resource.buffer);
+        if (resource.memory)
+            m_rhi->freeMemory(resource.memory);
+    }
+
+    void DebugDrawAllocator::flushPendingDelete(uint32_t frame)
+    {
+        auto& pending = m_deffer_delete_queue[frame];
+        while (!pending.empty())
         {
-            Resource resource_to_delete = m_deffer_delete_queue[current_frame_to_delete].front();
-            m_deffer_delete_queue[current_frame_to_delete].pop();
-            if (resource_to_delete.buffer == nullptr)continue;
-            m_rhi->freeMemory(resource_to_delete.memory);
-            m_rhi->destroyBuffer(resource_to_delete.buffer);
+            release(pending.front());
+            pending.pop();
         }
     }
 
@@ -187,6 +208,8 @@ namespace Piccolo
 
         if (m_rhi->createDescriptorSetLayout(&layoutInfo, m_descriptor.layout) != RHI_SUCCESS)
         {
+            delete static_cast<VulkanDescriptorSetLayout*>(m_descriptor.layout);
+            m_descriptor.layout = nullptr;
             throw std::runtime_error("create debug draw layout");
         }
 
@@ -273,19 +296,6 @@ namespace Piccolo
         m_rhi->updateDescriptorSets(2, descriptor_write, 0, nullptr);
     }
 
-    void DebugDrawAllocator::unloadMeshBuffer()
-    {
-        m_deffer_delete_queue[m_current_frame].push(m_sphere_resource);
-        m_sphere_resource.buffer = nullptr;
-        m_sphere_resource.memory = nullptr;
-        m_deffer_delete_queue[m_current_frame].push(m_cylinder_resource);
-        m_cylinder_resource.buffer = nullptr;
-        m_cylinder_resource.memory = nullptr;
-        m_deffer_delete_queue[m_current_frame].push(m_capsule_resource);
-        m_capsule_resource.buffer = nullptr;
-        m_capsule_resource.memory = nullptr;
-    }
-    
     void DebugDrawAllocator::loadSphereMeshBuffer()
     {
         int32_t param = m_circle_sample_count;

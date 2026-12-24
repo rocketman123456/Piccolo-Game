@@ -11,17 +11,22 @@ namespace Piccolo
     bool AssetManager::loadJson(const std::string& asset_url, Json& asset_json) const
     {
         const auto path = getFullPath(asset_url);
-        std::ifstream file(path);
-        if (!file)
+        std::ifstream file(path, std::ios::binary | std::ios::ate);
+        const std::streamsize size = file.tellg();
+        if (size < 0)
         {
             LOG_ERROR("Cannot open {}", path.generic_string());
             return false;
         }
 
-        std::ostringstream buffer;
-        buffer << file.rdbuf();
+        std::string buffer(static_cast<size_t>(size), '\0');
+        if (!file.seekg(0) || !file.read(buffer.data(), size))
+        {
+            LOG_ERROR("Cannot read {}", path.generic_string());
+            return false;
+        }
         std::string error;
-        asset_json = Json::parse(buffer.str(), error);
+        asset_json = Json::parse(buffer, error);
         if (!error.empty())
         {
             LOG_ERROR("Cannot parse {} ({})", asset_url, error);

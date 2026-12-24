@@ -14,6 +14,7 @@ namespace Piccolo
         struct VulkanMeshVertexPostition
         {
             Vector3 position;
+            float   wind;
         };
 
         struct VulkanMeshVertexVaryingEnableBlending
@@ -53,7 +54,7 @@ namespace Piccolo
             // position
             attribute_descriptions[0].binding  = 0;
             attribute_descriptions[0].location = 0;
-            attribute_descriptions[0].format   = RHI_FORMAT_R32G32B32_SFLOAT;
+            attribute_descriptions[0].format   = RHI_FORMAT_R32G32B32A32_SFLOAT;
             attribute_descriptions[0].offset   = offsetof(VulkanMeshVertexPostition, position);
 
             // varying blending

@@ -14,21 +14,20 @@ namespace Piccolo
     {
     public:
         DebugDrawManager() {};
-        void initialize();
-        void setupPipelines();
+        void initialize(const std::shared_ptr<RHI>& rhi, const std::filesystem::path& font_path);
         void preparePassData(std::shared_ptr<RenderResourceBase> render_resource);
-        void destory();
         void clear();
         void tick(float delta_time);
         void updateAfterRecreateSwapchain();
         DebugDrawGroup* tryGetOrCreateDebugDrawGroup(const std::string& name);
         
+        void drawCollisions(const DebugDrawPipelineBase& lines, const DebugDrawPipelineBase& faces);
         void draw(uint32_t current_swapchain_image_index);
-        ~DebugDrawManager() { destory(); }
+        ~DebugDrawManager();
 
     private:
         void swapDataToRender();
-        bool prepareDrawBuffer();
+        void prepareDrawBuffer();
         void drawPointLineTriangleBox(uint32_t current_swapchain_image_index);
         void drawWireFrameObject(uint32_t current_swapchain_image_index);
         
@@ -41,8 +40,9 @@ namespace Piccolo
         DebugDrawContext m_debug_draw_context;
 
         DebugDrawGroup m_debug_draw_group_for_render;
+        std::vector<DebugDrawVertex> m_staging_vertices;
 
-        DebugDrawFont* m_font = nullptr;
+        DebugDrawFont m_font;
 
         Matrix4x4 m_proj_view_matrix;
         
@@ -60,6 +60,8 @@ namespace Piccolo
         size_t m_no_depth_test_triangle_end_offset;
         size_t m_text_start_offset;
         size_t m_text_end_offset;
+        size_t m_collision_faces_offset {};
+        size_t m_collision_end_offset {};
     };
 
 }

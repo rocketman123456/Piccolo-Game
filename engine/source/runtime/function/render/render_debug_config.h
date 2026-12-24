@@ -1,8 +1,13 @@
+#pragma once
+
 namespace Piccolo
 {
     class RenderDebugConfig
     {
     public:
+        enum class Collisions { Off, Wireframe, Solid };
+        Collisions collisions {Collisions::Off};
+
         struct Animation
         {
             bool show_skeleton = false;

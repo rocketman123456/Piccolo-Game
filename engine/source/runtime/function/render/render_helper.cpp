@@ -103,25 +103,26 @@ namespace Piccolo
 
         // Fit the whole level in a fixed light basis. Off-camera meshes can cast
         // onto visible receivers, and camera motion must leave static shadows fixed.
-        AxisAlignedBox bounds;
+        BoundingBox bounds;
         for (const auto& entity : scene.m_render_entities)
         {
-            const auto& lo = entity.m_bounding_box.getMinCorner();
-            const auto& hi = entity.m_bounding_box.getMaxCorner();
+            const auto& lo = entity.localBounds().getMinCorner();
+            const auto& hi = entity.localBounds().getMaxCorner();
             if (lo.x > hi.x || lo.y > hi.y || lo.z > hi.z)
                 continue;
 
-            const auto box = BoundingBoxTransform({lo, hi}, view * entity.m_model_matrix);
+            const auto& model = entity.modelMatrix();
+            const auto box = BoundingBoxTransform({lo, hi}, model.isAffine() ? view.concatenateAffine(model) : view * model);
             if (!std::isfinite(box.min_bound.squaredLength()) || !std::isfinite(box.max_bound.squaredLength()))
                 continue;
-            bounds.merge(box.min_bound);
-            bounds.merge(box.max_bound);
+            bounds.merge(box);
         }
 
         // Round the footprint outwards and leave four texels for filtering and
         // snapping. Minimum extents also cover empty, flat and point-sized scenes.
-        const Vector3 center = bounds.getCenter();
-        const Vector3 half   = bounds.getHalfExtent();
+        const bool empty = bounds.min_bound.x > bounds.max_bound.x;
+        const Vector3 center = empty ? Vector3::ZERO : 0.5f * (bounds.min_bound + bounds.max_bound);
+        const Vector3 half   = empty ? Vector3::ZERO : center - bounds.min_bound;
         const float radius   = std::ceil(std::max({0.5f, half.x, half.y}) * 4.f) * 0.25f;
         const float texel    = 2.f * radius / (s_directional_light_shadow_map_dimension - 8);
         const float extent   = radius + 4.f * texel;

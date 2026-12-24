@@ -68,10 +68,7 @@ namespace Piccolo
 
         virtual RHIRenderPass*                       getRenderPass() const;
         virtual std::vector<RHIImageView*>           getFramebufferImageViews() const;
-        virtual std::vector<RHIDescriptorSetLayout*> getDescriptorSetLayouts() const;
 
         static VisiableNodes m_visiable_nodes;
-
-    private:
     };
 } // namespace Piccolo

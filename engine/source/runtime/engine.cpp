@@ -112,6 +112,8 @@ namespace Piccolo
         g_runtime_global_context.m_world_manager->tick(delta_time);
         if (m_after_world_tick)
             m_after_world_tick(delta_time);
+        // Game callbacks can move actors, restore a save or replace the entire level.
+        g_runtime_global_context.m_world_manager->drawDebug();
     }
 
     bool PiccoloEngine::rendererTick(float delta_time)

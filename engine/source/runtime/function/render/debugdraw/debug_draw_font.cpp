@@ -1,4 +1,9 @@
 #include "debug_draw_font.h"
+#include "runtime/function/render/render_asset_image.h"
+
+#include <fstream>
+#include <stdexcept>
+#include <vector>
 
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -9,49 +14,29 @@
 
 namespace Piccolo
 {
-    void DebugDrawFont::loadFont()
+    void DebugDrawFont::initialize(RHI& rhi, const std::filesystem::path& path)
     {
-        std::string str = g_runtime_global_context.m_config_manager->getEditorFontPath().string();
-        const char* fontFilePath = str.c_str();
-        FILE* fontFile = fopen(fontFilePath, "rb");
-        if (fontFile == NULL)
-        {
-            std::runtime_error("debug draw cannot open font.ttf");
-        }
-        fseek(fontFile, 0, SEEK_END);
-        uint64_t size = ftell(fontFile);
-        fseek(fontFile, 0, SEEK_SET);
+        std::ifstream file(path, std::ios::binary | std::ios::ate);
+        const std::streamsize size = file.tellg();
+        if (size < 12)
+            throw std::runtime_error("Cannot read debug font: " + path.string());
+        std::vector<unsigned char> fontBuffer(size);
+        file.seekg(0);
+        stbtt_fontinfo fontInfo {};
+        if (!file.read(reinterpret_cast<char*>(fontBuffer.data()), size) || !stbtt_InitFont(&fontInfo, fontBuffer.data(), 0))
+            throw std::runtime_error("Invalid debug font: " + path.string());
 
-        stbtt_fontinfo fontInfo;
-        unsigned char* fontBuffer = (unsigned char*)calloc(size, sizeof(unsigned char));
-        fread(fontBuffer, size, 1, fontFile);
-        fclose(fontFile);
-        
-        if (!stbtt_InitFont(&fontInfo, fontBuffer, 0))
-        {
-            std::runtime_error("debug draw stb init font failed\n");
-        }
-
-        unsigned char* bitmap = (unsigned char*)calloc(m_bitmap_w * m_bitmap_h, sizeof(unsigned char));
-
+        std::vector<unsigned char> bitmap(m_bitmap_w * m_bitmap_h);
         float pixels = m_singleCharacterHeight - 2;
         float scale = stbtt_ScaleForPixelHeight(&fontInfo, pixels);
 
-        int c_x1, c_y1, c_x2, c_y2;
-        int ascent = 0;
-        int descent = 0;
-        int lineGap = 0;
-        stbtt_GetFontVMetrics(&fontInfo, &ascent, &descent, &lineGap);
+        int ascent;
+        stbtt_GetFontVMetrics(&fontInfo, &ascent, nullptr, nullptr);
         ascent = roundf(ascent * scale);
-        descent = roundf(descent * scale);
-        
-
-        int x = 0;
         for (unsigned char character = m_range_l; character <= m_range_r; character++)
         {
-            int advanceWidth = 0;
-            int leftSideBearing = 0;
-            stbtt_GetCodepointHMetrics(&fontInfo, (unsigned char)character, &advanceWidth, &leftSideBearing);
+            int leftSideBearing;
+            stbtt_GetCodepointHMetrics(&fontInfo, character, nullptr, &leftSideBearing);
 
             int c_x1, c_y1, c_x2, c_y2;
             stbtt_GetCodepointBitmapBox(&fontInfo, character, scale, scale, &c_x1, &c_y1, &c_x2, &c_y2);
@@ -59,29 +44,24 @@ namespace Piccolo
             int y = ascent + c_y1 - 2;
             int byteOffset = roundf(leftSideBearing * scale) + (character - m_range_l) % m_numOfCharacterInOneLine * m_singleCharacterWidth + ((character - m_range_l)/ m_numOfCharacterInOneLine * m_singleCharacterHeight + y) * m_bitmap_w;
             
-            stbtt_MakeCodepointBitmap(&fontInfo, bitmap + byteOffset, c_x2 - c_x1, c_y2 - c_y1, m_bitmap_w, scale, scale, character);
-
-            x += roundf(advanceWidth * scale);
-
-            int kern;
-            kern = stbtt_GetCodepointKernAdvance(&fontInfo, character, (unsigned char)(character + 1));
-            x += roundf(kern * scale);
-
+            const int width = c_x2 - c_x1;
+            const int height = c_y2 - c_y1;
+            if (width <= 0 || height <= 0)
+                continue;
+            if (byteOffset < 0 || byteOffset + (height - 1) * m_bitmap_w + width > m_bitmap_w * m_bitmap_h)
+                throw std::runtime_error("Glyph exceeds debug font atlas: " + path.string());
+            stbtt_MakeCodepointBitmap(&fontInfo, bitmap.data() + byteOffset, width, height, m_bitmap_w, scale, scale, character);
         }
-        std::vector<float> imageData(m_bitmap_w * m_bitmap_h);
-        for (int i = 0; i < m_bitmap_w * m_bitmap_h; i++)
-        {
-            imageData[i] = static_cast<float>(*(bitmap + i))/255.0f;
-        }
-        
-        std::shared_ptr<RHI> rhi = g_runtime_global_context.m_render_system->getRHI();
-        rhi->createGlobalImage(m_font_image, m_font_imageView, m_allocation, m_bitmap_w, m_bitmap_h, imageData.data(), RHIFormat::RHI_FORMAT_R32_SFLOAT);
+        std::vector<float> imageData(bitmap.size());
+        for (size_t i = 0; i < bitmap.size(); ++i)
+            imageData[i] = bitmap[i] / 255.0f;
 
-        free(fontBuffer);
-        free(bitmap);
+        rhi.createGlobalImage(m_font_image, m_font_imageView, m_allocation, m_bitmap_w, m_bitmap_h,
+                              imageData.data(), RHIFormat::RHI_FORMAT_R32_SFLOAT);
+        m_rhi = &rhi;
     }
 
-    void DebugDrawFont::getCharacterTextureRect(const unsigned char character, float &x1, float &y1, float &x2, float &y2)
+    void DebugDrawFont::getCharacterTextureRect(unsigned char character, float& x1, float& y1, float& x2, float& y2) const
     {
         if (character >= m_range_l && character <= m_range_r)
         {
@@ -97,17 +77,11 @@ namespace Piccolo
         }
     }
 
-    void DebugDrawFont::inialize()
+    DebugDrawFont::~DebugDrawFont()
     {
-        loadFont();
-    }
-
-    void DebugDrawFont::destroy()
-    {
-        std::shared_ptr<RHI> rhi = g_runtime_global_context.m_render_system->getRHI();
-        rhi->freeMemory(m_font_imageMemory);
-        rhi->destroyImageView(m_font_imageView);
-        rhi->destroyImage(m_font_image);
+        if (!m_rhi)
+            return;
+        destroyAssetImage(static_cast<VulkanRHI&>(*m_rhi), m_font_image, m_font_imageView, m_allocation);
     }
 
     RHIImageView* DebugDrawFont::getImageView() const

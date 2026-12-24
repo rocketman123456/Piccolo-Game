@@ -32,7 +32,7 @@ namespace Piccolo
 
         // Hit-test the projected shafts and rings with a tolerance in logical pixels.
         // This also works when a ray through the cursor is parallel to an axis plane.
-        const auto matrix = m_camera->getPersProjMatrix() * m_camera->getLookAtMatrix() * axis->m_model_matrix;
+        const auto matrix = m_camera->getPersProjMatrix() * m_camera->getLookAtMatrix() * axis->modelMatrix();
         auto project = [&](const Vector3& point) -> std::optional<Vector2> {
             const Vector4 clip = matrix * Vector4(point, 1.f);
             if (clip.w <= 0.001f)
@@ -135,9 +135,10 @@ namespace Piccolo
         }
 
         const auto& transform = pose->getAuthoredTransform();
-        axis->m_model_matrix = Matrix4x4::getTrans(transform.m_position);
+        auto model = Matrix4x4::getTrans(transform.m_position);
         if (m_axis_mode == EditorAxisMode::ScaleMode)
-            axis->m_model_matrix = axis->m_model_matrix * Matrix4x4(transform.m_rotation);
+            model = model * Matrix4x4(transform.m_rotation);
+        axis->setModelMatrix(model);
         g_editor_global_context.m_render_system->setVisibleAxis(*axis);
     }
 

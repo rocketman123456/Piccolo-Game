@@ -29,7 +29,8 @@ namespace Piccolo
         static constexpr uint8_t MOVING     = 5;
         static constexpr uint8_t DEBRIS     = 6; // Example: Debris collides only with NON_MOVING
         static constexpr uint8_t SENSOR     = 7; // Sensors only collide with MOVING objects
-        static constexpr uint8_t NUM_LAYERS = 8;
+        static constexpr uint8_t RESIDENT   = 8; // Kinematic obstacles for character casts only
+        static constexpr uint8_t NUM_LAYERS = 9;
     }; // namespace Layers
 
     /// Broadphase layers

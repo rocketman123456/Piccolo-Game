@@ -1,4 +1,6 @@
 #include "runtime/function/render/frame_graph.h"
+#include "runtime/function/render/debugdraw/debug_draw_pipeline.h"
+#include "runtime/function/render/graph_snapshot.h"
 #include "runtime/function/render/passes/main_camera_graph.h"
 #include "runtime/function/render/passes/particle_pass.h"
 #include "runtime/function/render/passes/pick_pass.h"
@@ -52,6 +54,10 @@ static void checkCamera(bool fxaa)
          {_main_camera_pass_gbuffer_b, _main_camera_pass_gbuffer_c, _main_camera_pass_post_process_buffer_even})
         check(!graph.stored(slot) && (graph.usage(slot) & RHI_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT),
               "Pixel-local intermediate attachments should be transient");
+    const auto overlays = sceneColorSubpass(graph);
+    check(overlays < graph.subpass(_main_camera_subpass_ui) &&
+              graph.passes()[overlays].colors.at(0) == scene && !desc[overlays].pDepthStencilAttachment,
+          "Collision rendering must blend into exported scene color before UI, without writing depth");
     const auto& ui = desc.at(graph.subpass(_main_camera_subpass_ui));
     check(ui.preserveAttachmentCount == 1 && ui.pPreserveAttachments && ui.pPreserveAttachments[0] == scene,
           "UI pass did not preserve the final scene");
@@ -84,12 +90,21 @@ static void checkCamera(bool fxaa)
               (edge(graph, forward, RHI_SUBPASS_EXTERNAL).dstAccessMask & RHI_ACCESS_TRANSFER_READ_BIT),
           "Particle transfers must follow the final normal and depth accesses");
     const auto* z = desc.at(graph.subpass(base)).pDepthStencilAttachment;
+    const auto& sample_depth = edge(graph, base, deferred);
     check(z && z->attachment == _main_camera_pass_depth && graph.input(deferred, 3) == z->attachment &&
-              (edge(graph, base, deferred).srcAccessMask & RHI_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT),
-          "Deferred lighting must read depth from the base pass");
+              (graph.usage(_main_camera_pass_depth) & RHI_IMAGE_USAGE_SAMPLED_BIT) &&
+              !desc.at(graph.subpass(deferred)).pDepthStencilAttachment &&
+              (sample_depth.srcAccessMask & RHI_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT) &&
+              (sample_depth.dstAccessMask & RHI_ACCESS_INPUT_ATTACHMENT_READ_BIT) &&
+              (sample_depth.dstAccessMask & RHI_ACCESS_SHADER_READ_BIT) &&
+              !(sample_depth.dependencyFlags & RHI_DEPENDENCY_BY_REGION_BIT),
+          "Deferred lighting must sample neighboring depths after base writes without depth feedback");
     const auto& depth    = edge(graph, base, forward);
     const auto& lighting = desc.at(graph.subpass(forward));
-    check((edge(graph, deferred, forward).srcAccessMask & RHI_ACCESS_INPUT_ATTACHMENT_READ_BIT) &&
+    const auto& resume_depth = edge(graph, deferred, forward);
+    check((resume_depth.srcAccessMask & RHI_ACCESS_SHADER_READ_BIT) &&
+              (resume_depth.dstAccessMask & RHI_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT) &&
+              !(resume_depth.dependencyFlags & RHI_DEPENDENCY_BY_REGION_BIT) &&
               (depth.srcAccessMask & RHI_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT) &&
               (depth.dstAccessMask & RHI_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT) &&
               (depth.dstAccessMask & RHI_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT) &&
@@ -180,6 +195,41 @@ static void checkFrame()
     executed.clear();
     resized.clear();
     const FrameGraph pick(passes, {R::PickResult});
+    const auto ids = PickPass::makeGraph();
+    for (bool compiled : {false, true})
+    {
+        const auto camera = makeMainCameraGraph(compiled);
+        for (bool enabled : {false, true})
+        {
+            const auto text = graphSnapshotJson(frame, pick, camera, ids, {true, enabled, false, true}).dump();
+            std::string error;
+            const auto snapshot = json11::Json::parse(text, error);
+            const auto& display = snapshot["frames"]["display"];
+            const auto& picking = snapshot["frames"]["picking"];
+            check(error.empty() && display["outputs"][1] == "NextParticles" &&
+                      display["passes"][0]["name"] == "acquire" && display["passes"][1]["resize"].bool_value() &&
+                      display["edges"][0]["resource"] == "AcquiredImage" &&
+                      picking["passes"].array_items().size() == 2 && picking["edges"][0]["from"] == 0 &&
+                      picking["edges"][0]["to"] == 1 && picking["edges"][0]["resource"] == "PickIds",
+                  "Snapshot lost frame ordering or mixed picking with presentation");
+            const auto& graph = snapshot["renderGraphs"]["camera"];
+            check(snapshot["settings"]["fxaa"] == (!compiled ? "pruned" : enabled ? "enabled" : "bypass") &&
+                      graph["exports"]["SceneColor"] == (compiled ? 3 : 5) &&
+                      graph["passes"][compiled ? 6 : 5]["name"] == "UI" &&
+                      graph["dependencies"].array_items().size() == camera.dependencies().size(),
+                  "Snapshot confused dynamic bypass with pruning or lost the exported color slot");
+            bool loaded = false, sampled = false, external = false;
+            for (const auto& input : graph["edges"].array_items())
+            {
+                loaded |= input["access"] == "load" && input["slot"] == 3 && input["from"] == 1;
+                sampled |= input["access"] == "sample" && input["slot"] == 5 && input["to"] == 5;
+            }
+            for (const auto& dep : graph["dependencies"].array_items())
+                external |= dep["to"] == "external" && dep["dstAccess"].int_value() & RHI_ACCESS_TRANSFER_READ_BIT;
+            check(loaded && sampled == compiled && external, "Lost an image version or an external transfer");
+        }
+    }
+    check(executed.empty() && resized.empty(), "Snapshot ran frame callbacks");
     pick.resize();
     check(resized == Trace {"pick"} && pick.execute() && executed == Trace {"pick", "readback"},
           "Picking unexpectedly depends on the display frame");
@@ -243,6 +293,12 @@ int main()
     checkParticles();
     checkCamera(false);
     checkCamera(true);
+    const auto docked = collisionScissor({119.5f, 40, 540, 360, 0, 1}, {800, 600});
+    const auto clipped = collisionScissor({-8, 512, 512, 256, 0, 1}, {800, 600});
+    const auto hidden = collisionScissor({850, 0, 50, 200, 0, 1}, {800, 600});
+    check(docked.offset.x == 120 && docked.offset.y == 40 && docked.extent.width == 539 && docked.extent.height == 360 &&
+              clipped.offset.x == 0 && clipped.extent.width == 504 && clipped.extent.height == 88 && !hidden.extent.width,
+          "Collision scissor escaped the scene viewport or framebuffer");
     const auto pick = PickPass::makeGraph();
     const auto targets =
         pick.describeTargets({{RHI_FORMAT_R32_UINT, RHI_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL},

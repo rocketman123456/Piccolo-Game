@@ -1,8 +1,9 @@
 #pragma once
 
 #include "runtime/core/math/vector2.h"
-#include "runtime/function/render/render_pass.h"
+#include "runtime/function/render/mesh_draw_list.h"
 #include "runtime/function/render/render_graph.h"
+#include "runtime/function/render/render_pass.h"
 
 namespace Piccolo
 {
@@ -18,6 +19,7 @@ namespace Piccolo
     public:
         PickPass() : RenderPass(), m_graph(makeGraph()) {}
         static RenderGraph makeGraph();
+        const RenderGraph& graph() const { return m_graph; }
         ~PickPass();
         PickPass(const PickPass&)            = delete;
         PickPass& operator=(const PickPass&) = delete;
@@ -42,6 +44,7 @@ namespace Piccolo
         void beginCommands();
         void submitAndWait();
 
+        MeshDrawList                                   m_draws;
         const RenderGraph                              m_graph;
         MeshInefficientPickPerframeStorageBufferObject m_camera {};
         RHIViewport                                    m_drawn_viewport {};

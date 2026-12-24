@@ -26,6 +26,7 @@ namespace Piccolo
         bool blocked() const { return m_blocked; }
 
     private:
+        friend class InteractionSystem;
         Vector3 m_origin;
         float m_idle_seconds {0.f};
         float m_progress {0.f};

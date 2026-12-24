@@ -121,6 +121,9 @@ namespace Piccolo
                         scene->onGObjectSelected(id);
                         if (ImGui::MenuItem("Frame selection", "F", false, g_is_editor_mode))
                             scene->focusSelection();
+                        if (assetTool && assetTool->supports(*object) &&
+                            ImGui::MenuItem(assetTool->title(), nullptr, false, g_is_editor_mode))
+                            assetTool->openAsset(object->getDefinition());
                         if (ImGui::MenuItem("Delete", "Del", false, g_is_editor_mode && active->canDeleteGObject(id)))
                             requestDelete();
                         ImGui::EndPopup();
@@ -356,6 +359,9 @@ namespace Piccolo
                         addObject(node);
                     else if (is_level && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
                         requestLevel(node.m_file_path);
+                    else if (g_is_editor_mode && assetTool && node.m_file_type == assetTool->assetType() &&
+                             ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                        assetTool->openAsset(node.m_file_path);
                 }
                 ImGui::SetItemTooltip("%s%s", node.m_file_path.c_str(),
                                       object ? "\nDouble-click to add to scene" :
