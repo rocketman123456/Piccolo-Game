@@ -1,7 +1,7 @@
 #pragma once
 
 #include "editor/include/editor_file_service.h"
-#include "editor/include/editor_history.h"
+#include "editor/include/scene_history.h"
 #include "runtime/function/ui/window_ui.h"
 
 #include <string>
@@ -61,11 +61,13 @@ namespace Piccolo
         void togglePlay();
         bool save(bool publish);
         void requestDelete();
-        void replay(bool redo);
+        bool replay(bool redo);
+        void drawHistory();
+        void smokeEdit();
         void addObject(const EditorFileNode& node);
         void notify(std::string message, bool error = false);
         void runSmokeStep();
-        bool modified() const { return m_other_changes || m_history.modified(); }
+        bool modified() const { return m_history.modified(); }
 
         std::string      m_ini_path;
         Layout           m_layout {Layout::Saved};
@@ -79,8 +81,8 @@ namespace Piccolo
         char             m_level_search[128] {};
         Confirm          m_confirm {Confirm::None};
         bool             m_exit_confirmed {};
-        TransformHistory m_history;
-        bool             m_replaying {}, m_other_changes {};
+        SceneHistory     m_history;
+        bool             m_show_history {};
         std::string      m_status;
         bool             m_error {};
         double           m_status_until {};

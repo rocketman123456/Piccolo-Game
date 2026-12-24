@@ -163,16 +163,6 @@ namespace Piccolo
         setAxisHidden(false);
     }
 
-    bool EditorSceneManager::onDeleteSelectedGObject()
-    {
-        auto level = g_runtime_global_context.m_world_manager->getCurrentActiveLevel().lock();
-        if (!g_is_editor_mode || !level || !level->deleteGObjectByID(m_selected_gobject_id))
-            return false;
-
-        onGObjectSelected(k_invalid_gobject_id);
-        return true;
-    }
-
     bool EditorSceneManager::focusSelection()
     {
         const auto object = getSelectedGObject().lock();

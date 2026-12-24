@@ -49,7 +49,7 @@ namespace Piccolo
         m_physics_scene.reset();
     }
 
-    std::shared_ptr<GObject> Level::stageObject(const ObjectInstanceRes& instance)
+    std::shared_ptr<GObject> Level::stageObject(const ObjectInstanceRes& instance, std::size_t index)
     {
         const auto entity   = m_registry->create();
         auto       object   = std::make_shared<GObject>(m_registry, entity);
@@ -69,15 +69,29 @@ namespace Piccolo
             return {};
         }
         m_registry->emplace<ObjectRecord>(entity, object->getID(), object);
-        m_object_ids.push_back(object->getID());
+        const auto position = m_object_ids.begin() + index;
         if (m_registry->all_of<PointLightComponent>(entity))
-            m_point_light_entities.push_back(entity);
+        {
+            // Count only the suffix so appending during level load stays constant time.
+            const auto following = std::count_if(position, m_object_ids.end(), [this](GObjectID id) {
+                return m_registry->all_of<PointLightComponent>(static_cast<entt::entity>(id));
+            });
+            m_point_light_entities.insert(m_point_light_entities.end() - following, entity);
+        }
+        m_object_ids.insert(position, object->getID());
         return object;
     }
 
     GObjectID Level::createObject(const ObjectInstanceRes& instance)
     {
-        auto object = stageObject(instance);
+        return insertObject(instance, m_object_ids.size());
+    }
+
+    GObjectID Level::insertObject(const ObjectInstanceRes& instance, std::size_t index)
+    {
+        if (index > m_object_ids.size())
+            return k_invalid_gobject_id;
+        auto object = stageObject(instance, index);
         if (!object)
             return k_invalid_gobject_id;
         object->activateComponents();
@@ -115,7 +129,7 @@ namespace Piccolo
         m_object_ids.reserve(level_res.m_objects.size());
         for (const auto& instance : level_res.m_objects)
         {
-            auto object = stageObject(instance);
+            auto object = stageObject(instance, m_object_ids.size());
             if (object && object->tryGetComponent(TransformComponent) && !object->getName().empty())
                 targets.emplace(object->getName(), object);
         }

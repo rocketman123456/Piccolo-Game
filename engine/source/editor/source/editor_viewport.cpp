@@ -161,6 +161,26 @@ namespace Piccolo
         ImGui::End();
     }
 
+    void EditorUI::smokeEdit()
+    {
+        auto active = g_runtime_global_context.m_world_manager->getCurrentActiveLevel().lock();
+        auto* scene = g_editor_global_context.m_scene_manager;
+        for (auto id : active->getObjectIDs())
+        {
+            auto object = active->getGObjectByID(id).lock();
+            if (auto* pose = object->tryGetComponent(TransformComponent))
+            {
+                scene->onGObjectSelected(id);
+                auto value = pose->getAuthoredTransform();
+                value.m_position.x += .5f;
+                scene->applyTransform(value);
+                m_history.finish();
+                return;
+            }
+        }
+        m_smoke_passed = false;
+    }
+
     void EditorUI::runSmokeStep()
     {
         auto  level  = g_runtime_global_context.m_world_manager->getCurrentActiveLevel().lock();
@@ -268,7 +288,7 @@ namespace Piccolo
             if (m_smoke_frame == 46)
             {
                 m_smoke_passed &= modified() && m_confirm == Confirm::None && !glfwWindowShouldClose(window);
-                m_other_changes = false;
+                m_smoke_passed &= replay(false) && !modified();
                 m_smoke_complete = true;
                 glfwSetWindowShouldClose(window, true);
             }
@@ -290,7 +310,7 @@ namespace Piccolo
         // shortcut, searchable picker and Enter key. Never write a level in smoke mode.
         if (m_smoke_frame == 47)
         {
-            m_other_changes = true;
+            smokeEdit();
             requestLevel(m_smoke_origin);
             m_smoke_passed &= m_confirm == Confirm::SwitchLevel && !m_load_pending;
         }
@@ -300,7 +320,7 @@ namespace Piccolo
         {
             m_smoke_passed &= modified() && m_confirm == Confirm::None && m_target_level.empty() &&
                               !m_load_pending && level->getLevelResUrl() == m_smoke_target;
-            m_other_changes = false;
+            m_smoke_passed &= replay(false) && !modified();
             io.AddKeyEvent(io.ConfigMacOSXBehaviors ? ImGuiMod_Super : ImGuiMod_Ctrl, true);
             io.AddKeyEvent(ImGuiKey_O, true);
         }

@@ -32,7 +32,6 @@ namespace Piccolo
         std::weak_ptr<GObject> getSelectedGObject() const;
         RenderEntity* getAxisMeshByType(EditorAxisMode axis_mode);
         void onGObjectSelected(GObjectID selected_gobject_id);
-        bool onDeleteSelectedGObject();
         bool focusSelection();
         void applyTransform(const Transform& value);
         std::function<void(GObjectID, const Transform&, const Transform&)> onTransformEdited;

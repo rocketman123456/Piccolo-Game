@@ -1,4 +1,5 @@
 #include "editor/include/editor_ui.h"
+#include "editor/include/animation_edit.h"
 #include "editor/include/editor_global_context.h"
 #include "editor/include/editor_scene_manager.h"
 #include "editor/include/editor_widgets.h"
@@ -165,29 +166,32 @@ namespace Piccolo
         drawPlayback(animation);
         const auto& res = animation.resource();
         const auto& state = res.blend_state;
-        auto apply = [&](BlendState edited, bool locomotion) {
+        auto commit = [&](const char* label, unsigned gesture, AnimationEdit edit) {
             std::string error;
-            if (animation.setBlend(std::move(edited), locomotion, error))
-                m_other_changes = true;
-            else
+            if (!edit.apply(animation, true, error))
+            {
                 notify(error, true);
+                return;
+            }
+            const auto id = g_editor_global_context.m_scene_manager->getSelectedObjectID();
+            m_history.record(m_history.target(id), label, gesture, std::move(edit));
+        };
+        auto blend = [&](const char* label, BlendState edited, bool locomotion) {
+            commit(label, 0, {AnimationEdit::Blend {{state, res.locomotion}, {std::move(edited), locomotion}}});
         };
         ImGui::Spacing();
         ImGui::SeparatorText("Instance settings");
         bool locomotion = animation.locomotionEnabled();
         ImGui::BeginDisabled(state.clip_count != 3);
         if (ImGui::Checkbox("Locomotion", &locomotion))
-            apply(state, locomotion);
+            blend("Locomotion", state, locomotion);
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             ImGui::SetTooltip("Requires exactly three layers: idle, walk, run. Walk and run share their phase.");
         float start = res.frame_position;
         ImGui::SetNextItemWidth(-1);
         if (ImGui::SliderFloat("##start", &start, 0.f, 1.f, "Start   %.3f", ImGuiSliderFlags_AlwaysClamp))
-        {
-            animation.setStartPosition(start);
-            m_other_changes = true;
-        }
+            commit("Animation start", ImGui::GetItemID(), {AnimationEdit::Start {res.frame_position, start}});
         ImGui::SetItemTooltip("Saved start position, added to each layer's offset");
         for (int i = 0; i < state.clip_count; ++i)
         {
@@ -223,7 +227,7 @@ namespace Piccolo
                             {
                                 auto edited = state;
                                 (edited.*field)[i] = file->m_file_path;
-                                apply(std::move(edited), locomotion);
+                                blend(label, std::move(edited), locomotion);
                                 ImGui::PopID();
                                 break;
                             }
@@ -237,19 +241,25 @@ namespace Piccolo
                     ImGui::PopID();
                 };
                 picker("Clip", "animation_clip", &BlendState::blend_clip_file_path);
-                float seconds = state.blend_clip_file_length[i];
-                float weight = state.blend_weight[i];
-                float offset = state.blend_ratio[i];
+                AnimationEdit::Timing::Values timing {state.blend_clip_file_length[i], state.blend_weight[i], state.blend_ratio[i]};
+                auto updateTiming = [&](const char* label) {
+                    const AnimationEdit::Timing::Values before {
+                        state.blend_clip_file_length[i], state.blend_weight[i], state.blend_ratio[i]};
+                    commit(label, ImGui::GetItemID(), {AnimationEdit::Timing {i, before, timing}});
+                };
                 ImGui::PushItemWidth(-1);
-                bool changed = ImGui::DragFloat("##duration", &seconds, .01f, .001f, 3600.f, "Duration   %.3f s", ImGuiSliderFlags_AlwaysClamp);
-                changed |= ImGui::DragFloat("##weight", &weight, .01f, 0.f, 100.f, "Weight   %.2f", ImGuiSliderFlags_AlwaysClamp);
+                if (ImGui::DragFloat("##duration", &timing.duration, .01f, .001f, 3600.f, "Duration   %.3f s", ImGuiSliderFlags_AlwaysClamp))
+                    updateTiming("Layer duration");
+                if (ImGui::DragFloat("##weight", &timing.weight, .01f, 0.f, 100.f, "Weight   %.2f", ImGuiSliderFlags_AlwaysClamp))
+                    updateTiming("Layer weight");
                 if (!locomotion || i != 2)
-                    changed |= ImGui::SliderFloat("##offset", &offset, 0.f, 1.f, "Offset   %.3f", ImGuiSliderFlags_AlwaysClamp);
+                {
+                    if (ImGui::SliderFloat("##offset", &timing.offset, 0.f, 1.f, "Offset   %.3f", ImGuiSliderFlags_AlwaysClamp))
+                        updateTiming("Layer offset");
+                }
                 else
                     ImGui::TextDisabled("Offset synced to Walk");
                 ImGui::PopItemWidth();
-                if (changed && animation.setLayerTiming(i, seconds, weight, offset))
-                    m_other_changes = true;
                 if (ImGui::TreeNode("Binding"))
                 {
                     ImGui::TextWrapped("%s", res.skeleton_file_path.c_str());
@@ -268,7 +278,7 @@ namespace Piccolo
                     {
                         auto edited = state;
                         resizeLayers(edited, i, duplicate);
-                        apply(std::move(edited), false);
+                        blend(duplicate ? "Duplicate layer" : "Remove layer", std::move(edited), false);
                         ImGui::TreePop();
                         ImGui::PopID();
                         break;

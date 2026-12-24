@@ -1,5 +1,6 @@
-#include "editor/include/editor_history.h"
+#include "editor/include/scene_history.h"
 
+#include <imgui_internal.h>
 #include <stdexcept>
 
 using namespace Piccolo;
@@ -14,112 +15,135 @@ namespace
 
     Transform at(float x) { return {{x, 0.f, 0.f}, Quaternion::IDENTITY, Vector3::UNIT_SCALE}; }
 
-    void emptyHistory()
+    void record(SceneHistory& history, GObjectID id, const Transform& before, const Transform& after, unsigned gesture = 1)
     {
-        TransformHistory history;
-        for (bool redo : {false, true})
-        {
-            try
-            {
-                redo ? history.redo() : history.undo();
-                throw std::runtime_error("Empty history accepted a replay");
-            }
-            catch (const std::out_of_range&)
-            {}
-            check(!history.canUndo() && !history.canRedo() && !history.modified(),
-                  "Rejected replay must preserve the cursor");
-        }
+        history.record(history.target(id), "Transform", gesture, TransformEdit {before, after});
+    }
+
+    TransformEdit step(SceneHistory& history, bool redo, GObjectID id)
+    {
+        TransformEdit result;
+        check(history.step(redo, [&](const SceneEdit& edit) {
+            check(*edit.target == id, "History replay addressed a different object");
+            result = std::get<TransformEdit>(edit.change);
+            return true;
+        }), "Expected a transform history entry");
+        return result;
     }
 
     void dragAndSave()
     {
-        TransformHistory history;
-        check(!history.canUndo() && !history.canRedo() && !history.modified(), "New history must be clean");
-
+        SceneHistory history;
+        for (bool redo : {false, true})
+            check(!history.step(redo, [](const SceneEdit&) { throw std::runtime_error("Empty replay"); return true; }) &&
+                      !history.modified(), "Empty history moved the cursor");
         for (int i = 0; i < 256; ++i)
-            history.record(0, at(i), at(i + 1));
+            record(history, 0, at(i), at(i + 1));
         check(history.canUndo() && !history.canRedo() && history.modified(), "Pending drag must be undoable");
-        const auto drag = history.undo();
-        check(drag.id == 0 && drag.before.m_position.x == 0.f && drag.after.m_position.x == 256.f &&
-                  !history.canUndo() && !history.modified(),
-              "A drag must retain its first and final values in one edit");
-        check(history.redo().after.m_position.x == 256.f && history.modified(), "Redo must restore the full drag");
+        const auto drag = step(history, false, 0);
+        check(drag.before.m_position.x == 0.f && drag.after.m_position.x == 256.f && !history.canUndo() &&
+                  !history.modified(), "A drag must retain its first and final values in one edit");
+        check(step(history, true, 0).after.m_position.x == 256.f && history.modified(), "Redo lost the drag");
 
         Transform rotated = at(256);
         rotated.m_rotation = Quaternion(Radian(0.5f), Vector3::UNIT_Y);
-        history.record(0, at(256), rotated);
+        record(history, 0, at(256), rotated);
         history.markSaved();
         check(!history.modified(), "Saving must finish an active edit");
         Transform scaled = rotated;
         scaled.m_scale.z = 2.f;
-        history.record(0, rotated, scaled);
-        history.record(12, at(0), at(1));
-        check(history.undo().id == 12 && history.modified(), "Changing objects must start a separate edit");
-        const auto scale = history.undo();
-        check(scale.id == 0 && scale.before.m_rotation == rotated.m_rotation && scale.after.m_scale.z == 2.f &&
-                  !history.modified(),
+        record(history, 0, rotated, scaled);
+        record(history, 12, at(0), at(1));
+        step(history, false, 12);
+        check(history.modified(), "Changing objects must start a separate edit");
+        const auto scale = step(history, false, 0);
+        check(scale.before.m_rotation == rotated.m_rotation && scale.after.m_scale.z == 2.f && !history.modified(),
               "Undo must reach the saved rotation and preserve the scale edit");
-        history.undo();
+        step(history, false, 0);
         check(history.modified(), "Undo past the saved state must mark the scene modified");
-        check(history.redo().after.m_rotation == rotated.m_rotation && !history.modified(),
+        check(step(history, true, 0).after.m_rotation == rotated.m_rotation && !history.modified(),
               "Redo to the saved state must mark the scene clean");
     }
 
     void branchAndCancel()
     {
-        TransformHistory history;
-        history.record(2, at(0), at(0));
+        SceneHistory history;
+        record(history, 2, at(0), at(0));
         history.finish();
         check(!history.modified() && !history.canUndo(), "A no-op is not an edit");
-        history.record(2, at(0), at(1));
-        history.finish();
-        history.record(2, at(1), at(2));
+        record(history, 2, at(0), at(1));
+        record(history, 2, at(1), at(2), 2);
         history.markSaved();
-        history.undo();
-        history.record(2, at(1), at(8));
+        check(step(history, false, 2).before.m_position.x == 1, "Distinct gestures were merged");
+        record(history, 2, at(1), at(8));
         check(!history.canRedo(), "A new drag must suspend redo");
-        history.record(2, at(8), at(1));
+        record(history, 2, at(8), at(1));
         history.finish();
-        check(history.canRedo() && history.redo().after.m_position.x == 2.f && !history.modified(),
+        check(history.canRedo() && step(history, true, 2).after.m_position.x == 2.f && !history.modified(),
               "Returning to the drag origin must preserve the redo branch and saved state");
-        history.undo();
-        history.record(2, at(1), at(3));
-        history.finish();
+        step(history, false, 2);
+        record(history, 2, at(1), at(3), 0);
         check(!history.canRedo() && history.modified(), "A replacement branch cannot inherit the old save point");
-        history.undo();
-        history.redo();
+        step(history, false, 2);
+        step(history, true, 2);
         check(history.modified(), "Revisiting the same cursor on a different branch must remain modified");
+    }
+
+    void historyPanel()
+    {
+        ImGui::CreateContext();
+        auto& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.DisplaySize = {600, 480};
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.Fonts->AddFontDefault();
+        SceneHistory history;
+        record(history, 1, at(0), at(1), 0);
+        history.markSaved();
+        record(history, 1, at(1), at(2), 0);
+        auto frame = [&] {
+            ImGui::NewFrame();
+            ImGui::SetNextWindowSize({360, 320});
+            ImGui::Begin("Scene History");
+            const auto destination = drawHistoryEntries(history);
+            ImGui::End();
+            ImGui::Render();
+            return destination;
+        };
+        frame();
+        auto* window = ImGui::FindWindowByName("Scene History");
+        ImGui::ActivateItemByID(ImHashStr("Transform", 0, window->GetID(1)));
+        check(frame() == 1, "Identical history labels did not address separate operations");
+        ImGui::DestroyContext();
     }
 
     void capacity()
     {
-        TransformHistory history;
+        SceneHistory history;
         for (int i = 0; i < 129; ++i)
         {
-            history.record(7, at(i), at(i + 1));
-            history.finish();
+            record(history, 7, at(i), at(i + 1), 0);
             if (i == 0)
                 history.markSaved();
         }
         for (int i = 129; i > 1; --i)
-            check(history.canUndo() && history.undo().before.m_position.x == i - 1, "Incorrect undo order");
+            check(step(history, false, 7).before.m_position.x == i - 1, "Incorrect undo order");
         check(!history.canUndo() && !history.modified(), "Saved state must follow the oldest retained edit");
         while (history.canRedo())
-            history.redo();
-        history.record(7, at(129), at(130));
-        history.finish();
+            step(history, true, 7);
+        record(history, 7, at(129), at(130), 0);
         while (history.canUndo())
-            history.undo();
+            step(history, false, 7);
         check(history.modified(), "An evicted save point must not alias the new oldest state");
         history.markSaved();
         check(!history.modified() && history.canRedo(), "Saving an undone state must retain redo");
     }
-} // namespace
+}
 
 int main()
 {
-    emptyHistory();
     dragAndSave();
     branchAndCancel();
     capacity();
+    historyPanel();
 }

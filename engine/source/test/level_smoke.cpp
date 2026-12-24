@@ -1,8 +1,10 @@
+#include "editor/include/scene_history.h"
 #include "runtime/core/base/macro.h"
 #include "runtime/core/meta/reflection/reflection_register.h"
 #include "runtime/engine.h"
 #include "runtime/function/framework/component/component_meta.h"
 #include "runtime/function/framework/component/door/door_component.h"
+#include "runtime/function/framework/component/light/point_light_component.h"
 #include "runtime/function/framework/component/rigidbody/rigidbody_component.h"
 #include "runtime/function/framework/component/transform/transform_component.h"
 #include "runtime/function/framework/level/level.h"
@@ -128,6 +130,88 @@ static void checkMotorOwnership()
         copied.m_controller_config = PICCOLO_REFLECTION_NEW(TrackedConfig, destroyed);
     }
     check(destroyed == 2, "Motor resource did not release its controller configuration");
+}
+
+static void checkObjectEdits(Level& level, const fs::path& root)
+{
+    ObjectInstanceRes lamp;
+    lamp.m_definition = "lamp.object.json";
+    lamp.m_name       = "Lamp";
+    const auto definition = root / lamp.m_definition;
+    std::ofstream(definition) << R"({"components":[
+        {"$typeName":"TransformComponent","$context":{}},
+        {"$typeName":"PointLightComponent","$context":{"flux":{"x":10}}}
+    ]})";
+
+    std::string error;
+    auto        id       = level.createObject(lamp);
+    const auto  original = id;
+    const auto  creation = ObjectEdit::capture(level, id, true, error);
+    check(creation && creation->apply(level, id, false, error) && id == k_invalid_gobject_id &&
+              level.getGObjectByID(original).expired(),
+          "Undo creation kept the original object alive");
+    check(creation->apply(level, id, true, error) && id != original && id != k_invalid_gobject_id,
+          "Redo creation did not replace the versioned handle");
+
+    lamp.m_name = "Later";
+    const auto later = level.createObject(lamp);
+    auto* light = level.getGObjectByID(id).lock()->tryGetComponent(PointLightComponent);
+    light->m_flux.x = -1.f;
+    check(!ObjectEdit::capture(level, id, false, error) && error.find("PointLightComponent") != std::string::npos &&
+              light->m_flux.x == -1.f,
+          "Invalid light could be deleted with an unrestorable snapshot");
+    light->m_flux.x = 42.f;
+    const auto deletion = ObjectEdit::capture(level, id, false, error);
+    check(deletion && deletion->apply(level, id, true, error) && id == k_invalid_gobject_id,
+          "Delete did not invalidate the history target");
+    const auto survivors = level.getObjectIDs();
+    fs::rename(definition, root / "hidden.json");
+    error.clear();
+    check(!deletion->apply(level, id, false, error) && id == k_invalid_gobject_id && !error.empty() &&
+              level.getObjectIDs() == survivors && level.getAllGObjects().size() == survivors.size(),
+          "Failed undo published an incomplete object or changed the target");
+    fs::rename(root / "hidden.json", definition);
+    check(deletion->apply(level, id, false, error) && level.getObjectIDs()[survivors.size() - 1] == id &&
+              level.getObjectIDs().back() == later && level.getGObjectByID(id).lock()->getName() == "Lamp",
+          "Retry did not restore the deleted object at its hierarchy position");
+    level.tick(0.f);
+    const auto& lights = g_runtime_global_context.m_render_system->getSwapContext().getLogicSwapData().m_point_lights;
+    check(lights.size() == 2 && lights[0].m_flux.x == 42.f && lights[1].m_flux.x == 10.f,
+          "Undo deletion lost a light override or changed light submission order");
+    check(deletion->apply(level, id, true, error) && level.getObjectIDs() == survivors && level.deleteGObjectByID(later),
+          "Redo deletion did not remove the recreated object");
+
+    SceneHistory history;
+    id = level.createObject(lamp);
+    auto target = history.target(id);
+    auto created = ObjectEdit::capture(level, id, true, error);
+    check(created.has_value(), "Cannot capture new instance");
+    history.record(target, "Create", 0, std::move(*created));
+    auto* pose = level.getGObjectByID(id).lock()->tryGetComponent(TransformComponent);
+    const auto before = pose->getAuthoredTransform();
+    pose->setPosition({4, 2, 1});
+    history.record(history.target(id), "Move", 1, TransformEdit {before, pose->getAuthoredTransform()});
+    history.markSaved();
+    auto removed = ObjectEdit::capture(level, id, false, error);
+    check(removed && removed->apply(level, *target, true, error), "Cannot delete instance");
+    history.record(target, "Delete", 0, std::move(*removed));
+    fs::rename(definition, root / "hidden.json");
+    GObjectID selection = k_invalid_gobject_id;
+    check(!history.replay(level, false, selection, error) && history.modified() && !history.canRedo() &&
+              selection == k_invalid_gobject_id, "Failed restore advanced the cursor or selected a stale entity");
+    fs::rename(root / "hidden.json", definition);
+    auto position = [&] {
+        return level.getGObjectByID(selection).lock()->tryGetComponent(TransformComponent)->getAuthoredTransform().m_position;
+    };
+    check(history.replay(level, false, selection, error) && selection != id && !history.modified() &&
+              position() == Vector3(4, 2, 1), "Retry failed to restore the saved instance");
+    check(history.replay(level, false, selection, error) && position() == before.m_position,
+          "Undo move could not address the restored entity");
+    check(history.replay(level, false, selection, error) && selection == k_invalid_gobject_id && history.modified(),
+          "Undo creation must remove the restored object and differ from the saved scene");
+    check(history.replay(level, true, selection, error) && history.replay(level, true, selection, error) &&
+              position() == Vector3(4, 2, 1) && !history.modified() && history.replay(level, true, selection, error) &&
+              selection == k_invalid_gobject_id, "Redo chain targeted a stale instance");
 }
 
 int main()
@@ -440,6 +524,7 @@ int main()
     emitter.m_instanced_components.emplace_back(
         Json::object {{"$typeName", "ParticleComponent"}, {"$context", Json::object {}}});
     const auto active = world->getCurrentActiveLevel().lock();
+    checkObjectEdits(*active, root);
     const auto entity = active->createObject(emitter);
     check(entity != k_invalid_gobject_id && pending.m_particle_submit_request &&
               pending.m_particle_submit_request->m_emitter_descs.size() == 1, "Emitter was not submitted");

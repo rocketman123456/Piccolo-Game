@@ -177,9 +177,17 @@ namespace Piccolo
             notify("Could not add " + node.m_file_name + ". Check the engine log.", true);
             return;
         }
+        std::string error;
+        auto edit = ObjectEdit::capture(*active, id, true, error);
+        if (!edit)
+        {
+            active->deleteGObjectByID(id);
+            notify(error, true);
+            return;
+        }
+        m_history.record(m_history.target(id), "Create " + instance.m_name, 0, std::move(*edit));
         m_object_search[0] = 0;
         m_animated_only    = false;
-        m_other_changes    = true;
         g_editor_global_context.m_scene_manager->onGObjectSelected(id);
         notify("Added " + instance.m_name);
     }

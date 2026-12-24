@@ -88,8 +88,10 @@ namespace Piccolo
             stbi_image_free(image.pixels);
         init_info.render_system->initializeUIRenderBackend(this);
         scene()->onTransformEdited = [this](GObjectID id, const Transform& before, const Transform& after) {
-            if (!m_replaying)
-                m_history.record(id, before, after);
+            const char* label = before.m_position != after.m_position ? "Move" :
+                                before.m_rotation != after.m_rotation ? "Rotate" : "Scale";
+            const auto gesture = ImGui::GetActiveID();
+            m_history.record(m_history.target(id), label, gesture ? gesture : ~0u, TransformEdit {before, after});
         };
     }
 
@@ -143,10 +145,10 @@ namespace Piccolo
             {
                 // A skipped render leaves the smoke frame unchanged. On the next tick
                 // wait for the editor's restore request instead of minimizing again.
-                const bool minimize = !m_other_changes;
+                const bool minimize = !modified();
                 if (minimize)
                 {
-                    m_other_changes = true;
+                    smokeEdit();
                     glfwIconifyWindow(handle);
                 }
                 const double deadline = glfwGetTime() + 2.0;
@@ -203,7 +205,6 @@ namespace Piccolo
         m_object_search[0] = 0;
         m_animated_only = false;
         m_history = {};
-        m_other_changes = false;
         if (!target.empty())
         {
             m_show_scene = m_focus_scene = true;
@@ -230,7 +231,6 @@ namespace Piccolo
             return false;
         }
         m_history.markSaved();
-        m_other_changes = false;
         notify(publish ? "Saved to project and runtime" : "Saved to runtime only. A rebuild can overwrite this copy.");
         return true;
     }
@@ -279,16 +279,44 @@ namespace Piccolo
             notify("This object is the player or an interaction target.", true);
     }
 
-    void EditorUI::replay(bool redo)
+    bool EditorUI::replay(bool redo)
     {
-        if (!g_is_editor_mode || !(redo ? m_history.canRedo() : m_history.canUndo()))
+        const auto active = level();
+        const auto* edit = m_history.next(redo);
+        if (!active || !edit || !g_is_editor_mode || m_load_pending || m_confirm != Confirm::None)
+            return false;
+        std::string message = (redo ? "Redid " : "Undid ") + edit->label;
+        std::string error;
+        GObjectID id;
+        if (!m_history.replay(*active, redo, id, error))
+        {
+            notify(error, true);
+            return false;
+        }
+        scene()->onGObjectSelected(id);
+        scene()->drawSelectedEntityAxis();
+        notify(std::move(message));
+        return true;
+    }
+
+    void EditorUI::drawHistory()
+    {
+        if (!m_show_history)
             return;
-        const auto& edit = redo ? m_history.redo() : m_history.undo();
-        scene()->onGObjectSelected(edit.id);
-        m_replaying = true;
-        scene()->applyTransform(redo ? edit.after : edit.before);
-        m_replaying = false;
-        notify(redo ? "Redid transform" : "Undid transform");
+        ImGui::SetNextWindowSize({310, 360}, ImGuiCond_FirstUseEver);
+        if (ImGui::Begin("Scene History", &m_show_history))
+        {
+            ImGui::BeginDisabled(!g_is_editor_mode || m_load_pending || m_confirm != Confirm::None);
+            if (const auto destination = drawHistoryEntries(m_history))
+            {
+                m_history.finish();
+                while (*destination != m_history.cursor())
+                    if (!replay(*destination > m_history.cursor()))
+                        break;
+            }
+            ImGui::EndDisabled();
+        }
+        ImGui::End();
     }
 
     void EditorUI::handleShortcuts()
@@ -344,7 +372,7 @@ namespace Piccolo
             auto       selected = scene()->getSelectedGObject().lock();
             ImGui::PushTextWrapPos(360);
             if (deleting && selected)
-                ImGui::Text("Remove %s? This clears transform history.", selected->getName().c_str());
+                ImGui::Text("Remove %s?", selected->getName().c_str());
             else if (switching)
                 ImGui::Text("Save the current level to the runtime folder before opening %s?",
                             m_target_level.c_str());
@@ -362,11 +390,22 @@ namespace Piccolo
             ImGui::SameLine();
             if (ImGui::Button(deleting ? "Delete" : "Discard", {120, 0}))
             {
-                if (m_confirm == Confirm::Delete && scene()->onDeleteSelectedGObject())
+                if (m_confirm == Confirm::Delete && selected)
                 {
-                    m_history       = {};
-                    m_other_changes = true;
-                    notify("Object deleted");
+                    auto id = selected->getID();
+                    auto target = m_history.target(id);
+                    std::string error;
+                    const auto active = level();
+                    auto edit = ObjectEdit::capture(*active, id, false, error);
+                    if (edit && edit->apply(*active, id, true, error))
+                    {
+                        *target = id;
+                        m_history.record(target, "Delete " + selected->getName(), 0, std::move(*edit));
+                        scene()->onGObjectSelected(k_invalid_gobject_id);
+                        notify("Object deleted");
+                    }
+                    else
+                        notify(error, true);
                 }
                 else if (m_confirm == Confirm::Reload || m_confirm == Confirm::SwitchLevel)
                     m_load_pending = true;
@@ -452,10 +491,15 @@ namespace Piccolo
         }
         if (ImGui::BeginMenu("Edit"))
         {
-            if (ImGui::MenuItem("Undo transform", undo_key, false, editing && m_history.canUndo()))
-                replay(false);
-            if (ImGui::MenuItem("Redo transform", redo_key, false, editing && m_history.canRedo()))
-                replay(true);
+            for (bool redo : {false, true})
+            {
+                const auto* edit = m_history.next(redo);
+                std::string label = redo ? "Redo" : "Undo";
+                if (edit)
+                    label += " " + edit->label;
+                if (ImGui::MenuItem(label.c_str(), redo ? redo_key : undo_key, false, editing && edit))
+                    replay(redo);
+            }
             ImGui::Separator();
             const bool selected = editing && !scene()->getSelectedGObject().expired();
             if (ImGui::MenuItem("Frame selection", "F", false, selected))
@@ -467,6 +511,7 @@ namespace Piccolo
         if (ImGui::BeginMenu("Window"))
         {
             ImGui::MenuItem("Hierarchy", nullptr, &m_show_hierarchy);
+            ImGui::MenuItem("Scene History", nullptr, &m_show_history);
             ImGui::MenuItem("Scene", nullptr, &m_show_scene, g_is_editor_mode);
             ImGui::MenuItem("Inspector", nullptr, &m_show_inspector);
             ImGui::MenuItem("Assets", nullptr, &m_show_assets);
@@ -577,6 +622,7 @@ namespace Piccolo
             const auto bottom = ImGui::DockBuilderSplitNode(
                 wide ? left : center, ImGuiDir_Down, wide ? .44f : .29f, nullptr, wide ? &left : &center);
             ImGui::DockBuilderDockWindow("Hierarchy", left);
+            ImGui::DockBuilderDockWindow("Scene History", left);
             ImGui::DockBuilderDockWindow("Inspector", right);
             ImGui::DockBuilderDockWindow("Assets", bottom);
             ImGui::DockBuilderDockWindow("Scene", center);
@@ -619,6 +665,7 @@ namespace Piccolo
         // Match the player's lens once per level. Keep manual editor zoom thereafter.
         if (auto active = level(); g_is_editor_mode && active && active != m_camera_level.lock())
         {
+            m_history = {};
             m_camera_level = active;
             if (auto character = active->getCurrentActiveCharacter().lock())
             {
@@ -632,6 +679,7 @@ namespace Piccolo
         else
             handleShortcuts();
         drawWorkspace();
+        drawHistory();
         drawHierarchy();
         m_scene_in_main_window = false;
         drawScene();

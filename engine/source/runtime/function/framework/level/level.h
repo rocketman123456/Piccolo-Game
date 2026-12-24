@@ -69,13 +69,14 @@ namespace Piccolo
         std::weak_ptr<Character> getCurrentActiveCharacter() const { return m_current_active_character; }
 
         GObjectID createObject(const ObjectInstanceRes& object_instance_res);
+        GObjectID insertObject(const ObjectInstanceRes& instance, std::size_t index);
         bool      canDeleteGObject(GObjectID go_id) const;
         bool      deleteGObjectByID(GObjectID go_id);
 
         std::weak_ptr<PhysicsScene> getPhysicsScene() const { return m_physics_scene; }
 
     protected:
-        std::shared_ptr<GObject> stageObject(const ObjectInstanceRes& instance);
+        std::shared_ptr<GObject> stageObject(const ObjectInstanceRes& instance, std::size_t index);
         void                     clear();
         void                     updatePlayMode();
         void                     syncWorldLayer();
@@ -93,7 +94,7 @@ namespace Piccolo
         std::string m_level_res_url;
 
         std::shared_ptr<entt::registry> m_registry = std::make_shared<entt::registry>();
-        // Creation order is also the hierarchy and serialized instance order.
+        // Hierarchy order is also the serialized instance order.
         std::vector<GObjectID> m_object_ids;
         // Keep the same order for lights without scanning every non-light each frame.
         std::vector<entt::entity> m_point_light_entities;

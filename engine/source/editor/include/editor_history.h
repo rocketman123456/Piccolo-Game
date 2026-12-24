@@ -1,77 +1,88 @@
 #pragma once
 
-#include "runtime/core/math/transform.h"
-#include "runtime/function/framework/object/object_id_allocator.h"
-
+#include <cstddef>
 #include <deque>
 #include <optional>
-#include <stdexcept>
+#include <utility>
 
 namespace Piccolo
 {
-    // A drag can span many frames. Its first and last values form one reversible edit.
-    class TransformHistory
+    // Each document owns a timeline. Changes are recorded after application; a failed
+    // replay must leave the document untouched and never consumes an entry.
+    template<class Edit>
+    class EditHistory
     {
     public:
-        struct Edit
+        void record(Edit edit, unsigned gesture = 0)
         {
-            GObjectID id;
-            Transform before, after;
-        };
-
-        void record(GObjectID id, const Transform& before, const Transform& after)
-        {
-            if (m_pending && m_pending->id != id)
+            if (edit.empty())
+                return;
+            if (m_pending && gesture == m_gesture && m_pending->merge(edit))
+            {
+                if (m_pending->empty())
+                    m_pending.reset();
+                return;
+            }
+            finish();
+            m_pending.emplace(std::move(edit));
+            m_gesture = gesture;
+            if (!gesture)
                 finish();
-            if (!m_pending)
-                m_pending = Edit {id, before, after};
-            else
-                m_pending->after = after;
-
-            // Don't truncate redo or evict old edits if the drag returns to its origin.
-            const auto& start = m_pending->before;
-            if (start.m_position == after.m_position && start.m_rotation == after.m_rotation &&
-                start.m_scale == after.m_scale)
-                m_pending.reset();
         }
 
+        // Delay discarding redo until the gesture really changed the document.
         void finish()
         {
             if (!m_pending)
                 return;
             if (m_saved && *m_saved > m_cursor)
                 m_saved.reset();
-            m_edits.resize(m_cursor);
-            m_edits.push_back(*m_pending);
+            while (m_edits.size() > m_cursor)
+                m_edits.pop_back();
+            m_edits.push_back(std::move(*m_pending));
             m_pending.reset();
             ++m_cursor;
-            if (m_edits.size() > 128)
+            if (m_cursor > 128)
             {
                 m_edits.pop_front();
                 --m_cursor;
-                if (m_saved && *m_saved > 0)
+                if (m_saved && *m_saved)
                     --*m_saved;
                 else
                     m_saved.reset();
             }
         }
 
-        bool canUndo() const { return m_pending || m_cursor > 0; }
-        bool canRedo() const { return !m_pending && m_cursor < m_edits.size(); }
-
-        const Edit& undo()
+        void finishUnless(unsigned gesture)
         {
-            if (!canUndo())
-                throw std::out_of_range("No transform edit to undo");
-            finish();
-            return m_edits[--m_cursor];
+            if (gesture != m_gesture)
+                finish();
         }
 
-        const Edit& redo()
+        const Edit* next(bool redo) const
         {
-            if (!canRedo())
-                throw std::out_of_range("No transform edit to redo");
-            return m_edits[m_cursor++];
+            if (m_pending)
+                return redo ? nullptr : &*m_pending;
+            if (redo)
+                return m_cursor < m_edits.size() ? &m_edits[m_cursor] : nullptr;
+            return m_cursor ? &m_edits[m_cursor - 1] : nullptr;
+        }
+
+        bool canUndo() const { return next(false) != nullptr; }
+        bool canRedo() const { return next(true) != nullptr; }
+
+        template<class Apply>
+        bool step(bool redo, Apply&& apply)
+        {
+            const auto* edit = next(redo);
+            if (!edit || !apply(*edit))
+                return false;
+            finish();
+            if (redo)
+                ++m_cursor;
+            else
+                --m_cursor;
+            return true;
         }
 
         void markSaved()
@@ -81,11 +92,15 @@ namespace Piccolo
         }
 
         bool modified() const { return m_pending || m_saved != m_cursor; }
+        size_t cursor() const { return m_cursor; }
+        std::optional<size_t> saved() const { return m_saved; }
+        const std::deque<Edit>& entries() const { return m_edits; }
 
     private:
-        std::deque<Edit>      m_edits;
-        size_t                m_cursor {};
+        std::deque<Edit> m_edits;
+        size_t m_cursor {};
         std::optional<size_t> m_saved {0};
-        std::optional<Edit>   m_pending;
+        std::optional<Edit> m_pending;
+        unsigned m_gesture {};
     };
 } // namespace Piccolo

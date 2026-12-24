@@ -1,3 +1,6 @@
+#include "editor/include/animation_edit.h"
+#include "runtime/core/meta/reflection/reflection_register.h"
+#include "runtime/function/framework/level/level.h"
 #include "runtime/function/animation/animation_system.h"
 #include "runtime/function/animation/skeleton.h"
 #include "runtime/function/animation/utilities.h"
@@ -52,6 +55,62 @@ static void checkContacts(const AnimationComponentRes& res, const std::string& p
     animation.tick(1.5f);
     if (!lua.interact("rightleftright", false))
         throw std::runtime_error("Incorrect step order, repeated wrap, preview sound or stale steps after a hitch");
+}
+
+static void checkAnimationEdits(const AnimationComponentRes& res, const BoneBlendMask& mask, const std::string& base)
+{
+    Level level;
+    ObjectInstanceRes instance;
+    instance.m_definition = base + ".object.json";
+    std::ofstream(instance.m_definition) << R"({"components":[]})";
+    instance.m_instanced_components.emplace_back(Json::object {
+        {"$typeName", "AnimationComponent"}, {"$context", Json::object {{"animation_res", Serializer::write(res)}}}});
+    auto id = level.createObject(instance);
+    std::filesystem::remove(instance.m_definition);
+    auto object = level.getGObjectByID(id).lock();
+    auto* animation = object ? object->tryGetComponent(AnimationComponent) : nullptr;
+    if (!animation)
+        throw std::runtime_error("Could not create animation edit fixture");
+    const auto saved = Serializer::write(*animation);
+    animation->setPaused(true);
+    animation->setPlaybackSpeed(-2.f);
+    animation->soloLayer(1);
+    animation->seek(.75f);
+    std::string error;
+    using Timing = AnimationEdit::Timing;
+    AnimationEdit drag {Timing {0, {2.f, 1.f, 0.f}, {3.f, 1.f, 0.f}}};
+    if (drag.merge({Timing {1, {1.f, 1.f, .25f}, {4.f, 1.f, .25f}}}) ||
+        !drag.merge({Timing {0, {3.f, 1.f, 0.f}, {4.f, 1.f, 0.f}}}) ||
+        !drag.apply(level, id, true, error) || animation->resource().blend_state.blend_clip_file_length[0] != 4.f ||
+        !drag.apply(level, id, false, error) || Serializer::write(*animation) != saved ||
+        animation->soloLayer() != 1 || animation->layers()[1].phase != .75f)
+        throw std::runtime_error("Layer drag merged unrelated layers, lost an endpoint or reset preview");
+
+    AnimationEdit start {AnimationEdit::Start {res.frame_position, 1.f}};
+    if (!start.apply(level, id, true, error) || animation->layers()[0].phase != 1.f ||
+        !start.apply(level, id, false, error) || animation->layers()[0].phase != res.frame_position ||
+        !start.merge({AnimationEdit::Start {1.f, res.frame_position}}) || !start.empty())
+        throw std::runtime_error("Start edit lost the last frame or failed to cancel a drag");
+
+    auto updated = res.blend_state;
+    updated.clip_count = 3;
+    const auto path = base + ".replacement.skeleton_mask.json";
+    updated.blend_mask_file_path[2] = path;
+    AnimationEdit blend {AnimationEdit::Blend {{res.blend_state, false}, {std::move(updated), true}}};
+    const auto revision = animation->poseRevision();
+    if (blend.apply(level, id, true, error) || error.empty() || Serializer::write(*animation) != saved ||
+        animation->poseRevision() != revision)
+        throw std::runtime_error("Failed animation replay replaced the active layers or pose");
+    if (!g_runtime_global_context.m_asset_manager->saveAsset(mask, path) || !blend.apply(level, id, true, error) ||
+        !error.empty() || !animation->locomotionEnabled() || animation->layers()[1].phase != animation->layers()[2].phase)
+        throw std::runtime_error("Animation replay did not recover after restoring the mask");
+    std::filesystem::remove(path);
+    if (!blend.apply(level, id, false, error) || Serializer::write(*animation) != saved ||
+        animation->layers().size() != 2 || !animation->paused() || animation->playbackSpeed() != -2.f)
+        throw std::runtime_error("Blend undo lost unused serialized entries or changed preview playback");
+    auto missing = k_invalid_gobject_id;
+    if (drag.apply(level, missing, true, error) || error.empty())
+        throw std::runtime_error("Animation replay accepted a missing target");
 }
 
 static void checkPlayback(const SkeletonData& rig, const AnimationClip& clip)
@@ -130,6 +189,7 @@ static void checkPlayback(const SkeletonData& rig, const AnimationClip& clip)
     if (!animation.setBlend(state, false, error) || !error.empty())
         throw std::runtime_error("Could not recover after invalid duration");
     expect(1.5f);
+    checkAnimationEdits(res, mask, base);
     mask.enabled.clear();
     auto incomplete = state;
     incomplete.blend_mask_file_path[1] = base + ".short.skeleton_mask.json";
@@ -254,7 +314,9 @@ int main()
     context.m_logger_system = std::make_shared<LogSystem>();
     context.m_config_manager = std::make_shared<ConfigManager>();
     context.m_asset_manager = std::make_shared<AssetManager>();
+    Reflection::TypeMetaRegister::metaRegister();
     checkPlayback(rig, state.blend_clip[1]);
+    Reflection::TypeMetaRegister::metaUnregister();
     checkClipReload(state.blend_clip[1]);
     context.m_logger_system.reset();
 }
