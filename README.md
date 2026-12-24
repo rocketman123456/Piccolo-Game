@@ -1,113 +1,51 @@
-# Piccolo Engine (formerly Pilot Engine)
+# Piccolo 游戏引擎与编辑器
 
-<p align="center">
-  <a href="https://games104.boomingtech.com">
-    <img src="engine/source/editor/resource/PiccoloEngine.png" width="400" alt="Piccolo Engine logo">
-  </a>
-</p>
+本仓库基于 [BoomingTech/Piccolo](https://github.com/BoomingTech/Piccolo)（[GAMES104](https://games104.boomingtech.com) 课程引擎）开发。使用 C++17 和 Vulkan，提供可独立构建的运行时、场景编辑器、示例资源和自动化测试。构建编辑器不需要额外的游戏项目。
 
-**Piccolo Engine** is a tiny game engine used for the [GAMES104](https://games104.boomingtech.com) course.
+[引擎开发指南](engine/README.md) · [反射与代码生成](engine/source/meta_parser/README.md) · [许可证](LICENSE)
 
-## Continuous build status
+## 快速开始
 
-|    Build Type     |                                                                                      Status                                                                                      |
-| :---------------: | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------: |
-| **Build Windows** | [![Build Windows](https://github.com/BoomingTech/Piccolo/actions/workflows/build_windows.yml/badge.svg)](https://github.com/BoomingTech/Piccolo/actions/workflows/build_windows.yml) |
-|  **Build Linux**  |    [![Build Linux](https://github.com/BoomingTech/Piccolo/actions/workflows/build_linux.yml/badge.svg)](https://github.com/BoomingTech/Piccolo/actions/workflows/build_linux.yml)    |
-|  **Build macOS**  |    [![Build macOS](https://github.com/BoomingTech/Piccolo/actions/workflows/build_macos.yml/badge.svg)](https://github.com/BoomingTech/Piccolo/actions/workflows/build_macos.yml)    |
+需要 Git、CMake 3.19+、C/C++17 编译器和支持 JSON AST 导出的 `clang++`。即使用其他编译器构建引擎，反射生成器也需要 `clang++`。未自动找到时，在配置命令中添加 `-DPICCOLO_CLANGXX=/path/to/clang++`。
 
-## Prerequisites
+- **macOS**：安装 Xcode。Apple Silicon 可通过 MoltenVK 运行 Vulkan；可用 `VULKAN_SDK` 指定包含 MoltenVK 和 `glslangValidator` 的 SDK。
+- **Windows**：安装 Visual Studio 的 C++ 桌面开发工具和 LLVM 工具，或另装 LLVM。运行编辑器需要支持 Vulkan 的显卡驱动。
+- **Linux**：准备 Clang、Vulkan 开发库和驱动，以及 GLFW 所需的 X11 开发包。Ubuntu 示例：
 
-To build Piccolo, you must first install the following tools.
-
-### Windows 10/11
-- Visual Studio 2019 (or more recent)
-- CMake 3.19 (or more recent)
-- Git 2.1 (or more recent)
-
-### macOS >= 10.15 (x86_64)
-- Xcode 12.3 (or more recent)
-- CMake 3.19 (or more recent)
-- Git 2.1 (or more recent)
-
-### Ubuntu 20.04
- - apt install the following packages
-```
-sudo apt install libxrandr-dev
-sudo apt install libxrender-dev
-sudo apt install libxinerama-dev
-sudo apt install libxcursor-dev
-sudo apt install libxi-dev
-sudo apt install libglvnd-dev
-sudo apt install libvulkan-dev
-sudo apt install cmake
-sudo apt install clang
-sudo apt install libc++-dev
-sudo apt install libglew-dev
-sudo apt install libglfw3-dev
-sudo apt install vulkan-validationlayers
-sudo apt install mesa-vulkan-drivers
-```
-- [NVIDIA driver](https://docs.nvidia.com/cuda/cuda-installation-guide-linux/index.html#runfile) (The AMD and Intel driver is open-source, and thus is installed automatically by mesa-vulkan-drivers)
-
-## Build Piccolo
-
-### Build on Windows
-You may execute the **build_windows.bat**. This batch file will generate the projects, and build the **Release** config of **Piccolo Engine** automatically. After successful build, you can find the PiccoloEditor.exe at the **bin** directory.
-
-Or you can use the following command to generate the **Visual Studio** project firstly, then open the solution in the build directory and build it manually.
-```
-cmake -S . -B build
+```sh
+sudo apt install build-essential cmake clang libvulkan-dev libxrandr-dev libxrender-dev libxinerama-dev libxcursor-dev libxi-dev libglvnd-dev libglfw3-dev libglew-dev
 ```
 
-### Build on macOS
+在仓库根目录执行以下命令，只构建引擎、编辑器和测试。默认不启动窗口。
 
-> The following build instructions only tested on specific hardware of x86_64, and do not support M1 chips. For M1 compatible, we will release later.
-
-To compile Piccolo, you must have the most recent version of Xcode installed.
-Then run 'cmake' from the project's root directory, to generate a project of Xcode.
-
-```
-cmake -S . -B build -G "Xcode"
-```
-and you can build the project with
-```
-cmake --build build --config Release
+```sh
+cmake -S . -B build-engine -DCMAKE_BUILD_TYPE=Debug -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DPICCOLO_GAME_DIR= -DPICCOLO_BUILD_TESTS=ON -DPICCOLO_EDITOR_GPU_TESTS=OFF
+cmake --build build-engine --config Debug --parallel 4
+cmake -E chdir build-engine ctest -C Debug --output-on-failure
 ```
 
-Or you can execute the **build_macos.sh** to build the binaries.
+手动启动 `bin/PiccoloEditor`（Windows 为 `bin\PiccoloEditor.exe`）。编辑器读取同目录的 `PiccoloEditor.ini`，从 `DefaultWorld` 加载默认场景。需要窗口和 Vulkan 设备的测试需另行启用 `-DPICCOLO_EDITOR_GPU_TESTS=ON`。
 
-### Build on Ubuntu 20.04
-You can execute the **build_linux.sh** to build the binaries.
+> **重新构建前请备份或发布关卡修改。** 不同构建目录共用仓库下的 `bin/` 和生成代码。只保存在运行目录的资源可能被下次部署覆盖。
 
-## Documentation
-For documentation, please refer to the Wiki section.
+## 第一次编辑场景
 
-## Extra
+1. 在 **Hierarchy** 选择对象，在 **Scene** 拖动变换工具，或在 **Inspector** 修改属性。
+2. 用 `Ctrl+Z` 撤销、`Ctrl+Shift+Z` 重做，macOS 用 `Cmd` 替代 `Ctrl`。打开 **Window → Scene History** 可查看保存点并跳转到某次操作。移动、属性修改、动画实例设置、创建和删除对象共用最近 128 步场景历史。
+3. 用 `Ctrl+S`（macOS 为 `Cmd+S`）保存到运行目录。要保留到项目源目录，请按[编辑器指南](engine/README.md)中的发布流程操作。
 
-### Vulkan Validation Layer: Validation Error
-We have noticed some developers on Windows encounted PiccoloEditor.exe could run normally but reported an exception Vulkan Validation Layer: Validation Error
-when debugging. You can solve this problem by installing Vulkan SDK (official newest version will do).
+## 引擎模块
 
-### Generate Compilation Database
+| 模块 | 能力与代码入口 |
+| --- | --- |
+| [编辑器](engine/source/editor/) | 场景视口、资源浏览、属性检查、动画预览、试玩与编辑历史 |
+| [运行时](engine/source/runtime/function/framework/) | EnTT 实体组件、关卡加载与保存、世界层切换、Lua 组件 |
+| [渲染](engine/source/runtime/function/render/) | 帧图与 Vulkan 子通道、前向和延迟 PBR、分簇点光源、阴影图集、调色和 FXAA |
+| [动画](engine/source/runtime/function/animation/) | 骨骼动画、姿态混合、遮罩和动画资源缓存 |
+| [回归测试](engine/source/test/) | 场景与编辑历史、反射、渲染图、物理、音频和动画测试 |
 
-You can build `compile_commands.json` with the following commands when `Unix Makefiles` generaters are avaliable. `compile_commands.json` is the file
-required by `clangd` language server, which is a backend for cpp lsp-mode in Emacs.
+## 接入自己的项目
 
-For Windows:
+将 `-DPICCOLO_GAME_DIR=` 改为 `-DPICCOLO_GAME_DIR=/path/to/project`，指定包含 `asset/` 和 `configs/` 的项目目录。首次配置时若省略该参数，CMake 会自动检测仓库内的 `game/asset/` 和 `game/configs/`。切回引擎自带示例时，请显式传空值，避免沿用 CMake 缓存中的项目路径。
 
-``` powershell
-cmake -DCMAKE_TRY_COMPILE_TARGET_TYPE="STATIC_LIBRARY" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -S . -B compile_db_temp -G "Unix Makefiles"
-copy compile_db_temp\compile_commands.json .
-```
-
-### Using Physics Debug Renderer
-Currently Physics Debug Renderer is only available on Windows. You can use the following command to generate the solution with the debugger project.
-
-``` powershell
-cmake -S . -B build -DENABLE_PHYSICS_DEBUG_RENDERER=ON
-```
-
-Note:
-1. Please clean the build directory before regenerating the solution. We've encountered building problems in regenerating directly with previous CMakeCache.
-2. Physics Debug Renderer will run when you start PiccoloEditor. We've synced the camera position between both scenes. But the initial camera mode in Physics Debug Renderer is wrong. Scrolling down the mouse wheel once will change the camera of Physics Debug Renderer to the correct mode.
+使用 Ninja 或 Unix Makefiles 时，可添加 `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`，让 clangd 使用构建目录中的 `compile_commands.json`。
