@@ -110,6 +110,8 @@ namespace Piccolo
         m_bindings.reserve(std::max(instance.m_instanced_components.size(), components.array_items().size()));
 
         auto registry = m_registry.lock();
+        // Without overrides, bind directly in definition order. Otherwise defer binding until
+        // the instance has had a chance to replace, patch or suppress each type.
         std::unordered_map<const ComponentMeta*, const Json*> sources;
         for (const auto& entry : components.array_items())
         {
@@ -134,6 +136,7 @@ namespace Piccolo
             const auto source = sources.find(meta);
             const Json base = source != sources.end() ? *source->second : Json();
             PrefabPatch::validateEntry(entry, name, !base.is_null());
+            // A suppressed component needs a binding for save and undo, but no EnTT instance.
             if (PrefabPatch::removed(entry))
                 m_bindings.push_back({meta, true, {}, base});
             else if (entry["$edit"].is_array())
@@ -182,6 +185,8 @@ namespace Piccolo
                 static_cast<MeshComponent*>(component)->bindMeshes(weak_from_this(), materials);
             else if (component != transform)
                 component->postLoadResource(weak_from_this());
+            // An explicit patch already has its unmodified baseline. For plain inheritance,
+            // capture post-load defaults so initialization alone never produces an edit.
             if (binding.inherited && binding.initial.is_null())
                 binding.initial = Reflection::TypeMeta::writeByName(binding.meta->name, dynamic_cast<void*>(component));
         }

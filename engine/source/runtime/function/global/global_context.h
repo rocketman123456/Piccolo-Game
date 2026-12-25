@@ -21,16 +21,13 @@ namespace Piccolo
 
     struct EngineInitParams;
 
-    /// Manage the lifetime and creation/destruction order of all global system
+    // Service dependencies, not member declaration order, determine startup and shutdown.
     class RuntimeGlobalContext
     {
     public:
-        // create all global systems and initialize these systems
         void startSystems(const std::string& config_file_path, bool hidden);
-        // destroy all global systems
         void shutdownSystems();
 
-    public:
         std::shared_ptr<LogSystem>         m_logger_system;
         std::shared_ptr<InputSystem>       m_input_system;
         std::shared_ptr<AudioSystem>       m_audio_system;

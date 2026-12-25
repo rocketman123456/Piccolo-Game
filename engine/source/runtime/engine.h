@@ -19,6 +19,7 @@ namespace Piccolo
         static const float s_fps_alpha;
 
     public:
+        // Hidden mode still creates a window and render device, but mixes audio offline.
         void startEngine(const std::string& config_file_path, bool hidden = false);
         void shutdownEngine();
 
@@ -27,8 +28,10 @@ namespace Piccolo
 
         bool isQuit() const { return m_is_quit; }
         void run();
+        // Hosts with their own event loop pass seconds and stop when this returns false.
         bool tickOneFrame(float delta_time);
 
+        // Runs before debug drawing and render submission. The callback may replace the active level.
         void setAfterWorldTick(std::function<void(float)> callback) { m_after_world_tick = std::move(callback); }
         int getFPS() const { return m_fps; }
 
@@ -38,9 +41,7 @@ namespace Piccolo
 
         void calculateFPS(float delta_time);
 
-        /**
-         *  Each frame can only be called once
-         */
+        // Sampling advances the clock; share the result across all stages of the frame.
         float calculateDeltaTime();
 
     protected:

@@ -19,6 +19,28 @@ namespace Piccolo
     bool                            g_is_editor_mode {false};
     std::unordered_set<std::string> g_editor_tick_component_types {};
 
+    namespace
+    {
+        void tickAudio(AudioSystem& audio, RenderSystem& render)
+        {
+            // Before the swap, the logic slot may already contain a newer view than the render camera.
+            const auto& next   = render.getSwapContext().getLogicSwapData().m_camera_swap_data;
+            const auto  camera = render.getRenderCamera();
+            const bool  has_view = next && next->m_view_matrix;
+            const auto  view = has_view ? *next->m_view_matrix : camera->getViewMatrix();
+            const Vector3 forward(-view[2][0], -view[2][1], -view[2][2]);
+            const Vector3 up(view[1][0], view[1][1], view[1][2]);
+
+            // Undo the view translation and follow the camera boom back to its ear-height pivot.
+            Vector3 ear = camera->position();
+            if (has_view)
+                ear = forward * (view[2][3] + next->m_occlusion.distance) - up * view[1][3] -
+                      forward.crossProduct(up) * view[0][3];
+            audio.tick();
+            audio.setListener(ear, forward, up);
+        }
+    } // namespace
+
     void PiccoloEngine::startEngine(const std::string& config_file_path, bool hidden)
     {
         Reflection::TypeMetaRegister::metaRegister();
@@ -54,17 +76,10 @@ namespace Piccolo
 
     float PiccoloEngine::calculateDeltaTime()
     {
-        float delta_time;
-        {
-            using namespace std::chrono;
-
-            steady_clock::time_point tick_time_point = steady_clock::now();
-            duration<float> time_span = duration_cast<duration<float>>(tick_time_point - m_last_tick_time_point);
-            delta_time                = time_span.count();
-
-            m_last_tick_time_point = tick_time_point;
-        }
-        return delta_time;
+        const auto now = std::chrono::steady_clock::now();
+        const std::chrono::duration<float> elapsed = now - m_last_tick_time_point;
+        m_last_tick_time_point = now;
+        return elapsed.count();
     }
 
     bool PiccoloEngine::tickOneFrame(float delta_time)
@@ -78,27 +93,11 @@ namespace Piccolo
         logicalTick(delta_time);
         calculateFPS(delta_time);
 
-        // Use the incoming view before GPU submission. The third-person boom pivots at ear height.
         if (auto& audio = g_runtime_global_context.m_audio_system; audio && audio->isInitialized())
-        {
-            auto& render = *g_runtime_global_context.m_render_system;
-            const auto& next = render.getSwapContext().getLogicSwapData().m_camera_swap_data;
-            const auto camera = render.getRenderCamera();
-            const auto view = next && next->m_view_matrix ? *next->m_view_matrix : camera->getViewMatrix();
-            const Vector3 forward(-view[2][0], -view[2][1], -view[2][2]);
-            const Vector3 up(view[1][0], view[1][1], view[1][2]);
-            Vector3 ear = camera->position();
-            if (next && next->m_view_matrix)
-                ear = forward * (view[2][3] + next->m_occlusion.distance) - up * view[1][3] -
-                      forward.crossProduct(up) * view[0][3];
-            audio->tick();
-            audio->setListener(ear, forward, up);
-        }
+            tickAudio(*audio, *g_runtime_global_context.m_render_system);
 
-        // single thread
-        // exchange data between logic and render contexts
+        // Hand off only after all readers of the logic slot have finished.
         g_runtime_global_context.m_render_system->swapLogicRenderData();
-
         rendererTick(delta_time);
 
 #ifdef ENABLE_PHYSICS_DEBUG_RENDERER

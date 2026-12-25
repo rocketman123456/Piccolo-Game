@@ -15,6 +15,37 @@ Windows 启动 `bin\PiccoloEditor.exe`。编辑器读取可执行文件旁的 `P
 
 加 `-DPICCOLO_EDITOR_GPU_TESTS=ON` 可注册需要窗口和 Vulkan 设备的 `EditorSmoke`。macOS 可通过 `VULKAN_SDK` 指定含 MoltenVK、验证层和 `glslangValidator` 的 SDK。安装截图层与 Python 3.8+ 后还会注册 `PointLightSmoke` 与 `LevelSwitchSmoke`，使用临时关卡检查第 20 盏灯的投影和切换关卡前后的画面。`-DPICCOLO_JOLT_METAL=ON` 单独启用 Apple 平台的 Jolt Metal 计算测试，编辑器仍使用 Vulkan。
 
+## 运行时源码阅读路线
+
+第一次读源码，建议先在 [`PiccoloEngine::tickOneFrame`](source/runtime/engine.cpp) 下断点，跟一帧，再回头看启动。`run()` 是引擎自带的循环；宿主也可以自己调用 `tickOneFrame`，传入秒数。两条路径共用同一套更新顺序。
+
+### 一帧里谁先读、谁后写？
+
+1. **窗口和时间。** 先收取窗口事件，再把帧间隔限制在 `0.000001` 到 `0.1` 秒。逻辑、渲染和 FPS 平滑计算用的都是这个值，不能用显示的 FPS 反推一次长卡顿的实际时长。
+2. **输入和世界。** `logicalTick` 更新输入，再进入 [`WorldManager::tick`](source/runtime/function/framework/world/world_manager.cpp)。启动时只记下默认世界路径；还没有活动关卡时，才读取世界资源并切到默认关卡。
+3. **关卡和组件。** [`Level::tick`](source/runtime/function/framework/level/level.cpp) 先处理编辑／运行模式切换，同步当前层的声音、网格和碰撞，再处理交互。随后按类型更新组件、提交点光源、更新运行中的角色，最后推进物理场景。交互脚本可以立即播放声音，所以层同步必须早于交互。
+4. **游戏回调。** `setAfterWorldTick` 注册的回调可以读档或切关。调试绘制在回调之后重新读取活动关卡。需要访问新场景时，不要沿用回调前取得的对象或组件指针。
+5. **音频和渲染。** 音频优先读取逻辑侧刚提交的视图；没有新视图时使用渲染相机。随后交换缓冲区，[`RenderSystem::tick`](source/runtime/function/render/render_system.cpp) 消费请求、推进风场，再调用渲染管线。
+
+### 从关卡 JSON 追到运行时对象
+
+以一个覆盖了预制体属性的对象为例：
+
+- **准备。** `Level::load` 在本次加载中按路径复用预制体定义。`stageObject` 创建 EnTT 实体，[`GObject::prepareComponents`](source/runtime/function/framework/object/object.cpp) 合并定义与实例覆盖。此时能查到组件，不代表它已经创建了物理或渲染资源。
+- **激活。** 角色和触发器目标校验通过后，关卡创建物理场景，再逐个调用 `activateComponents`。同一对象先初始化 `TransformComponent`，其他组件才能读取它的初始姿态。
+- **保存。** `GObject::overrideOf` 比较组件当前值与继承基线。未改动的继承组件不写入实例；局部修改写 `$edit`，完整的实例组件写 `$context`，移除继承组件写 `$remove`。因此被移除的组件仍保留绑定记录，但在 EnTT 中没有实例。
+
+**切关失败时从哪里查？** `WorldManager::switchLevel` 会暂时把候选关卡设为活动关卡，让激活中的组件找到正确的物理场景。旧关卡此时仍在。候选关卡或指定的渲染配置加载失败时，先清理候选场景，再恢复旧关卡、逻辑侧提交队列和粒子发射器编号。只有成功后才卸载旧关卡。
+
+### 常用排查入口
+
+| 现象 | 先看哪里 | 要确认的条件 |
+| --- | --- | --- |
+| 启动或退出时服务不可用 | [`RuntimeGlobalContext`](source/runtime/function/global/global_context.cpp) | 世界最后初始化、最先清理；组件释放资源时物理和渲染服务仍应可用。`hidden` 仍创建窗口和渲染设备，不等同于无 GPU。 |
+| 组件存在但没有更新 | [`ComponentMeta::schedule` 和 `tickAll`](source/runtime/function/framework/component/component_meta.cpp) | 先按阶段、再按类型名排序，不按对象逐个跑完所有组件。编辑模式还会检查 `g_editor_tick_component_types`。 |
+| 组件更新了，画面却一直不变 | [`RenderSwapContext::isReadyToSwap`](source/runtime/function/render/render_swap_context.cpp) | 两个缓冲区只交换索引。渲染侧的可选请求必须 `reset()`，只清空内部队列仍会阻止下一次交换。 |
+| 切层后灯光消失 | [`RenderSwapData`](source/runtime/function/render/render_swap_context.h) 和 `Level::submitPointLights` | 点光源是当前层的完整快照。空列表表示清除全部点光源，不是沿用上一帧。 |
+
 ## 环境与时段
 
 全局渲染配置可选 `environment_url`、`start_hour` 和 `secondary_profile`。后者只取另一套天空和辐照贴图，不递归载入场景。`reverse_blend` 适用于互换主、副贴图的入口。未设置环境资源时保留静态光照。游戏用 `RenderSystem::setEnvironmentHour` 提交带小数的小时值，`resetEnvironmentHour` 恢复配置初值。

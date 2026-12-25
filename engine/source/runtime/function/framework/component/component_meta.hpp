@@ -41,6 +41,8 @@ namespace Piccolo
                 },
                 [](entt::registry& registry, entt::entity entity) -> Component* { return registry.try_get<T>(entity); },
                 [](entt::registry& registry, float dt) {
+                    // Transforms have a separate work list. Types inheriting the base no-op tick
+                    // need no registry traversal at all.
                     if constexpr (std::is_same_v<T, TransformComponent>)
                         T::tickScheduled(registry, dt);
                     else if constexpr (!std::is_same_v<decltype(&T::tick), decltype(&Component::tick)>)

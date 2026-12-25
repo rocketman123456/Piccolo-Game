@@ -40,6 +40,7 @@ namespace Piccolo
 
     void WorldManager::tick(float delta_time)
     {
+        // Defer the default world until the first tick so a host can select a level before then.
         if (!m_current_active_level && (m_current_world_url.empty() || !loadWorld(m_current_world_url)))
             return;
 
@@ -105,6 +106,7 @@ namespace Piccolo
             render->finishMeshPreparation(loaded);
         if (!loaded)
         {
+            // Unload can write to the logic buffer. Discard those writes before restoring the old queue.
             if (!m_current_active_level->getPhysicsScene().expired())
                 m_current_active_level->unload();
             m_current_active_level = previous;

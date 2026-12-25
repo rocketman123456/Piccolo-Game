@@ -41,6 +41,7 @@ namespace Piccolo
         m_alternate    = false;
         m_interactions = {};
         m_current_active_character.reset();
+        // External handles can outlive the level. Detach them before the registry reuses entity IDs.
         for (auto& record : m_registry->storage<ObjectRecord>())
             record.second->m_registry.reset();
         m_layer_bindings.clear();
@@ -143,6 +144,8 @@ namespace Piccolo
             LOG_ERROR("Cannot decode {} ({})", level_res_url, error.what());
             return false;
         }
+        // Both lookup tables borrow strings from level_res. Keep the instance names and paths
+        // stable until character and trigger binding is complete.
         std::unordered_map<std::string_view, std::shared_ptr<GObject>> targets;
         m_object_ids.reserve(level_res.m_objects.size());
         {
@@ -206,6 +209,7 @@ namespace Piccolo
         m_character_name = level_res.m_character_name;
         m_story_url      = std::move(level_res.m_story_url);
         m_time_of_day    = std::move(level_res.m_time_of_day);
+        // Activation may create bodies and emitters. Only start it after all cross-object checks pass.
         m_physics_scene  = g_runtime_global_context.m_physics_manager->createPhysicsScene(m_gravity);
         ParticleEmitterIDAllocator::reset();
         // A new load (or an editor insertion) must see edits even at the same path.

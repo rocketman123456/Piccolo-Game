@@ -86,6 +86,8 @@ namespace Piccolo
         const ParticleEmitterTransformDesc& getNextEmitterTransformDesc(unsigned int index);
     };
 
+    // Optional requests are deltas. Consumers must reset them after processing, even if
+    // their inner queues are empty, or isReadyToSwap() will keep the current buffer.
     struct RenderSwapData
     {
         std::optional<LevelResourceDesc>       m_level_resource_desc;
@@ -115,6 +117,8 @@ namespace Piccolo
         SwapDataTypeCount
     };
 
+    // Swapping changes the roles of two fixed buffers, not their addresses. Reacquire
+    // references after each handoff rather than caching the logic or render slot.
     class RenderSwapContext
     {
     public:
