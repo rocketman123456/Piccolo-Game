@@ -6,11 +6,8 @@ namespace Piccolo
 {
     //-----------------------------------------------------------------------
     Node::Node(const std::string name) { m_name = name; }
-    Node::~Node()
-    {
-        // clear();
-    }
-    //-----------------------------------------------------------------------
+    Node::~Node() = default;
+    // Kept for API compatibility: the hierarchy owns no resources to release.
     void Node::clear() {}
     //-----------------------------------------------------------------------
     Node* Node::getParent(void) const { return m_parent; }
@@ -67,13 +64,13 @@ namespace Piccolo
     //-----------------------------------------------------------------------
     const Quaternion& Node::getOrientation() const { return m_orientation; }
 
+    // The hierarchy stores only normalized orientations; re-normalize on write to
+    // keep updateDerivedTransform() from accumulating drift across frames.
     //-----------------------------------------------------------------------
     void Node::setOrientation(const Quaternion& q)
     {
-        // ASSERT(!q.isNaN() && "Invalid orientation supplied as parameter");
         if (q.isNaN())
         {
-            // LOG_ERROR(__FUNCTION__, "Invalid orientation supplied as parameter");
             m_orientation = Quaternion::IDENTITY;
         }
         else
@@ -91,12 +88,10 @@ namespace Piccolo
     }
 
     //-----------------------------------------------------------------------
+    // A NaN position is stored as-is (matching the loader/gltf behaviour); callers
+    // are expected to have validated their data before it reaches the hierarchy.
     void Node::setPosition(const Vector3& pos)
     {
-        if (pos.isNaN())
-        {
-            // LOG_ERROR
-        }
         m_position = pos;
         setDirty();
     }
@@ -156,8 +151,8 @@ namespace Piccolo
         setDirty();
     }
 
-    //-----------------------------------------------------------------------
-    //-----------------------------------------------------------------------
+    // Derived (object-space) transforms are computed by updateDerivedTransform()
+    // and are read-only from outside the class.
     const Quaternion& Node::_getDerivedOrientation(void) const { return m_derived_orientation; }
     //-----------------------------------------------------------------------
     const Vector3& Node::_getDerivedPosition(void) const { return m_derived_position; }
@@ -167,12 +162,9 @@ namespace Piccolo
     const Matrix4x4& Node::_getInverseTpose(void) const { return m_inverse_Tpose; }
 
     //-----------------------------------------------------------------------
+    // See setPosition(): NaN is not filtered here either.
     void Node::setScale(const Vector3& inScale)
     {
-        if (inScale.isNaN())
-        {
-            // LOG_ERROR
-        }
         m_scale = inScale;
         setDirty();
     }
@@ -196,9 +188,6 @@ namespace Piccolo
     //-----------------------------------------------------------------------
     void Node::resetToInitialPose(void)
     {
-        // m_position = {};// m_initial_position;
-        // m_orientation = { {},0,0,0,1 };// m_initial_orientation;
-        // m_scale = { {},1,1,1 };//m_initial_scale;
         m_position    = m_initial_position;
         m_orientation = m_initial_orientation;
         m_scale       = m_initial_scale;
@@ -217,6 +206,8 @@ namespace Piccolo
     //---------------------------------------------------------------------
     Bone::Bone() : Node(std::string()) {}
 
+    // Call order: every Bone is initialized before its children, so parents never
+    // observe a half-initialized subtree and setDirty() propagates from the root down.
     void Bone::initialize(const RawBone& definition, Bone* parent_bone)
     {
         m_id = definition.index;
@@ -241,6 +232,8 @@ namespace Piccolo
         update();
     }
 
+    // Joint matrix = derived(object-space) pose * inverse bind pose. Only the derived
+    // members are read, so this is valid only after update()/updateDerivedTransform().
     Matrix4x4_ Bone::skinningMatrix() const
     {
         Matrix4x4 matrix;

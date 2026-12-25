@@ -40,6 +40,7 @@ namespace Piccolo
         m_playing      = false;
         m_alternate    = false;
         m_interactions = {};
+        m_level_fields.clear();
         m_current_active_character.reset();
         // External handles can outlive the level. Detach them before the registry reuses entity IDs.
         for (auto& record : m_registry->storage<ObjectRecord>())
@@ -204,6 +205,11 @@ namespace Piccolo
             return false;
         }
 
+        // Only instances are editable. Keep authoring metadata and the original trigger
+        // records together: expanding defaults or rounding floats breaks rebake identity.
+        for (const auto& [key, value] : source.object_items())
+            if (key != "objects")
+                m_level_fields.emplace(key, value);
         m_level_res_url  = level_res_url;
         m_gravity        = level_res.m_gravity;
         m_character_name = level_res.m_character_name;
@@ -244,21 +250,17 @@ namespace Piccolo
         if (!m_is_loaded || m_playing || !g_is_editor_mode)
             return false;
         LOG_INFO("saving level: {}", m_level_res_url);
-        LevelRes output_level_res;
-        output_level_res.m_gravity        = m_gravity;
-        output_level_res.m_character_name = m_character_name;
-        output_level_res.m_story_url      = m_story_url;
-        output_level_res.m_time_of_day    = m_time_of_day;
-        m_interactions.save(output_level_res);
-
         // Validate the complete set of overrides before touching either copy.
-        output_level_res.m_objects.reserve(m_object_ids.size());
+        Json::array objects;
+        objects.reserve(m_object_ids.size());
         try
         {
             for (auto id : m_object_ids)
             {
                 const auto& record = m_registry->get<ObjectRecord>(static_cast<entt::entity>(id));
-                record.second->save(output_level_res.m_objects.emplace_back());
+                ObjectInstanceRes instance;
+                record.second->save(instance);
+                objects.push_back(Serializer::write(instance));
             }
         }
         catch (const SerializationError& error)
@@ -269,7 +271,9 @@ namespace Piccolo
         }
 
         const auto& assets = g_runtime_global_context.m_asset_manager;
-        const auto  json   = Serializer::write(output_level_res).dump();
+        auto fields = m_level_fields;
+        fields.emplace("objects", std::move(objects));
+        const auto json = Json(std::move(fields)).dump();
         if (!project_root.empty())
         {
             const std::filesystem::path url(m_level_res_url);

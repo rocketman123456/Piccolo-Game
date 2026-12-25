@@ -25,6 +25,7 @@ namespace Piccolo
         {
             float left, right, bottom, top, low, high;
             bool clear;
+            bool along_x {false};
         };
         struct District
         {

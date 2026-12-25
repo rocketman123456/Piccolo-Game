@@ -17,6 +17,28 @@ FOLDER = Path('objects/narusaka')
 
 
 class CharacterAssetTest(unittest.TestCase):
+    def test_animals(self):
+        for name in ('Cat', 'Dog', 'Rabbit', 'Fox', 'Pig', 'Sheep'):
+            look = json.loads((ASSETS/'animals'/(name+'.animal.json')).read_text())
+            self.assertEqual(look['species'], name.lower())
+            for path, text in studio.compile_animal(name, look, ASSETS).items():
+                self.assertEqual(text, (ASSETS/path).read_text(), name)
+            preview = studio.preview(look, animal=True)
+            z = [z for face in preview['faces'] for z in face[7::3]]
+            self.assertAlmostEqual(min(z), 0, places=5)
+            self.assertAlmostEqual(max(z)*preview['scale'], look['height']/100, places=5)
+            self.assertTrue({0, 1, 3, 4, 5, 6} <= {face[1] for face in preview['faces']} <= set(range(7)))
+            self.assertEqual(len(preview['clips']), 3)
+            for motion in preview['clips']:
+                channels = motion['clip']['node_channels']
+                self.assertEqual(len(channels), 7)
+                self.assertTrue(any(c['rotation_keys'][0] != c['rotation_keys'][3] for c in channels))
+                for channel in channels:
+                    for key in ('rotation_keys', 'position_keys'):
+                        self.assertEqual(channel[key][0], channel[key][-1])
+        with self.assertRaisesRegex(ValueError, 'already exists'):
+            studio.compile_animal('Nao', look, ASSETS)
+
     def test_cast_and_options(self):
         for path in sorted((ASSETS/'people').glob('*.person.json')):
             name = path.name.split('.')[0]

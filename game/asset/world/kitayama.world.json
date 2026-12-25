@@ -1,0 +1,8 @@
+{
+  "name":"Kitayama",
+  "default_level_url":"asset/level/kitayama.level.json",
+  "level_urls":[
+    "asset/level/kitayama.level.json",
+    "asset/level/kitayama_inner.level.json"
+  ]
+}

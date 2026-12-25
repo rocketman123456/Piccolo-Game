@@ -141,12 +141,6 @@ namespace Piccolo
         return true;
     }
 
-    void InteractionSystem::save(LevelRes& res) const
-    {
-        for (const auto& trigger : m_triggers)
-            res.m_triggers.push_back(trigger.config);
-    }
-
     bool InteractionSystem::Trigger::active(bool alternate, const std::shared_ptr<GObject>& object) const
     {
         if (config.m_alternate_only && !alternate)
@@ -261,6 +255,8 @@ namespace Piccolo
                 m_events.push_back({door->open() ? InteractionEvent::Kind::Opening : InteractionEvent::Kind::Closing,
                                     source.m_target,
                                     source.m_id});
+                if (auto* script = target->tryGetComponent(LuaComponent))
+                    script->doorMotion(door->open());
             }
             if (focused)
             {

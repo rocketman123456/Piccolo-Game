@@ -1,6 +1,9 @@
 #include "street_demo.h"
 #include "runtime/function/character/character.h"
 #include "runtime/function/framework/component/animation/animation_component.h"
+#include "runtime/function/framework/component/mesh/mesh_component.h"
+#include "runtime/function/render/render_system.h"
+#include "runtime/function/render/render_helper.h"
 #include "runtime/function/framework/component/transform/transform_component.h"
 #include "runtime/function/framework/level/level.h"
 #include "runtime/function/global/global_context.h"
@@ -59,10 +62,12 @@ namespace Narusaka
         for (const auto& [id, object] : level.getAllGObjects())
         {
             const auto& config = definition["residents"][object->getName()];
-            if (!config.is_object())
-                continue;
+            auto* anim = object->tryGetComponent(AnimationComponent);
+            if (!anim) continue;
+            const bool animal = anim->resource().skeleton_file_path == "asset/objects/narusaka/Quadruped.skeleton.json";
+            if (!animal && !config.is_object()) continue;
             auto* pose = object->tryGetComponent(TransformComponent);
-            if (pose && object->tryGetComponent(AnimationComponent))
+            if (pose)
             {
                 const auto home = pose->getAuthoredTransform().m_position;
                 const ResidentArea area(home, config);
@@ -85,6 +90,31 @@ namespace Narusaka
                 progress.wait = m_story.routine(name)["behavior"]=="sequence" ? 0.f : float(config["wait"].number_value());
                 m_people.push_back({object, area.center, home,
                                     area.range, area.width, config["speed"].number_value(), area.grid(), {}, id});
+                if (animal)
+                {
+                    auto& person = m_people.back();
+                    const auto* mesh = object->tryGetComponent(MeshComponent);
+                    if (!mesh || mesh->resource().m_sub_meshes.empty())
+                    {
+                        m_error = "动物缺少模型：" + name;
+                        return;
+                    }
+                    BoundingBox local;
+                    const auto scale = Transform(Vector3::ZERO, Quaternion::IDENTITY, pose->getScale()).getMatrix();
+                    for (const auto& part : mesh->resource().m_sub_meshes)
+                    {
+                        const auto path = g_runtime_global_context.m_asset_manager->getFullPath(part.m_obj_file_ref);
+                        const auto& bounds = g_runtime_global_context.m_render_system->prepareMesh({path.generic_string()});
+                        local.merge(BoundingBoxTransform({bounds.getMinCorner(), bounds.getMaxCorner()},
+                                                         scale * part.m_transform.getMatrix()));
+                    }
+                    const auto center = (local.min_bound + local.max_bound) * .5f;
+                    const auto extent = local.max_bound - center;
+                    // Only crowd spacing needs a conservative radius through turns.
+                    person.radius = std::hypot(extent.x + std::abs(center.x), extent.y + std::abs(center.y));
+                    person.animal = std::make_unique<CharacterController>(AxisAlignedBox(center, extent));
+                    person.animal->orientBox(pose->getRotation());
+                }
             }
         }
         const auto& chatter = definition["chatter"].array_items();
@@ -103,12 +133,41 @@ namespace Narusaka
             }
         }
         m_positions.reserve(m_people.size() + 1);
+        m_radii.reserve(m_people.size() + 1);
         m_scene = level.getPhysicsScene();
         if (auto scene = m_scene.lock())
             for (auto& person : m_people)
             {
-                const auto foot=person.object.lock()->tryGetComponent(TransformComponent)->getPosition();
-                person.body = scene->acquireResident(person.actor, m_walker.collisionShape(), foot);
+                auto* pose = person.object.lock()->tryGetComponent(TransformComponent);
+                auto foot = pose->getPosition();
+                if (person.animal)
+                {
+                    auto clear = [&](Vector3 p) { return person.animal->canTraverse(*scene,p,p); };
+                    if (!clear(person.spawn))
+                    {
+                        // Search outward only for an obstructed authored spawn.
+                        bool found = false;
+                        for (int ring=1; ring<=20 && !found; ++ring)
+                            for (int y=-ring; y<=ring && !found; ++y)
+                                for (int x=-ring; x<=ring; ++x)
+                                {
+                                    if (std::max(std::abs(x),std::abs(y))!=ring) continue;
+                                    auto candidate = person.spawn + Vector3(.2f*x,.2f*y,0);
+                                    if (!clear(candidate)) continue;
+                                    person.spawn = candidate;
+                                    found = true;
+                                    break;
+                                }
+                        if (!found) { m_error="动物出生点被建筑阻挡：" + person.object.lock()->getName(); return; }
+                    }
+                    if (!clear(foot))
+                    {
+                        foot = person.spawn;
+                        pose->setPosition(foot);
+                        pose->tick(0);
+                    }
+                }
+                person.body = scene->acquireResident(person.actor, walker(person).collisionShape(), foot);
                 if (person.body == s_invalid_rigidbody_id)
                 {
                     m_error = "无法创建居民碰撞体";
@@ -136,6 +195,7 @@ namespace Narusaka
         }
         saved["routines"]=std::move(progress);
         if (!next.m_story.restore(saved,error)) return false;
+        stopWalkers();
         stopPoses();
         if (m_map.overview()) next.m_map.toggle();
         m_story=std::move(next.m_story);
@@ -169,8 +229,43 @@ namespace Narusaka
         if (auto scene = m_scene.lock())
             for (auto& person : m_people)
                 if (auto object = person.object.lock())
-                    scene->moveResident(person.body, m_walker.collisionShape(),
-                                        object->tryGetComponent(TransformComponent)->getPosition());
+                {
+                    auto* pose = object->tryGetComponent(TransformComponent);
+                    auto foot = pose->getPosition();
+                    const auto& controller = walker(person);
+                    if (person.animal) person.animal->orientBox(pose->getRotation());
+                    // Older saves can place stationary animals inside the market gate posts.
+                    if (person.animal && !controller.canTraverse(*scene,foot,foot))
+                    {
+                        foot = person.spawn;
+                        const auto rotation = pose->getAuthoredTransform().m_rotation;
+                        person.animal->orientBox(rotation);
+                        pose->setRotation(rotation);
+                        pose->setPosition(foot);
+                        pose->tick(0);
+                    }
+                    scene->moveResident(person.body, controller.collisionShape(), foot);
+                }
+    }
+
+    bool StreetDemo::turn(Resident& person, PhysicsScene& scene, TransformComponent& pose,
+                          const Quaternion& rotation, Vector3 from, Vector3 to)
+    {
+        if (person.animal && rotation != pose.getRotation())
+        {
+            person.animal->orientBox(rotation);
+            if (!person.animal->canTraverse(scene, from, from) ||
+                (from != to && !person.animal->canTraverse(scene, from, to)))
+            {
+                person.animal->orientBox(pose.getRotation());
+                return false;
+            }
+        }
+        pose.setRotation(rotation);
+        if (from != to) pose.setPosition(to);
+        // Commit before the next motor sweep, while the visual pose is still buffered.
+        if (from != to || person.animal) scene.moveResident(person.body, walker(person).collisionShape(), to);
+        return true;
     }
 
     void StreetDemo::stopWalkers()
@@ -288,6 +383,17 @@ namespace Narusaka
         m_choice = nextChoice(-1, 1);
     }
 
+    float StreetDemo::separation(const Resident& person, size_t other) const
+    {
+        return std::max(.74f, person.radius + m_radii[other] + .04f);
+    }
+
+    void StreetDemo::cycleDestination()
+    {
+        const auto& stops = m_story.definition()["navigation"].array_items();
+        m_destination = (m_destination + 1) % (stops.size() + 1);
+    }
+
     void StreetDemo::tick(Level& level, float dt, Action action)
     {
         const auto scene  = m_scene.lock();
@@ -333,13 +439,24 @@ namespace Narusaka
                 else if (m_inside.insert(id).second) m_story.signal("enter",id);
                 if (talking()) break;
             }
+        const auto& stops = m_story.definition()["navigation"].array_items();
+        if (m_readTime > 0.f) m_readTime -= dt;
         for (const auto& event : level.getInteractionEvents())
             if (event.kind == InteractionEvent::Kind::Inspect && !talking())
+            {
                 m_story.inspect(event.id);
+                if (!stops.empty() && m_story.hasClue(event.id))
+                {
+                    m_observation = m_story.definition()["clues"][event.id].string_value();
+                    m_readTime = 7.f;
+                }
+            }
 
         auto& positions = m_positions;
         positions.clear();
         positions.push_back(hero);
+        m_radii.clear();
+        m_radii.push_back(.3f);
         m_nearby.clear();
         float nearest_squared = 2.35f * 2.35f;
         for (auto& resident : m_people)
@@ -356,6 +473,7 @@ namespace Narusaka
             }
             auto p = object->tryGetComponent(TransformComponent)->getPosition();
             positions.push_back(p);
+            m_radii.push_back(resident.radius);
             const float squared = (p - hero).squaredLength();
             if (squared < nearest_squared && m_story.canTalk(object->getName()))
             {
@@ -380,8 +498,9 @@ namespace Narusaka
         }
         const auto& state  = m_story.current();
         const auto& target = state["target"].string_value();
-        m_map.track(hero, player->getRotation() * Vector3::NEGATIVE_UNIT_Y, state["map_trigger"].string_value(),
-                    m_story.isNight());
+        const auto& stop = m_story.definition()["navigation"][int(m_destination)];
+        m_map.track(hero, player->getRotation() * Vector3::NEGATIVE_UNIT_Y,
+                    (stops.empty() ? state["map_trigger"] : stop[0]).string_value(), m_story.isNight());
 
         // Earlier walkers reserve their next positions for the remainder of this tick.
         size_t index = 0;
@@ -395,16 +514,14 @@ namespace Narusaka
             anim->setLocomotionRatio(0);
             auto&       p      = positions[++index];
             const auto& name   = object->getName();
-            if (name == target)
-            {
-                m_distance = (p - hero).length();
-                m_map.target(p);
-            }
-            auto face = [&](Vector3 d) {
+            if (name == target) m_distance = (p - hero).length();
+            if (stops.empty() ? name == target : stop[0] == name) m_map.target(p);
+            auto face = [&](Vector3 d, Vector3 next) {
                 if (d.x * d.x + d.y * d.y < .00001f)
-                    return;
+                    return turn(resident, *scene, *pose, pose->getRotation(), p, next);
                 Quaternion q(Radian(std::atan2(d.x, -d.y)), Vector3::UNIT_Z);
-                pose->setRotation(Quaternion::sLerp(1.f - std::exp(-12.f * dt), pose->getRotation(), q, true));
+                return turn(resident, *scene, *pose, Quaternion::sLerp(1.f - std::exp(-12.f * dt),
+                                                                     pose->getRotation(), q, true), p, next);
             };
             if (resident.posing && (name==m_story.speaker() || (m_chat && (index==m_chat->a || index==m_chat->b))))
             {
@@ -413,12 +530,12 @@ namespace Narusaka
             }
             if (name == m_story.speaker() || (!m_chat && state["wait_nearby"].bool_value() && name == target && name == m_nearby))
             {
-                face(hero - p);
+                face(hero - p, p);
                 continue;
             }
             if (m_chat && (index == m_chat->a || index == m_chat->b))
             {
-                face(positions[index == m_chat->a ? m_chat->b : m_chat->a] - p);
+                face(positions[index == m_chat->a ? m_chat->b : m_chat->a] - p, p);
                 continue;
             }
             const auto& slot = m_story.routine(name);
@@ -433,7 +550,9 @@ namespace Narusaka
             const auto& mode = slot["behavior"].string_value();
             const bool patrol = mode == "patrol";
             const bool roam = mode.empty() || mode == "wander";
-            const float speed = slot["speed"].is_number() ? float(slot["speed"].number_value()) :
+            const auto& point = slot["points"][progress.nextPoint];
+            const float speed = patrol && point["speed"].is_number() ? float(point["speed"].number_value()) :
+                                slot["speed"].is_number() ? float(slot["speed"].number_value()) :
                                 resident.speed > 0 ? float(resident.speed) : roam ? 0.f : 1.2f;
             if (dt<=0) continue;
             if (mode=="sequence")
@@ -461,10 +580,11 @@ namespace Narusaka
                         continue;
                     auto  offset = positions[j] - a;
                     float t      = std::clamp(offset.dotProduct(d) / length_squared, 0.f, 1.f);
-                    if (t > 0 && (offset - d * t).squaredLength() < .74f * .74f)
+                    const float gap = separation(resident,j);
+                    if (t > 0 && (offset - d * t).squaredLength() < gap * gap)
                         return false;
                 }
-                return m_walker.canTraverse(*scene, a, b);
+                return walker(resident).canTraverse(*scene, a, b);
             };
             auto random = [&](float low, float high) {
                 return std::uniform_real_distribution<float>(low, high)(m_rng);
@@ -472,7 +592,7 @@ namespace Narusaka
             const auto& points = slot["points"].array_items();
             auto arrive = [&] {
                 if (patrol) progress.nextPoint = (progress.nextPoint+1) % int(points.size());
-                if (patrol) progress.wait = float(slot["pause"].number_value());
+                if (patrol) progress.wait = float((point["pause"].is_number() ? point : slot)["pause"].number_value());
                 else if (roam) progress.wait = random(.8f,3.f);
             };
             auto& path = resident.path;
@@ -483,7 +603,6 @@ namespace Narusaka
                     goal = resident.home + Vector3(random(-resident.range,resident.range),random(-resident.width,resident.width),0);
                 else if (patrol || mode == "goto")
                 {
-                    const auto& point = points[progress.nextPoint];
                     goal = {float(point["x"].number_value()),float(point["y"].number_value()),resident.spawn.z};
                 }
                 const float distance2 = (goal-p).squaredLength();
@@ -494,13 +613,16 @@ namespace Narusaka
                 }
                 bool occupied = false;
                 for (size_t j=0; j<positions.size(); ++j)
-                    if (j != index && (goal-positions[j]).squaredLength() < .8f*.8f)
+                {
+                    const float gap = std::max(.8f,separation(resident,j));
+                    if (j != index && (goal-positions[j]).squaredLength() < gap*gap)
                     {
                         occupied = true;
                         break;
                     }
+                }
                 if (occupied || (roam && distance2 < 1.5f * 1.5f) ||
-                    !m_walker.canTraverse(*scene, goal, goal))
+                    !walker(resident).canTraverse(*scene, goal, goal))
                 {
                     progress.wait = .25f;
                     continue;
@@ -516,17 +638,13 @@ namespace Narusaka
             float distance = delta.length();
             float step     = dt * speed;
             auto  next     = distance <= step ? path.front() : p + delta * (step / distance);
-            if (!clear(p, next))
+            if (!clear(p, next) || !face(delta, next))
             {
                 path.clear();
                 progress.wait = random(.15f, .5f);
                 continue;
             }
-            face(delta);
-            pose->setPosition(next);
-            // The motor sweeps before the next Transform phase commits this buffered pose.
-            scene->moveResident(resident.body, m_walker.collisionShape(), next);
-            anim->setLocomotionRatio(speed > 2.f ? 2.f : 1.f);
+            anim->setLocomotionRatio(speed > (resident.animal ? 1.5f : 2.f) ? 2.f : 1.f);
             p = next;
             if (distance <= step)
             {
@@ -534,6 +652,7 @@ namespace Narusaka
                 if (path.empty()) arrive();
             }
         }
+        if (!stops.empty()) m_map.navigate(hero, *scene, m_walker);
     }
 } // namespace Narusaka
 

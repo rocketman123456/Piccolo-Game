@@ -48,6 +48,9 @@ namespace Piccolo
         return true;
     }
 
+    // Puts the machine at its entry state with no transition in flight. Parameters
+    // are seeded from the transition conditions: "gait", "grounded" and "time" are
+    // driven by the motor/state clock, so only user parameters get a map slot.
     void AnimationComponent::resetMachine()
     {
         const auto& machine = m_animation_res.state_machine;
@@ -79,6 +82,9 @@ namespace Piccolo
         return it == m_parameters.end() ? 0.f : it->second;
     }
 
+    // Drives the state machine: at most one transition fires per tick and the active
+    // transition must finish (m_progress reaching 1) before the destination state's
+    // outgoing edges are re-examined.
     void AnimationComponent::advanceMachine(float dt, const MotorComponent* motor)
     {
         const auto& machine = m_animation_res.state_machine;
@@ -145,6 +151,9 @@ namespace Piccolo
         resetPlayback();
     }
 
+    // Replacement is validated before commit. When only clip assets changed (same
+    // layer count, locomotion flag and start offsets) the live phases carry over so
+    // playback does not visibly restart; anything else restarts from frame_position.
     bool AnimationComponent::setBlend(BlendState state, bool locomotion, std::string& error)
     {
         std::vector<AnimationLayer> layers;
@@ -194,6 +203,9 @@ namespace Piccolo
         samplePose();
     }
 
+    // Phase = frame_position (shared offset) + per-layer blend_ratio, wrapped into
+    // [0,1). The run layer mirrors the walk layer: one shared stride, and the two
+    // clips never drift apart because their phases are re-pinned here.
     void AnimationComponent::resetPhases()
     {
         for (size_t i = 0; i < m_layers.size(); ++i)
@@ -255,6 +267,9 @@ namespace Piccolo
         samplePose();
     }
 
+    // Order per tick: gait easing -> state machine step -> phase advance -> sample
+    // -> footstep events. The locomotion branch keeps walk and run on one shared
+    // stride (layer 1 drives layer 2) and snaps the phase on landing.
     void AnimationComponent::tick(float delta_time)
     {
         if (m_layers.empty() || m_paused || m_speed == 0.f || !(delta_time > 0.f) || !std::isfinite(delta_time))
@@ -309,20 +324,28 @@ namespace Piccolo
             script->footstep(phase < .5f ? "left" : "right", m_gait, landed);
     }
 
-    void AnimationComponent::poseGesture(const std::shared_ptr<const AnimationClip>& clip,float phase)
+    // One-shot additive preview: swaps the front layer's clip for a single sample
+    // with solo forced to layer 0, then restores the live layer state. Leaves the
+    // component paused so the held pose survives until resetPlayback().
+    void AnimationComponent::poseGesture(const std::shared_ptr<const AnimationClip>& clip, float phase)
     {
-        if (m_layers.empty() || clip->node_channels.size()!=m_layers.front().map->convert.size()) return;
-        auto original=m_layers.front();
-        m_layers.front().clip=clip;
-        m_layers.front().phase=phase;
-        const int solo=m_solo;
-        m_solo=0;
+        if (m_layers.empty() || clip->node_channels.size() != m_layers.front().map->convert.size())
+            return;
+        auto original   = m_layers.front();
+        m_layers.front().clip = clip;
+        m_layers.front().phase = phase;
+        const int solo = m_solo;
+        m_solo = 0;
         samplePose();
-        m_solo=solo;
-        m_layers.front()=std::move(original);
-        m_paused=true;
+        m_solo = solo;
+        m_layers.front() = std::move(original);
+        m_paused = true;
     }
 
+    // Single place that turns mode into per-layer gain, then samples the skeleton.
+    // Gain precedence: solo preview > state machine crossfade (previous fades out at
+    // (1 - progress) while the current fades in) > locomotion triangle around gait >
+    // raw authored weights. m_pose_revision tells MeshComponent the palette changed.
     void AnimationComponent::samplePose()
     {
         for (int i = 0; i < static_cast<int>(m_layers.size()); ++i)

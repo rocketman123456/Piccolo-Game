@@ -13,6 +13,7 @@ namespace Piccolo
     {
         REFLECTION_BODY(RigidBodyComponent)
     public:
+        // postLoadResource bails out without a TransformComponent, so the loader must provide one.
         static constexpr bool requires_transform = true;
         RigidBodyComponent() = default;
         ~RigidBodyComponent() override;

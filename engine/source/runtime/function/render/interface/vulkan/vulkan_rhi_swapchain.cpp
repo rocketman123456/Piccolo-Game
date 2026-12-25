@@ -31,6 +31,7 @@ namespace Piccolo
         }
     }
 
+    // True tells the frame graph to skip this frame; false means the command buffer is recording.
     bool VulkanRHI::prepareBeforePass(std::function<void()> passUpdateAfterRecreateSwapchain)
     {
         // GLFW updates ImGui's display size immediately. Some surfaces still
@@ -79,11 +80,9 @@ namespace Piccolo
             break;
         }
 
-        // begin command buffer
+        // From here on, submission must consume the acquire semaphore. A recording failure is fatal.
         VkCommandBufferBeginInfo command_buffer_begin_info {};
-        command_buffer_begin_info.sType            = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-        command_buffer_begin_info.flags            = 0;
-        command_buffer_begin_info.pInheritanceInfo = nullptr;
+        command_buffer_begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 
         VkResult res_begin_command_buffer =
             _vkBeginCommandBuffer(m_vk_command_buffers[m_current_frame_index], &command_buffer_begin_info);
@@ -98,36 +97,41 @@ namespace Piccolo
 
     void VulkanRHI::submitRendering()
     {
-        // The caller will wait on the texture-copy semaphore. A failed submission cannot be skipped.
-        VkResult res_end_command_buffer = _vkEndCommandBuffer(m_vk_command_buffers[m_current_frame_index]);
+        // Frame resources rotate on the CPU. Presentation waits belong to the image acquired by Vulkan.
+        const auto frame = m_current_frame_index;
+        const auto image = m_current_swapchain_image_index;
+        auto& fence = m_is_frame_in_flight_fences[frame];
+        auto& present_ready = m_image_finished_for_presentation_semaphores[image];
+
+        // The subsequent texture copy waits on this submission, so failure cannot be treated as a skipped frame.
+        VkResult res_end_command_buffer = _vkEndCommandBuffer(m_vk_command_buffers[frame]);
         if (VK_SUCCESS != res_end_command_buffer)
         {
             LOG_FATAL("vkEndCommandBuffer failed ({})", static_cast<int>(res_end_command_buffer));
         }
 
-        VkSemaphore semaphores[2] = { ((VulkanSemaphore*)m_image_available_for_texturescopy_semaphores[m_current_frame_index])->getResource(),
-                                     m_image_finished_for_presentation_semaphores[m_current_swapchain_image_index] };
-
-        // submit command buffer
+        auto* copy_ready = static_cast<VulkanSemaphore*>(m_image_available_for_texturescopy_semaphores[frame]);
+        const VkSemaphore semaphores[] = {copy_ready->getResource(), present_ready};
         VkPipelineStageFlags wait_stages[] = {VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT};
         VkSubmitInfo         submit_info   = {};
         submit_info.sType                  = VK_STRUCTURE_TYPE_SUBMIT_INFO;
         submit_info.waitSemaphoreCount     = 1;
-        submit_info.pWaitSemaphores        = &m_image_available_for_render_semaphores[m_current_frame_index];
+        submit_info.pWaitSemaphores        = &m_image_available_for_render_semaphores[frame];
         submit_info.pWaitDstStageMask      = wait_stages;
         submit_info.commandBufferCount     = 1;
-        submit_info.pCommandBuffers        = &m_vk_command_buffers[m_current_frame_index];
-        submit_info.signalSemaphoreCount = 2;
-        submit_info.pSignalSemaphores = semaphores;
+        submit_info.pCommandBuffers        = &m_vk_command_buffers[frame];
+        submit_info.signalSemaphoreCount   = 2;
+        submit_info.pSignalSemaphores      = semaphores;
 
-        VkResult res_reset_fences = _vkResetFences(m_device, 1, &m_is_frame_in_flight_fences[m_current_frame_index]);
+        // Reset only when work is ready to submit. A skipped acquire would leave the fence unsignaled.
+        VkResult res_reset_fences = _vkResetFences(m_device, 1, &fence);
 
         if (VK_SUCCESS != res_reset_fences)
         {
             LOG_FATAL("vkResetFences failed ({})", static_cast<int>(res_reset_fences));
         }
         VkResult res_queue_submit =
-            vkQueueSubmit(((VulkanQueue*)m_graphics_queue)->getResource(), 1, &submit_info, m_is_frame_in_flight_fences[m_current_frame_index]);
+            vkQueueSubmit(static_cast<VulkanQueue*>(m_graphics_queue)->getResource(), 1, &submit_info, fence);
         
         if (VK_SUCCESS != res_queue_submit)
         {
@@ -138,10 +142,10 @@ namespace Piccolo
         VkPresentInfoKHR present_info   = {};
         present_info.sType              = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
         present_info.waitSemaphoreCount = 1;
-        present_info.pWaitSemaphores    = &m_image_finished_for_presentation_semaphores[m_current_swapchain_image_index];
+        present_info.pWaitSemaphores    = &present_ready;
         present_info.swapchainCount     = 1;
         present_info.pSwapchains        = &m_swapchain;
-        present_info.pImageIndices      = &m_current_swapchain_image_index;
+        present_info.pImageIndices      = &image;
 
         VkResult present_result = vkQueuePresentKHR(m_present_queue, &present_info);
 #ifdef __APPLE__
@@ -167,8 +171,7 @@ namespace Piccolo
         m_current_frame_index = (m_current_frame_index + 1) % k_max_frames_in_flight;
     }
 
-    // semaphore : signal an image is ready for rendering // ready for presentation
-    // (m_vulkan_context._swapchain_images --> semaphores, fences)
+    // Per-image presentation semaphores are allocated by createSwapchain once the image count is known.
     void VulkanRHI::createSyncPrimitives()
     {
         VkSemaphoreCreateInfo semaphore_create_info {};
@@ -176,7 +179,8 @@ namespace Piccolo
 
         VkFenceCreateInfo fence_create_info {};
         fence_create_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-        fence_create_info.flags = VK_FENCE_CREATE_SIGNALED_BIT; // the fence is initialized as signaled
+        // The first use of each slot waits before any submission has had a chance to signal it.
+        fence_create_info.flags = VK_FENCE_CREATE_SIGNALED_BIT;
 
         for (uint32_t i = 0; i < k_max_frames_in_flight; i++)
         {

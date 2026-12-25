@@ -16,6 +16,7 @@ namespace Piccolo
     class Level;
     class GObject;
     class RenderCamera;
+    class TransformComponent;
 } // namespace Piccolo
 
 namespace Narusaka
@@ -56,10 +57,13 @@ namespace Narusaka
         void               draw(float x, float y, float width, float height) const;
         void drawChatter(Piccolo::RenderCamera& camera, Piccolo::Vector2 origin, Piccolo::Vector2 size) const;
         void               toggleMap() { m_map.toggle(); }
+        void cycleDestination();
+        const StreetMap& map() const { return m_map; }
         bool               talking() const { return m_story.timeline().active() || !m_story.speaker().empty(); }
         const std::string& state() const { return m_story.state(); }
         Piccolo::StoryRuntime& story() { return m_story; }
         const Piccolo::StoryRuntime& story() const { return m_story; }
+        std::shared_ptr<Piccolo::StoryRuntime> gameState() const { return m_error.empty() ? m_state : nullptr; }
         const std::string& error() const { return m_error; }
         void resetAfterLoad(const Piccolo::Level& level);
         void holdCamera() const;
@@ -82,7 +86,16 @@ namespace Narusaka
             uint32_t                        body {Piccolo::s_invalid_rigidbody_id};
             std::vector<Piccolo::Vector3> route;
             bool posing {};
+            std::unique_ptr<Piccolo::CharacterController> animal;
+            float radius {.3f};
         };
+        const Piccolo::CharacterController& walker(const Resident& person) const
+        {
+            return person.animal ? *person.animal : m_walker;
+        }
+        bool turn(Resident& person, Piccolo::PhysicsScene& scene, Piccolo::TransformComponent& pose,
+                  const Piccolo::Quaternion& rotation, Piccolo::Vector3 from, Piccolo::Vector3 to);
+        float separation(const Resident& person, size_t other) const;
         struct Exchange
         {
             size_t a, b;
@@ -112,9 +125,14 @@ namespace Narusaka
         Piccolo::CharacterController m_walker {Piccolo::Capsule {}};
         std::vector<Resident>        m_people;
         std::vector<Piccolo::Vector3> m_positions;
+        std::vector<float> m_radii;
         std::vector<Piccolo::PhysicsHitInfo> m_hits;
         StreetMap                    m_map;
-        Piccolo::StoryRuntime        m_story;
+        size_t                       m_destination {};
+        std::string                  m_observation;
+        float                        m_readTime {};
+        std::shared_ptr<Piccolo::StoryRuntime> m_state = std::make_shared<Piccolo::StoryRuntime>();
+        Piccolo::StoryRuntime&       m_story {*m_state};
         Piccolo::StoryStage          m_stage;
         std::string                  m_nearby, m_error;
         int                          m_choice {-1};

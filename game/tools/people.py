@@ -6,7 +6,7 @@ from wardrobe import dress, limbs
 from person_catalog import catalog
 
 
-def skeleton():
+def rig_builder():
     bones, pivots = [], []
 
     def bone(name, parent, x, y, z):
@@ -19,6 +19,11 @@ def skeleton():
         pivots.append(pivot)
         return index
 
+    return bones, bone
+
+
+def skeleton():
+    bones, bone = rig_builder()
     hip = bone('hips',2147483647,0,0,.9)
     chest = bone('chest',hip,0,0,.96)
     bone('head',chest,0,0,1.46)

@@ -13,6 +13,10 @@ namespace Piccolo::Reflection
 
         const FieldDescriptor k_default_descriptor {};
 
+        // Global registration state: the maps own the tuples, accessors borrow
+        // raw pointers into them. class_map/array_map keep the first
+        // registration while the field/method multimaps would append duplicates
+        // if a type registered twice; generated code registers each type once.
         std::map<std::string, std::unique_ptr<ClassFunctionTuple>>       class_map;
         std::multimap<std::string, std::unique_ptr<FieldFunctionTuple>>  field_map;
         std::multimap<std::string, std::unique_ptr<MethodFunctionTuple>> method_map;
@@ -77,6 +81,8 @@ namespace Piccolo::Reflection
         return true;
     }
 
+    // Unknown type names yield an invalid instance rather than an error;
+    // callers tell the two apart through m_meta.isValid().
     ReflectionInstance TypeMeta::newFromNameAndJson(std::string type_name, const Json& json_context)
     {
         auto iter = class_map.find(type_name);
@@ -85,6 +91,7 @@ namespace Piccolo::Reflection
         return {TypeMeta(std::move(type_name)), std::get<1>(*iter->second)(json_context)};
     }
 
+    // Unknown names and null instances write an empty (null) Json.
     Json TypeMeta::writeByName(std::string type_name, void* instance)
     {
         auto iter = class_map.find(type_name);
@@ -95,6 +102,7 @@ namespace Piccolo::Reflection
 
     std::string TypeMeta::getTypeName() const { return m_type_name; }
 
+    // The caller owns the returned array and must delete[] it.
     int TypeMeta::getFieldsList(FieldAccessor*& out_list)
     {
         out_list = new FieldAccessor[m_fields.size()];
@@ -102,6 +110,7 @@ namespace Piccolo::Reflection
         return static_cast<int>(m_fields.size());
     }
 
+    // The caller owns the returned array and must delete[] it.
     int TypeMeta::getMethodsList(MethodAccessor*& out_list)
     {
         out_list = new MethodAccessor[m_methods.size()];

@@ -9,10 +9,11 @@
 
 namespace Piccolo
 {
+    // Camera-side view of the player object: mirrors the object's committed pose and
+    // owns the free-camera toggle, but never writes the transform itself (except the
+    // one-frame rotation deferral below).
     class Character
     {
-        inline static const float s_camera_blend_time {0.3f};
-
     public:
         Character(std::shared_ptr<GObject> character_object);
 
@@ -26,9 +27,11 @@ namespace Piccolo
         const Vector3&    getPosition() const { return m_position; }
         const Quaternion& getRotation() const { return m_rotation; }
 
+        // Reads input, applies the deferred rotation, then refreshes m_position from the motor.
         void tick(float delta_time);
 
     private:
+        // Flips CameraComponent between free mode and its mode before the first toggle.
         void toggleFreeCamera();
 
         Vector3    m_position;
@@ -36,10 +39,12 @@ namespace Piccolo
 
         std::shared_ptr<GObject> m_character_object;
 
-        // hack for setting rotation frame buffer
+        // One-frame rotation deferral: written this frame, pushed to the transform next frame,
+        // so the camera keeps last frame's orientation while the body turns.
         Quaternion m_rotation_buffer;
         bool       m_rotation_dirty {false};
 
+        // Saved while free camera is active; restored on release.
         CameraMode m_original_camera_mode;
         bool       m_is_free_camera{false};
     };

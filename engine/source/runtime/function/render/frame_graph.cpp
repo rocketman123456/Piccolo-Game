@@ -26,6 +26,8 @@ namespace Piccolo
             return it->second;
         };
 
+        // Only work reachable from a requested output runs. Side effects such as presentation
+        // must therefore be represented by an output or a dependency of one.
         std::vector<size_t> roots;
         for (const auto output : m_outputs)
             roots.push_back(producer(output));
@@ -47,6 +49,7 @@ namespace Piccolo
 
     bool FrameGraph::execute() const
     {
+        // A skipped acquire invalidates every downstream pass. Stop before touching its targets.
         if (!m_profiling)
         {
             for (const auto& pass : m_passes)

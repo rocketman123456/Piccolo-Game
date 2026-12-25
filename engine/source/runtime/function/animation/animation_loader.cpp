@@ -20,6 +20,8 @@ namespace Piccolo
         }
     } // namespace
 
+    // A clip is only usable with at least one keyframe and a channel count that
+    // matches its declared node_count (0 means the count was never authored).
     std::shared_ptr<AnimationClip> AnimationLoader::loadAnimationClipData(const std::string& path)
     {
         AnimationAsset asset;
@@ -30,6 +32,9 @@ namespace Piccolo
         return std::make_shared<AnimationClip>(std::move(asset.clip_data));
     }
 
+    // Skeleton::buildSkeleton requires the flat, topologically ordered layout, so the
+    // loader is the single gate that rejects every other shape here: array index ==
+    // bone.index and parent_index strictly below i (roots use -1 or INT_MAX).
     std::shared_ptr<SkeletonData> AnimationLoader::loadSkeletonData(const std::string& path)
     {
         auto data = loadData<SkeletonData>(path);

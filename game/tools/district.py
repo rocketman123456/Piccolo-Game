@@ -2,13 +2,24 @@
 from math import atan2, ceil, cos, hypot, sin
 from random import Random
 from geometry import box, collider, drape, face, puff, rings, sway
+from buildings import sloped_panel
+from landmarks import emit_landmark
 
 # Record only emissive inserts; the fixtures are part of their local static blocks.
 windows = []
 lamps = []
 # Walkable footprints in world metres, emitted alongside the matching geometry.
+FRONT = 4.25
 map_areas = []
 navigation = []
+
+
+def lot_bounds(lots):
+    # The first pair of street lots is only nine metres apart. Split shared ground at midpoints.
+    xs = sorted(row[1] for row in lots)
+    cuts = [(a+b)/2 for a,b in zip(xs,xs[1:])]
+    return {x:(max(x-5,left),min(x+5,right))
+            for x,left,right in zip(xs,[xs[0]-5,*cuts],[*cuts,xs[-1]+5])}
 
 
 def footprint(kind,x,y,w,d,*,floor=None):
@@ -28,17 +39,23 @@ def lantern(x,y,z,cool=False,lit=True):
         lamps.append((x,y,z,(99,202,286) if cool else (394,214,96)))
 
 
-def facades(x,s,height,sign,kind):
+def awning_width(plan):
+    # Span between the inside edges of the two corner posts.
+    return plan.width-.63
+
+
+def facades(x,s,plan,sign,kind):
     # Street-facing blinds, linen scallops, shop displays. Back windows face the ridge.
     trim = {'market':'redCloth','cafe':'blueCloth','books':'greenCloth','studio':'blueCloth'}.get(kind,'brownCloth')
     if sign:
+        pitch=awning_width(plan)/15
         for i in range(15):
-            a=x+(i-7)*.486
+            a=x+(i-7)*pitch
             color=trim if i%2==0 else 'whiteCloth'
-            box(a,s*3.773,2.736,.484,1.15,.048,color,s*.28)
+            sloped_panel(a,pitch-.002,(s*3.224,2.636),(s*FRONT,min(2.928,plan.storey-.18)),.048,color)
             cloth=drape(2.588,.252,.045)
-            box(a,s*3.224,2.478,.484,.061,.22,color,wind=cloth)
-            box(a,s*3.223,2.356,.385,.063,.04,color,wind=cloth)
+            box(a,s*3.1935,2.478,pitch-.002,.061,.22,color,wind=cloth)
+            box(a,s*3.1935,2.352,.385,.061,.032,color,wind=cloth)
         # Hinged shutter and a small menu board in the recess beside the door.
         a=x+s*1.32
         box(a,s*3.97,1.53,.48,.11,.71,'cedar')
@@ -62,14 +79,17 @@ def facades(x,s,height,sign,kind):
         for i in range(6):
             box(x-2.6,s*3.63,2.75+.068*i,.79,.03,.025,'slate')
         box(x-3.13,s*4.01,1.45,.065,.075,2.9,'cedar')
-    if height>4:
-        box(x,s*10.4,3.57,5.5,.45,.15,'beam')
-        box(x,s*10.57,4.56,5.5,.05,.05,'steel')
+    if plan.floors>1:
+        rear=FRONT+plan.depth
+        line=plan.storey+1.55
+        box(x,s*(rear+.225),plan.storey+.72,5.5,.45,.15,'beam')
+        box(x,s*(rear+.32),line,5.5,.05,.05,'steel')
         for k in range(5):
-            box(x-1.8+k*.82,s*10.57,4.21,.64,.04,.71,('whiteCloth','mint','blueCloth')[k%3],wind=drape(4.56,.7,.16))
+            box(x-1.8+k*.82,s*(rear+.32),line-.35,.64,.04,.71,
+                ('whiteCloth','mint','blueCloth')[k%3],wind=drape(line,.7,.16))
 
 
-def rail(x1,y1,x2,y2,z,color='beam'):
+def rail(x1,y1,x2,y2,z,color='beam',*,posts=(True,True),offset=0):
     # Axis-aligned fence with solid continuous collision between the posts.
     width,depth=abs(x2-x1),abs(y2-y1)
     n=ceil((width+depth)/2)
@@ -77,10 +97,11 @@ def rail(x1,y1,x2,y2,z,color='beam'):
         return
     x,y=(x1+x2)/2,(y1+y2)/2
     collider(x,y,z+.65,width+.12,depth+.12,1.3)
+    y+=offset
     for h in (.38,.98):
-        box(x,y,z+h,width+.11,depth+.11,.083,color)
-    for i in range(n+1):
-        a,b=x1+(x2-x1)*i/n,y1+(y2-y1)*i/n
+        box(x,y,z+h,width-.145 if width else .11,depth-.145 if depth else .11,.083,color)
+    for i in range(0 if posts[0] else 1,n+int(posts[1])):
+        a,b=x1+(x2-x1)*i/n,y1+(y2-y1)*i/n+offset
         box(a,b,z+.54,.145,.145,1.08,color)
         box(a,b,z+1.094,.166,.166,.043,'brass')
 
@@ -134,7 +155,7 @@ def junction(x,s,z):
         for i in (-1,1):
             box(x-2.28+i*.072,s*4.36,2.81,.053,.07,.33,'gold')
         for h in (2.88,2.99):
-            box(x-2.28,s*4.36,h,.31,.07,.046,'gold')
+            box(x-2.28,s*4.315,h,.31,.02,.046,'gold')
 
 
 def deck(x1,x2,y1,y2,z,c):
@@ -160,14 +181,14 @@ def blossom(x,y,z,rng):
         box(x+rng.uniform(-2.6,2.6),y+rng.uniform(-2.4,2.4),z+.017,.083,.059,.009,'pink')
 
 
-def shrine(z):
+def shrine(z,spec):
     deck(39,51,26,34,z,'stone')
-    rail(39,26,39,34,z)
-    rail(51,26,51,34,z)
-    rail(39,34,51,34,z)
+    rail(39,26,39,34,z,posts=(False,True))
+    rail(51,26,51,34,z,posts=(False,True))
+    rail(39,34,51,34,z,posts=(False,False),offset=.045)
     for s in (-1,1):
         a=45+s*2.5
-        rings(a,25,[(z,.24,.24),(z+4.3,.17,.17)],'red')
+        rings(a,25,[(z+.57,.23,.23),(z+4.3,.17,.17)],'red')
         collider(a,25,z+2,.48,.48,4)
         rings(a,25,[(z,.31,.31),(z+.57,.29,.29)],'ink')
         for i in range(3):
@@ -186,38 +207,31 @@ def shrine(z):
     lamps.append((45,23.76,z+2.61,(264,106,48)))
     for j in range(11):
         box(42.8+j*.44,25,z+2.97,.14,.035,.35,'whiteCloth',wind=drape(z+3.145,.35,.13))
-    box(45,32,z+1.39,6,3.92,2.78,'wood')
-    collider(45,32,z+1.5,6,3.92,3)
+    emit_landmark('shrine',z,spec)
     footprint('shrine',45,32,6,3.92)
-    for i in range(15):
-        box(42.2+i*.4,29.97,z+1.46,.105,.18,2.7,'red')
-    for s in (-1,1):
-        box(45,32+s*1.47,z+3.37,7.82,3.32,.35,'tile',-s*.38)
-        for i in range(16):
-            box(41.32+i*.49,32+s*1.47,z+3.57,.12,3.37,.11,'slate',-s*.38)
-    box(45,32,z+4.13,8,.48,.44,'ink')
-    box(45,29.27,z+.61,2.71,1.02,1.22,'cedar')
-    collider(45,29.27,z+.61,2.71,1.02,1.22)
-    for i in range(12):
-        box(43.79+i*.22,29.27,z+1.24,.095,1.12,.085,'beam')
-    rings(45,29.18,[(z+2,.055,.055),(z+3.16,.055,.055)],'cream')
-    puff(45,29.18,z+1.96,.19,.19,.18,'brass')
 
 
-def market(z):
+def quay_stall(x,z,spec):
+    trim=spec['trim']
+    box(x,-24.45,z+.47,3.72,1.21,.94,'cedar')
+    box(x,-23.805,z+.61,3.72,.08,.33,trim)
+    for j in (-1,1):
+        box(x+j*1.73,-24.7,z+1.75,.105,.105,1.62,spec['post'])
+        collider(x+j*1.73,-24.7,z+1.28,.105,.105,2.56)
+    for j in range(9):
+        a=x+(j-4)*.432
+        c='whiteCloth' if spec['striped'] and j%2 else trim
+        sloped_panel(a,.431,(-25.76,z+2.855),(-23.5,z+2.445),.12,c)
+        box(a,-23.455,z+2.28,.431,.09,.29,c,wind=drape(z+2.425,.29,.064))
+    collider(x,-24.63,z+2.59,3.89,2.29,.12,-.18)
+
+
+def market(z,catalog):
     for i,x in enumerate((37,42,47,52,57,71,76)):
-        trim=('redCloth','blueCloth','greenCloth')[i%3]
-        for j in (-1,1):
-            box(x+j*1.73,-24.7,z+1.28,.105,.105,2.56,'beam')
-        for j in range(9):
-            a=x+(j-4)*.432
-            c=trim if j%2==0 else 'whiteCloth'
-            box(a,-24.63,z+2.59,.431,2.29,.12,c,-.18)
-            box(a,-23.51,z+2.28,.431,.09,.29,c,wind=drape(z+2.425,.29,.064))
-        box(x,-24.45,z+.47,3.72,1.21,.94,'cedar')
-        collider(x,-24.55,z+1.11,3.79,1.53,2.22)
+        spec=catalog['quay'][i]
         footprint('stall',x,-24.55,3.79,1.53)
-        box(x,-23.825,z+.61,3.72,.08,.33,trim)
+        quay_stall(x,z,spec)
+        collider(x,-24.45,z+.6,3.72,1.21,1.2)
         for j in range(3):
             a=x+(j-1)*1.17
             box(a,-24.47,z+.98,1.12,1,.14,'cream')
@@ -236,10 +250,10 @@ def market(z):
     for i in range(24):
         box(63,-26.2-i*.45,z+.009,6,.018,.012,'beam')
     for a in (60,66):
-        rail(a,-26,a,-37,z,'white')
+        rail(a,-26,a,-37,z,'white',posts=(False,True))
         for b in (-27,-31,-36):
             rings(a,b,[(z-1.2,.18,.18),(z+.41,.18,.18)],'beam')
-    rail(60,-37,66,-37,z,'white')
+    rail(60,-37,66,-37,z,'white',posts=(False,False))
     box(70,-32,z-.33,6.51,2.36,1,'blue')
     box(70,-32,z+.21,6.52,2.39,.12,'white')
     box(69,-32,z+1,2.38,2,1.5,'ivory')
@@ -256,23 +270,12 @@ def market(z):
             p=[(70,y,h),(70,y+.15,h),(70,y+.15,h+.18),(70,y,h+.18)]
             face('gold',*p,wind=flag)
             face('gold',*p[::-1],wind=flag)
-    # The beacon is visible from both the market and the high path across town.
-    for i in range(5):
-        r=1.54-i*.14
-        rings(86,-24,[(z+i*1.61,r,r),(z+(i+1)*1.61,r-.14,r-.14)],'red' if i%2 else 'chalk',12)
-    collider(86,-24,z+4,2.99,2.99,8)
+    emit_landmark('tower',z,catalog['landmarks']['tower'])
     footprint('tower',86,-24,2.99,2.99)
-    for i in range(4):
-        box(86,-22.56-i*.14,z+1+i*1.62,.41,.14,.59,'glass')
-    rings(86,-24,[(z+8,1.64,1.64),(z+8.3,1.64,1.64)],'beam',12)
-    rings(86,-24,[(z+8.3,.85,.85),(z+9.7,.85,.85)],'glint')
     windows.append((86,-24,z+9,1.63,1.63,1.34,'lamp'))
-    rings(86,-24,[(z+9.7,1.27,1.27),(z+10.58,.11,.11)],'red',12)
-    for i in range(8):
-        box(86+.93*cos(i*.7854),-24+.93*sin(i*.7854),z+9,.088,.088,1.45,'ink')
 
 
-def lanes(s,layout,flush):
+def lanes(s,layout,flush,catalog):
     north=s>0
     side='North' if north else 'South'
     z=layout['heights'][str(s)]
@@ -281,7 +284,7 @@ def lanes(s,layout,flush):
     rng=Random(side)
     deck(start,end,s*18,s*26,z,'stone' if north else 'cedar')
     for a in (start,end):
-        rail(a,s*18,a,s*26,z)
+        rail(a,s*18,a,s*26,z,posts=(False,False))
     gap=(39,51) if north else (60,66)
     rail(start,s*26,gap[0],s*26,z,'red' if north else 'white')
     rail(gap[1],s*26,end,s*26,z,'red' if north else 'white')
@@ -308,25 +311,33 @@ def lanes(s,layout,flush):
             box(x+j*.87,s*19.03,z+.25,.16,.55,.5,'steel')
     flush(side+'Walk')
     # Banks and terraced orchards between the paths and the shop backs.
-    for kind,x,*_ in layout[side.lower()]:
-        if kind=='lane':
+    lots=layout[side.lower()]
+    bounds=lot_bounds(lots)
+    for kind,x,*style in lots:
+        if kind!='house':
             continue
-        box(x,s*7.44,-1.55,10,6.62,2.56,'stone')
-        for j in range(3):
-            top=(j+1)*z/3-.12
-            y=s*(11.95+2.42*j)
-            box(x,y,top/2-1.45,10,2.42,top+2.9,'stone')
-            box(x,y,top+.06,10,2.42,.12,'grass')
-            if north:
-                for k in (-3,0,3):
-                    wind=sway(top,2.8,.21)
-                    rings(x+k,y,[(top,.14,.14),(top+1.45,.08,.08)],'wood',6,wind=wind)
-                    puff(x+k,y,top+1.53,1.39,1.15,1.28,rng.choice(('pine','leaf','lime')),wind=wind)
-                    for d in (-1,1):
-                        box(x+k+d*.61,y+.96,top+1.66,.185,.19,.19,'gold',wind=wind)
+        left,right=bounds[x]
+        center,width=(left+right)/2,right-left
+        rear=FRONT+style[0].depth
+        box(center,s*(4.13+rear)/2,-1.55,width,rear-4.13,2.56,'stone')
+        bank=18-rear
+        if bank<1.5:
+            raise ValueError(f'Building at {x} leaves no bank before {side} walk')
+        # Set back the upper terrace to keep foliage and the retaining wall off the windows.
+        y=s*(rear+bank/2)
+        top=z-.12
+        box(center,y,top/2-1.45,width,bank,top+2.9,'stone')
+        box(center,y,top+.06,width,bank,.12,'grass')
+        if north:
+            for k in (-3,0,3):
+                wind=sway(top,2.8,.21)
+                rings(x+k,y,[(z,.14,.14),(top+1.45,.08,.08)],'wood',6,wind=wind)
+                puff(x+k,y,top+1.53,1.39,bank*.4,1.28,rng.choice(('pine','leaf','lime')),wind=wind)
+                for d in (-1,1):
+                    box(x+k+d*.61,y+bank*.33,top+1.66,.185,.19,.19,'gold',wind=wind)
     if north:
         flush('NorthOrchard')
-        shrine(z)
+        shrine(z,catalog['landmarks']['shrine'])
         for x in (14,23,34,55,65,76,90):
             blossom(x,24.5,z,rng)
         for x in range(-5,101,10):
@@ -334,12 +345,13 @@ def lanes(s,layout,flush):
                 top=4.2+j*2.1+1.33*sin(x)
                 if 39<=x<=51:
                     continue
-                box(x,29+j*6,top/2-1.3,10,6,top+2.6,'stone')
-                box(x,29+j*6,top+.13,10,6,.26,'grass')
+                left,right=(x-5,min(x+5,39)) if x<39 else (max(51,x-5),x+5)
+                box((left+right)/2,29+j*6,top/2-1.3,right-left,6,top+2.6,'stone')
+                box((left+right)/2,29+j*6,top+.13,right-left,6,.26,'grass')
                 puff(x,30+j*6,top+1.36,4,2.5,2.64,'pine' if j else 'leaf',wind=sway(top+.26,3.7,.22))
         flush('NorthShrine')
     else:
-        market(z)
+        market(z,catalog)
         flush('SouthMarket')
 
 

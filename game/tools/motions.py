@@ -88,8 +88,8 @@ def gesture(action, spec, t):
     return pose
 
 
-def bake_clip(sample):
-    channels = [dict(name=b['name'],rotation_keys=[],position_keys=[],scaling_keys=[]) for b in BONES]
+def bake_clip(sample, bones=BONES, skeleton='asset/objects/narusaka/Ritsu.skeleton.json'):
+    channels = [dict(name=b['name'],rotation_keys=[],position_keys=[],scaling_keys=[]) for b in bones]
     for frame in range(25):
         pose = sample((frame % 24)*pi/12)
         for channel in channels:
@@ -97,9 +97,9 @@ def bake_clip(sample):
             channel['rotation_keys'].append(rotation(pitch,roll,yaw))
             channel['position_keys'].append(vec(z=round(dz,6)))
             channel['scaling_keys'].append(vec(1,1,1))
-    return dict(node_map=dict(convert=[b['name'] for b in BONES]),
-                clip_data=dict(total_frame=25,node_count=len(BONES),node_channels=channels),
-                skeleton_file_path='asset/objects/narusaka/Ritsu.skeleton.json')
+    return dict(node_map=dict(convert=[b['name'] for b in bones]),
+                clip_data=dict(total_frame=25,node_count=len(bones),node_channels=channels),
+                skeleton_file_path=skeleton)
 
 
 def motion_set(look, catalog):

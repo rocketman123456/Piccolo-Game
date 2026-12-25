@@ -1,0 +1,10 @@
+{
+  "kitayama.enter": {
+    "level": "asset/level/kitayama_inner.level.json",
+    "environment": "asset/global/kitayama_inner.global.json"
+  },
+  "kitayama.return": {
+    "level": "asset/level/kitayama.level.json",
+    "environment": "asset/global/kitayama.global.json"
+  }
+}

@@ -24,7 +24,8 @@ namespace Piccolo
 {
     void PhysicsManager::initialize()
     {
-        // The allocator and type registry are shared by all scenes.
+        // The allocator and type registry are process-global and shared by all scenes;
+        // initialize() must run once before the first scene is created.
         JPH::RegisterDefaultAllocator();
         JPH::Factory::sInstance = new JPH::Factory();
         JPH::RegisterTypes();
@@ -61,6 +62,7 @@ namespace Piccolo
 
     std::weak_ptr<PhysicsScene> PhysicsManager::createPhysicsScene(const Vector3& gravity)
     {
+        // The manager holds the owning shared_ptr so callers may keep weak refs only.
         std::shared_ptr<PhysicsScene> physics_scene = std::make_shared<PhysicsScene>(gravity);
 
         m_scenes.push_back(physics_scene);

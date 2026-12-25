@@ -1,0 +1,48 @@
+{
+  "panels": [
+    {"label": "毛色", "fields": [
+      ["segments", "花纹", "pattern"],
+      ["color", "主色", "coat"],
+      ["color", "花色", "marking"],
+      ["note", "花纹用花色绘制：白袜染胸口、口鼻和四肢；斑块再加身侧和背上的色块。"]
+    ]},
+    {"label": "体态", "fields": [
+      ["choice", "物种", "species"],
+      ["choice", "耳朵", "ears"],
+      ["choice", "尾巴", "tail"],
+      ["title", "体型"],
+      ["slider", "体高", "height", "cm"],
+      ["slider", "动作速度", "tempo"],
+      ["note", "体高从脚底量到模型最高点，包含耳朵。主角律身高 174 cm，膝盖约 50 cm。"]
+    ]}
+  ],
+  "options": {
+    "species": ["cat", "dog", "rabbit", "fox", "pig", "sheep"],
+    "coat": ["cream", "gold", "white", "pink", "clay", "red", "cedar", "wood", "beam", "ink", "slate", "dark"],
+    "marking": ["white", "cream", "gold", "pink", "clay", "red", "cedar", "wood", "beam", "ink", "slate", "dark", "mint", "pine", "blue", "sky"],
+    "pattern": ["solid", "socks", "patch"],
+    "ears": ["pointed", "round", "droop", "long"],
+    "tail": ["bushy", "slim", "puff", "curl", "short"]
+  },
+  "ranges": {
+    "height": [20, 110, 60],
+    "tempo": [60, 160, 100]
+  },
+  "species": {
+    "cat":    {"body": [0.34, 0.81, 0.35], "bodyZ": 0.41, "head": [0.43, 0.34, 0.34], "headPos": [-0.39, 0.59], "legW": 0.064, "earH": 0.19},
+    "dog":    {"body": [0.39, 0.85, 0.41], "bodyZ": 0.46, "head": [0.37, 0.36, 0.35], "headPos": [-0.4, 0.645], "legW": 0.078, "earH": 0.17},
+    "rabbit": {"body": [0.42, 0.72, 0.42], "bodyZ": 0.38, "head": [0.37, 0.32, 0.34], "headPos": [-0.34, 0.55], "legW": 0.076, "earH": 0.31},
+    "fox":    {"body": [0.32, 0.84, 0.35], "bodyZ": 0.44, "head": [0.36, 0.35, 0.30], "headPos": [-0.42, 0.59], "legW": 0.061, "earH": 0.23},
+    "pig":    {"body": [0.56, 0.95, 0.55], "bodyZ": 0.41, "head": [0.41, 0.35, 0.36], "headPos": [-0.38, 0.48], "legW": 0.079, "earH": 0.12, "hooves": true},
+    "sheep":  {"body": [0.48, 0.83, 0.49], "bodyZ": 0.46, "head": [0.34, 0.35, 0.33], "headPos": [-0.4, 0.62], "legW": 0.066, "earH": 0.1, "headColor": "beam", "legColor": "beam", "hooves": true, "topknot": true}
+  },
+  "labels": {
+    "solid": "素色", "socks": "白袜", "patch": "斑块",
+    "cat": "猫", "dog": "狗", "rabbit": "兔子", "fox": "狐狸", "pig": "小猪", "sheep": "绵羊",
+    "pointed": "尖耳", "round": "圆耳", "droop": "垂耳", "long": "长耳",
+    "bushy": "蓬松尾", "slim": "细长尾", "puff": "绒球尾", "curl": "卷尾", "short": "短尾",
+    "cream": "浅米", "gold": "金黄", "white": "白色", "pink": "粉红", "clay": "砖红", "red": "朱红",
+    "cedar": "浅棕", "wood": "棕色", "beam": "深棕", "ink": "墨色", "slate": "灰蓝", "dark": "藏青",
+    "mint": "薄荷绿", "pine": "松绿", "blue": "海蓝", "sky": "天蓝"
+  }
+}

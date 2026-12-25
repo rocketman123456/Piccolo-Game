@@ -35,16 +35,29 @@ namespace Piccolo
         AnimationManager::clearCache();
         m_current_world_resource.reset();
         m_current_world_url.clear();
+        m_pending_route.clear();
         m_level_debugger.reset();
     }
 
-    void WorldManager::tick(float delta_time)
+    void WorldManager::bindGameState(const std::shared_ptr<StoryRuntime>& state)
+    {
+        m_state_level = m_current_active_level;
+        m_game_state = state;
+    }
+
+    std::shared_ptr<StoryRuntime> WorldManager::gameState() const
+    {
+        // A candidate level runs its file initializers before a switch can commit.
+        if (!m_current_active_level || m_state_level.lock() != m_current_active_level) return {};
+        return m_game_state.lock();
+    }
+
+    void WorldManager::tick(float delta_time, const std::function<void()>& beforeLevel)
     {
         // Defer the default world until the first tick so a host can select a level before then.
-        if (!m_current_active_level && (m_current_world_url.empty() || !loadWorld(m_current_world_url)))
-            return;
-
-        m_current_active_level->tick(delta_time);
+        if (!m_current_active_level && !m_current_world_url.empty()) loadWorld(m_current_world_url);
+        if (beforeLevel) beforeLevel();
+        if (m_current_active_level) m_current_active_level->tick(delta_time);
     }
 
     void WorldManager::drawDebug() const
@@ -69,6 +82,29 @@ namespace Piccolo
         m_current_world_resource = std::move(world);
         LOG_INFO("world load succeed!");
         return true;
+    }
+
+    bool WorldManager::requestRoute(const std::string& key)
+    {
+        if (!m_current_active_level || key.empty() || !m_pending_route.empty() ||
+            m_current_active_level->stringField("routes_url").empty()) return false;
+        m_pending_route = key;
+        return true;
+    }
+
+    void WorldManager::applyPendingRoute()
+    {
+        if (m_pending_route.empty()) return;
+        const auto key = std::exchange(m_pending_route, {});
+        const auto url = m_current_active_level->stringField("routes_url");
+        Json routes;
+        if (!g_runtime_global_context.m_asset_manager->loadJson(url,routes)) return;
+        const auto& route = routes[key];
+        const auto& level = route["level"].string_value();
+        const auto& profile = route["environment"];
+        if (level.empty() || (!profile.is_null() && profile.string_value().empty()) ||
+            !switchLevel(level,profile.string_value()))
+            LOG_ERROR("Cannot follow route '{}' in {}",key,url);
     }
 
     bool WorldManager::switchLevel(const std::string& level_url, const std::string& rendering_profile)
@@ -115,6 +151,8 @@ namespace Piccolo
             ParticleEmitterIDAllocator::reset(emitter_id);
             return false;
         }
+        // A host may already have replaced the source level in its event callback.
+        m_pending_route.clear();
         if (previous)
         {
             previous->unload();

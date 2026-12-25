@@ -32,6 +32,9 @@ namespace Piccolo
         void setSelectedAxis(size_t selected_axis);
 
     private:
+        void createPasses(const RenderPipelineInitInfo& info);
+        void initializeScenePasses(RenderPipelineInitInfo& info);
+        void initializeCameraOutputs(const RenderPipelineInitInfo& info);
         void buildGraphs(const RenderPipelineInitInfo& info);
         void rebuildCameraTargets();
 

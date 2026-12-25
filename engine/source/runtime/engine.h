@@ -31,6 +31,8 @@ namespace Piccolo
         // Hosts with their own event loop pass seconds and stop when this returns false.
         bool tickOneFrame(float delta_time);
 
+        // After default world loading, before interactions and component scripts.
+        void setBeforeLevelTick(std::function<void()> callback) { m_before_level_tick = std::move(callback); }
         // Runs before debug drawing and render submission. The callback may replace the active level.
         void setAfterWorldTick(std::function<void(float)> callback) { m_after_world_tick = std::move(callback); }
         int getFPS() const { return m_fps; }
@@ -45,6 +47,7 @@ namespace Piccolo
         float calculateDeltaTime();
 
     protected:
+        std::function<void()> m_before_level_tick;
         std::function<void(float)> m_after_world_tick;
         bool m_is_quit {false};
 

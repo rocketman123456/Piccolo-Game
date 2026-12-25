@@ -47,7 +47,6 @@ namespace Piccolo
         }
         const std::string&                   prompt() const { return m_prompt; }
         const std::vector<InteractionEvent>& events() const { return m_events; }
-        void                                 save(LevelRes& res) const;
 
     private:
         bool decodeDoors(const Json& doors, std::string& error, std::vector<size_t>* drivers) const;

@@ -1,0 +1,145 @@
+#include "street_walk_world.h"
+#include "runtime/function/framework/component/camera/camera_component.h"
+#include "runtime/function/framework/component/motor/motor_component.h"
+#include "runtime/function/story/story_asset.h"
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <set>
+
+using namespace Piccolo;
+
+int main(int argc, char** argv)
+{
+    if (argc!=2) return 1;
+    Narusaka::Tests::StreetWalkWorld world(argv[1]);
+    auto& level=*world.level;
+    Json story,map;
+    std::string error;
+    if (!loadStoryAsset(level.getStoryUrl(),story,error)) throw std::runtime_error(error);
+    if (!world.ctx.m_asset_manager->loadJson(story["minimap"].string_value(),map)) throw std::runtime_error("Missing map");
+    const auto& buildings=map["buildings"].array_items();
+    const bool market=buildings.size()==32;
+    const auto& doors=level.interactions();
+    std::set<size_t> remaining;
+    for (size_t i=0; i<doors.size(); ++i)
+        if (doors.config(i).m_offset.squaredLength()>0) remaining.insert(i);
+    if (remaining.size()!=buildings.size() || (!market && buildings.size()!=15)) throw std::runtime_error("Missing entrances");
+    const auto actor=world.player->getObject().lock();
+    const auto* motor=actor->tryGetComponent(MotorComponent);
+    const auto* camera=actor->tryGetComponent(CameraComponent);
+    auto pos=[&] { return world.player->getPosition(); };
+    auto key=[&](int k,bool down) { world.ctx.m_input_system->onKey(k,0,down ? GLFW_PRESS : GLFW_RELEASE,0); };
+    std::string door="spawn";
+    auto fail=[&](const std::string& reason) {
+        const auto p=pos();
+        throw std::runtime_error(door+": "+reason+" at "+std::to_string(p.x)+", "+std::to_string(p.y)+", "+std::to_string(p.z));
+    };
+    world.tick(1.f/30);
+    auto step=[&] {
+        const auto previous=pos();
+        world.tick(1.f/30);
+        const auto p=pos();
+        if (!motor->isGrounded() || std::abs(previous.z-p.z)>.04f) fail("Lost footing");
+        const auto eye=camera->getPosition()-p;
+        if (!(std::abs(eye.z-1.46f)<.05f && eye.length()<4.7f)) fail("Camera lost player");
+    };
+    auto walk=[&](bool x,float target) {
+        const auto distance=[&] { return target-(x ? pos().x : pos().y); };
+        if (std::abs(distance())<.10f) return;
+        const int sign=distance()>0 ? 1 : -1;
+        const int k=x ? (sign>0 ? GLFW_KEY_W : GLFW_KEY_S) : (sign>0 ? GLFW_KEY_A : GLFW_KEY_D);
+        key(k,true);
+        const int limit=int(std::abs(distance())*26)+90;
+        const float brake=std::min(.19f,std::abs(distance())*.5f);
+        for (int i=0; i<limit && sign*distance()>brake; ++i) step();
+        key(k,false);
+        for (int i=0; i<10; ++i) step();
+        if (std::abs(distance())>.13f) fail(std::string("Blocked moving to ")+(x ? "x=" : "y=")+std::to_string(target));
+    };
+    const auto xy=[](const Json& p) { return Vector3(float(p[0].number_value()),float(p[1].number_value()),0); };
+    int rooms=0;
+    auto visit=[&](const Json& b) {
+        const auto front=xy(b["front"]), right=xy(b["right"]), inward=xy(b["inward"]);
+        const auto it=std::find_if(remaining.begin(),remaining.end(),[&](size_t i) {
+            return (doors.config(i).m_center-front).length()<1.5f;
+        });
+        if (it==remaining.end()) fail("Unmatched entrance");
+        const auto& config=doors.config(*it);
+        remaining.erase(it);
+        door=config.m_target;
+        const float entry=(config.m_center-front).dotProduct(right);
+        auto across=[&](float u) { const auto p=front+right*u; walk(right.x!=0,right.x ? p.x : p.y); };
+        auto along=[&](float v) { const auto p=front+inward*v; walk(inward.x!=0,inward.x ? p.x : p.y); };
+        const float street=market ? (inward.x ? -3.f : -2.35f) : -4.25f-.85f*inward.y;
+        // The two recessed shops on each end are reached through the middle of the gate.
+        const bool recessed=market && std::abs(front.x-17)>26;
+        if (recessed) { walk(false,0); along(street); }
+        across(entry);
+        along(-1.25f);
+        auto open=[&] {
+            const auto prompt=level.getInteractionPrompt();
+            if (prompt.find("[E]  Open")!=0) fail("Expected open prompt, got "+prompt);
+            key(GLFW_KEY_E,true);
+            step();
+            key(GLFW_KEY_E,false);
+            for (int i=0; i<18; ++i) step();
+            if (level.getInteractionPrompt().find("[E]  Close")!=0) fail("Door did not open");
+        };
+        open();
+        const int floors=b["floors"].int_value();
+        const float rise=b["storey"].number_value(), stair=b["stair_x"].number_value();
+        const float turn=(b["stair_start"].number_value()+.18f)/2;
+        const float landing=(b["stair_end"].number_value()+b["depth"].number_value()-.18f)/2;
+        const float aisle=market ? -.25f : stair-1.65f;
+        auto floorAt=[&](int floor) { if (std::abs(pos().z-floor*rise)>.015f) fail("Expected floor "+std::to_string(floor+1)); };
+        along(turn);
+        floorAt(0);
+        if (floors==1) { across(aisle); along(landing); floorAt(0); along(turn); }
+        for (int i=1; i<floors; ++i)
+        {
+            across(stair);
+            along(landing);
+            floorAt(i);
+            across(aisle);
+            along(turn);
+            floorAt(i);
+        }
+        for (int i=floors-1; i>0; --i)
+        {
+            along(landing);
+            across(stair);
+            along(turn);
+            floorAt(i-1);
+            if (i>1) across(aisle);
+        }
+        across(entry);
+        open(); // The door has automatically closed while we were upstairs.
+        along(street);
+        floorAt(0);
+        if (recessed) { walk(false,0); along(-7.f); }
+        rooms+=floors;
+    };
+    if (market)
+    {
+        // Avoid the six rows of counters and their trees via the paved perimeter.
+        walk(true,-4.f);
+        for (const auto side : {Vector3(-1,0,0),Vector3(0,1,0),Vector3(1,0,0),Vector3(0,-1,0)})
+        {
+            if (side.x) walk(true,17+side.x*21);
+            else walk(false,side.y*21.65f);
+            for (int i=0; i<int(buildings.size()); ++i)
+            {
+                const auto& b=buildings[side.x>0 || side.y<0 ? buildings.size()-1-i : i];
+                if (xy(b["inward"])==side) visit(b);
+            }
+        }
+    }
+    else
+    {
+        walk(false,-.85f);
+        for (const auto& b : buildings) visit(b);
+    }
+    if (!remaining.empty()) fail("Skipped entrance");
+    std::cout << buildings.size() << " doors, " << rooms << " floors walked both ways from spawn using WASD and E\n";
+}

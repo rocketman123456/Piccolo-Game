@@ -23,6 +23,7 @@ namespace Narusaka
             if (opening.is_number())
                 story.advance((opening.int_value()*60 - int(std::round(story.hourOfDay()*60)) + 1440) % 1440);
         }
+        m_revision = m_demo.story().revision();
         if (!directory.empty() && !level.getLevelResUrl().empty() && m_demo.error().empty())
         {
             // Use the relative asset path so two districts with the same filename never share a slot.
@@ -168,6 +169,7 @@ namespace Narusaka
             if (m_saves->load(slot, m_url, m_demo.story(), level, result))
             {
                 m_demo.resetAfterLoad(level);
+                m_revision = m_demo.story().revision();
                 updateShop(level);
                 m_resume = m_pending = m_journal = false;
                 m_started = true;
@@ -188,11 +190,14 @@ namespace Narusaka
         }
         else
         {
-            const auto revision = m_demo.story().revision();
             m_demo.tick(level, dt, action);
             updateShop(level);
-            if (revision != m_demo.story().revision())
+            // Interaction scripts run before this tick, so compare against the previous frame.
+            if (m_revision != m_demo.story().revision())
+            {
+                m_revision = m_demo.story().revision();
                 m_pending = true;
+            }
             m_started = true;
         }
         if (request == Request::Save)

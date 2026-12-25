@@ -23,8 +23,11 @@ namespace Piccolo
     class RigidBodyShape;
     struct CollisionDebugShape;
 
+    // The engine-wide handle for a Jolt body: BodyID::GetIndexAndSequenceNumber().
     static constexpr uint32_t s_invalid_rigidbody_id = 0xffffffff;
 
+    // One contact reported by a query. Normals always point out of the hit surface,
+    // distances are in caller units, and hits are sorted nearest-first.
     struct PhysicsHitInfo
     {
         Vector3  hit_position;
@@ -50,20 +53,29 @@ namespace Piccolo
         virtual ~PhysicsScene();
 
         const Vector3& getGravity() const { return m_config.m_gravity; }
+        // Monotonic counter bumped on every body add/remove/move; cached consumers
+        // (e.g. the navigation overlay) rebuild when it changes.
         size_t geometryRevision() const { return m_geometry_revision; }
 
+        // Creates a static compound body in the NON_MOVING layer; returns s_invalid_rigidbody_id on failure.
         uint32_t createRigidBody(const Transform& global_transform, const RigidBodyComponentRes& rigidbody_actor_res);
+        // Deferred removal: the body remains queryable until the next tick() drains it.
         void     removeRigidBody(uint32_t body_id);
 
+        // Teleports a static body, rebuilding the broadphase immediately.
         void updateRigidBodyGlobalTransform(uint32_t body_id, const Transform& global_transform);
 
         // Concurrent sessions on one level share one kinematic body per actor.
+        // acquire/move/release are refcounted on the actor key; foot is the actor's ground contact point.
         uint32_t acquireResident(size_t actor, const RigidBodyShape& shape, const Vector3& foot);
         void     moveResident(uint32_t body_id, const RigidBodyShape& shape, const Vector3& foot);
         void     releaseResident(size_t actor);
 
+        // Layer policy for sweep(): World skips resident bodies, WorldAndResidents collides with them.
         enum class SweepFilter { World, WorldAndResidents };
 
+        // Runs deferred removals, then one fixed-step simulation update.
+        // delta_time is ignored: the step size is 1 / m_config.m_update_frequency.
         void tick(float delta_time);
 
         /// cast a ray and find the hits
@@ -111,14 +123,17 @@ namespace Piccolo
         size_t m_geometry_revision {};
 
         friend class RigidBodyComponent;
+        // Immediate removal used by edit paths and the resident release; callers must
+        // never hold a body_id across this call.
         void removeRigidBodyNow(uint32_t body_id);
 
     protected:
-        // we use single Jolt physics system for each scene
+        // One Jolt PhysicsSystem per scene; the raw pointers are released in ~PhysicsScene.
         JoltPhysics m_physics;
 
         PhysicsConfig m_config;
 
+        // Bodies queued by removeRigidBody(); drained at the head of tick().
         std::vector<uint32_t> m_pending_remove_bodies;
     };
 } // namespace Piccolo

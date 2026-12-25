@@ -13,6 +13,10 @@
 
 namespace Piccolo
 {
+    // One playable layer after validation: clip + its channel map + bone mask are
+    // loaded and checked against the skeleton by AnimationManager::loadBlendLayers.
+    // phase is the normalized playhead [0,1); gain is recomputed by
+    // AnimationComponent::samplePose() on every sample (never persisted meaningfully).
     struct AnimationLayer
     {
         std::shared_ptr<const AnimationClip> clip;

@@ -42,7 +42,7 @@ namespace Piccolo
     {
         m_target_position = position;
         m_move_speed_ratio = m_vertical_move_speed = m_jump_horizontal_speed_ratio = 0.f;
-        m_desired_displacement = m_desired_horizontal_move_direction = m_jump_initial_velocity = Vector3::ZERO;
+        m_desired_displacement = m_desired_horizontal_move_direction = Vector3::ZERO;
         m_jump_state = JumpState::idle;
         m_just_landed = m_is_moving = false;
     }
@@ -75,6 +75,7 @@ namespace Piccolo
 
     void MotorComponent::tickPlayerMotor(float delta_time)
     {
+        // Landing is a one-frame pulse: clear it up front, let calculateTargetPosition set it again.
         m_just_landed = false;
         const auto parent = m_parent_object.lock();
         if (!parent)
@@ -95,12 +96,14 @@ namespace Piccolo
             return;
         }
 
+        // The pipeline order is fixed: speed -> vertical speed -> direction -> displacement -> target.
         calculatedDesiredHorizontalMoveSpeed(command, delta_time);
         calculatedDesiredVerticalMoveSpeed(command, delta_time);
         calculatedDesiredMoveDirection(command, transform_component->getRotation());
         calculateDesiredDisplacement(delta_time);
         calculateTargetPosition(transform_component->getPosition());
 
+        // Buffer write: TransformComponent commits it during the next Transform phase.
         transform_component->setPosition(m_target_position);
     }
 
@@ -112,6 +115,8 @@ namespace Piccolo
         has_move_command &= ((unsigned int)GameCommand::free_carema & command) == 0;
         bool has_sprint_command = (unsigned int)GameCommand::sprint & command;
 
+        // Walk floor/ceiling by default; at full walk speed the window shifts to the
+        // sprint range so releasing sprint decays only back to the walk speed, not to zero.
         bool  is_acceleration    = false;
         float final_acceleration = m_motor_res.m_move_acceleration;
         float min_speed_ratio    = 0.f;
@@ -130,11 +135,13 @@ namespace Piccolo
         }
         else
         {
+            // No input: decelerate toward a standstill using the walk acceleration.
             is_acceleration = false;
             min_speed_ratio = 0.f;
             max_speed_ratio = m_motor_res.m_max_sprint_speed_ratio;
         }
 
+        // Symmetric ramp: one shared acceleration magnitude for speeding up and braking.
         m_move_speed_ratio += (is_acceleration ? 1.0f : -1.0f) * final_acceleration * delta_time;
         m_move_speed_ratio = std::clamp(m_move_speed_ratio, min_speed_ratio, max_speed_ratio);
     }
@@ -145,6 +152,7 @@ namespace Piccolo
             g_runtime_global_context.m_world_manager->getCurrentActivePhysicsScene().lock();
         ASSERT(physics_scene);
 
+        // Non-jumpers never leave the ground: gravity is skipped entirely for them.
         if (m_motor_res.m_jump_height == 0.f && m_jump_state == JumpState::idle)
             return;
 
@@ -154,8 +162,11 @@ namespace Piccolo
         {
             if ((unsigned int)GameCommand::jump & command)
             {
+                // Launch speed from the energy identity v = sqrt(2 * g * h), so the apex
+                // lands exactly at m_jump_height regardless of the gravity magnitude.
                 m_jump_state                  = JumpState::rising;
                 m_vertical_move_speed         = Math::sqrt(m_motor_res.m_jump_height * 2 * gravity);
+                // Air control is zero: horizontal speed freezes at the takeoff ratio.
                 m_jump_horizontal_speed_ratio = m_move_speed_ratio;
             }
             else
@@ -165,6 +176,7 @@ namespace Piccolo
         }
         else if (m_jump_state == JumpState::rising || m_jump_state == JumpState::falling)
         {
+            // Semi-implicit Euler: integrate gravity first, then classify the arc phase.
             m_vertical_move_speed -= gravity * delta_time;
             if (m_vertical_move_speed <= 0.f)
             {
@@ -175,11 +187,14 @@ namespace Piccolo
 
     void MotorComponent::calculatedDesiredMoveDirection(unsigned int command, const Quaternion& object_rotation)
     {
+        // Direction is ground-only: airborne movers keep the takeoff direction and speed.
         if (m_jump_state == JumpState::idle)
         {
+            // The object faces -Y in its local frame; X is its left.
             Vector3 forward_dir = object_rotation * Vector3::NEGATIVE_UNIT_Y;
             Vector3 left_dir    = object_rotation * Vector3::UNIT_X;
 
+            // Rebuild from scratch each frame so released keys drop out cleanly.
             if (command > 0)
             {
                 m_desired_horizontal_move_direction = Vector3::ZERO;
@@ -205,6 +220,7 @@ namespace Piccolo
                 m_desired_horizontal_move_direction -= left_dir;
             }
 
+            // Flatten and normalise: diagonal input must not be faster than cardinal input.
             m_desired_horizontal_move_direction.z = 0.f;
             m_desired_horizontal_move_direction.normalise();
         }
@@ -212,6 +228,7 @@ namespace Piccolo
 
     void MotorComponent::calculateDesiredDisplacement(float delta_time)
     {
+        // Airborne movers use the latched takeoff ratio; grounded ones the live ratio.
         float horizontal_speed_ratio =
             m_jump_state == JumpState::idle ? m_move_speed_ratio : m_jump_horizontal_speed_ratio;
         m_desired_displacement =
@@ -221,6 +238,8 @@ namespace Piccolo
 
     void MotorComponent::calculateTargetPosition(const Vector3&& current_position)
     {
+        // Stage 1 - resolve collisions. `none` walks through walls (legacy levels);
+        // `invalid` freezes in place rather than moving blindly.
         Vector3 final_position;
 
         switch (m_controller_type)
@@ -236,6 +255,8 @@ namespace Piccolo
                 break;
         }
 
+        // Stage 2 - ground follow. Falling movers always probe; grounded movers probe
+        // only when they actually moved, so a stationary actor stays put off-slope.
         const bool falling = m_jump_state == JumpState::falling;
         if (m_controller && m_controller->followsGround())
         {
@@ -246,12 +267,14 @@ namespace Piccolo
                 const float descent = falling ? 0.f : std::min(.22f, .5f * m_desired_displacement.length());
                 if (m_controller->snapToGround(*scene, final_position, descent))
                 {
+                    // Landed: gravity debt is cancelled and horizontal speed returns to live control.
                     m_jump_state = JumpState::idle;
                     m_just_landed = falling;
                     m_vertical_move_speed = 0.f;
                 }
                 else if (!falling)
                 {
+                    // Walked off an edge: start falling from the current horizontal speed.
                     m_jump_state = JumpState::falling;
                     m_jump_horizontal_speed_ratio = m_move_speed_ratio;
                 }
@@ -259,11 +282,13 @@ namespace Piccolo
         }
         else if (falling && final_position.z <= 0.f)
         {
+            // Legacy fallback for movers without ground following: the Z=0 plane is the floor.
             final_position.z = 0.f;
             m_jump_state = JumpState::idle;
             m_just_landed = true;
         }
 
+        // Stage 3 - publish. Any epsilon motion counts as moving for animation blending.
         m_is_moving       = (final_position - current_position).squaredLength() > 0.f;
         m_target_position = final_position;
     }

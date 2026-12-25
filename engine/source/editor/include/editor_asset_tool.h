@@ -26,6 +26,9 @@ namespace Piccolo
         // A successful publish invalidates the editor's asset listing.
         virtual bool draw(unsigned int dock) = 0;
         virtual const char* publishMessage() const = 0;
+        // A publisher that changes scene membership must request a reload between frames.
+        virtual void setSceneContext(const std::string& url, bool busy) {}
+        virtual bool reloadPublishedScene() const { return false; }
 
     protected:
         bool m_visible {};

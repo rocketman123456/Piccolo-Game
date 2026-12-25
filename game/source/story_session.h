@@ -33,6 +33,7 @@ namespace Narusaka
         int m_product {};
         bool m_shopping {};
         StreetDemo m_demo;
+        std::uint64_t m_revision {};
         std::string m_url;
         std::optional<Piccolo::StorySaves> m_saves;
         Request m_request {};

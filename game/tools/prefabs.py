@@ -1,6 +1,17 @@
 """Resolve authored buildings and grouped props before emitting the two district layers."""
 from math import sin, cos, radians, isfinite
 from geometry import transform, vec
+from buildings import Building
+
+DEFAULTS = dict(storey=3.2, panes=3, roofStyle='auto')
+
+
+def street_plan(spec):
+    plan = Building(spec['width'],spec['depth'],spec['floors'],spec['storey'],
+                    panes=spec['panes'],roof_style=spec['roofStyle'])
+    if not 7.2 <= plan.width <= 8 or not 10.8 <= plan.depth <= 12.25 or plan.storey < 3:
+        raise ValueError('Building does not fit the street lot or room layout')
+    return plan
 
 
 def expand(layout, catalog):
@@ -9,14 +20,15 @@ def expand(layout, catalog):
             if row[0] != 'lane':
                 raise ValueError('Expected a building prefab or lane')
             return row
-        spec = catalog['buildings'][row['prefab']]
+        spec = {**DEFAULTS,**catalog['buildings'][row['prefab']]}
         params = row.get('overrides',{})
         if set(params)-set(spec) or not isfinite(row['x']):
             raise ValueError('Unknown building option or invalid position')
         result = {**spec,**params}
-        if result['height'] < 3 or result['sign'] and result['sign'] not in layout['shops']:
-            raise ValueError('Invalid height or unknown shop sign')
-        return ['house',row['x'],result['height'],result['wall'],result['roof'],result['sign']]
+        plan = street_plan(result)
+        if result['sign'] and result['sign'] not in layout['shops']:
+            raise ValueError('Unknown shop sign')
+        return ['house',row['x'],plan,result['wall'],result['roof'],result['sign']]
     for side in ('north','south'):
         layout[side] = [lot(row) for row in layout[side]]
         if len({row[1] for row in layout[side]})!=len(layout[side]):

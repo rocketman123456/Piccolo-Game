@@ -10,6 +10,10 @@
 
 namespace Piccolo
 {
+    // Thrown by every Serializer::read/write overload on malformed input.
+    // AssetManager::loadAsset catches it and turns it into a log + false;
+    // validation layers (material_asset.cpp, component_meta.hpp) let it
+    // propagate so callers can roll back partial edits.
     class SerializationError : public std::runtime_error
     {
     public:
@@ -19,6 +23,15 @@ namespace Piccolo
     template<typename...>
     inline constexpr bool always_false = false;
 
+    // Json <-> typed value codec layered on reflection:
+    //   - scalar/vector/Json specializations live in serializer.cpp;
+    //   - reflected struct overloads are generated (all_serializer.h) and call
+    //     back into readField, which preserves the "missing fields keep their
+    //     defaults" invariant;
+    //   - pointer wrappers go through readPointer/writePointer below.
+    // Reading is transactional per object: a throw leaves partially decoded
+    // state only inside the value being read; the caller decides whether to
+    // keep or discard it (see ArrayEdits::replace for the swap-based guard).
     class Serializer
     {
         template<typename T>
@@ -33,6 +46,9 @@ namespace Piccolo
         template<typename Base>
         static Base* readDerived(const std::string& name, const Json& value);
 
+        // Generated struct readers decode each member through this helper, so
+        // every reflected type shares the same missing-field behavior and the
+        // same "field -> inner error" message nesting.
         template<typename T>
         static void readField(const Json& object, const char* field, T& value)
         {
@@ -55,6 +71,9 @@ namespace Piccolo
         template<typename T>
         static bool validFields(const T& instance);
 
+        // Raw pointers serialize as {"$typeName": "*", "$context": <exact type>};
+        // readPointer refuses to overwrite an already-initialized instance so a
+        // duplicated key in the input cannot silently leak the old allocation.
         template<typename T>
         static Json writePointer(T* instance)
         {
@@ -76,6 +95,9 @@ namespace Piccolo
             return instance;
         }
 
+        // ReflectionPtr serializes its dynamic type name and delegates to
+        // TypeMeta::writeByName; an empty instance writes a null Json, and
+        // reading a null Json into an empty ReflectionPtr is a no-op.
         template<typename T>
         static Json write(const Reflection::ReflectionPtr<T>& instance)
         {
@@ -100,6 +122,8 @@ namespace Piccolo
             return instance.getPtrReference();
         }
 
+        // Vector reads resize first, then decode element-wise, prefixing each
+        // error with its index so messages trace to a concrete slot.
         template<typename T>
         static std::vector<T>& read(const Json& value, std::vector<T>& output)
         {

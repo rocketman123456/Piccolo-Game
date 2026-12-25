@@ -11,7 +11,8 @@ namespace Piccolo
 {
     BPLayerInterfaceImpl::BPLayerInterfaceImpl()
     {
-        // Create a mapping table from object to broad phase layer
+        // Create a mapping table from object to broad phase layer.
+        // RESIDENT shares the MOVING broadphase bucket: it never interacts with static pairs.
         m_object_to_broad_phase[Layers::UNUSED1]    = BroadPhaseLayers::UNUSED;
         m_object_to_broad_phase[Layers::UNUSED2]    = BroadPhaseLayers::UNUSED;
         m_object_to_broad_phase[Layers::UNUSED3]    = BroadPhaseLayers::UNUSED;
@@ -45,6 +46,8 @@ namespace Piccolo
     }
 #endif // JPH_EXTERNAL_PROFILE || JPH_PROFILE_ENABLED
 
+    // Narrow-phase object pair policy. RESIDENT collides with nothing here: residents are
+    // invisible to simulation and only visible to queries that opt in via the layer filter.
     bool ObjectPairFilter::ShouldCollide(JPH::ObjectLayer inObject1, JPH::ObjectLayer inObject2) const
     {
         switch (inObject1)
@@ -115,6 +118,9 @@ namespace Piccolo
         return Matrix4x4(cols[0], cols[1], cols[2], cols[3]).transpose();
     }
 
+    // Builds a Jolt leaf shape from an authored reflection geometry. The scale must already
+    // be resolved from the world transform: it is baked into the shape's dimensions, never
+    // applied later by a query. Radii average their axes because a sphere cannot be anisotropic.
     JPH::Shape* toShape(const RigidBodyShape& shape, const Vector3& scale)
     {
         JPH::Shape* jph_shape = nullptr;

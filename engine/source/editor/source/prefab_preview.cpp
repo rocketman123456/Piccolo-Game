@@ -120,7 +120,7 @@ namespace Piccolo
                 if (ImGui::IsItemHovered() && ImGui::IsMouseDragging(0))
                 {
                     const auto delta = ImGui::GetIO().MouseDelta;
-                    m_yaw += delta.x * .015f;
+                    m_yaw -= delta.x * .015f;
                     m_pitch = std::clamp(m_pitch + delta.y * .015f, -1.57f, 1.57f);
                     m_dirty = true;
                 }

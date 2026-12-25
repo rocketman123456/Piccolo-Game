@@ -6,6 +6,7 @@
 namespace Piccolo
 {
     // World-space leaf of a collision shape, not its axis-aligned broad-phase bounds.
+    // Emitted by PhysicsScene::collectDebugShapes for editor overlays and level debugging.
     struct CollisionDebugShape
     {
         enum class Type { Box, Sphere, Capsule };
@@ -14,6 +15,7 @@ namespace Piccolo
         Quaternion rotation;
         // Box half extents, or (radius, half cylinder length along local Y, 0).
         Vector3    half_extent;
+        // True when the leaf came from a resident body: rendered distinct from world geometry.
         bool       resident {false};
     };
 } // namespace Piccolo

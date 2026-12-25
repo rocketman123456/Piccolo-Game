@@ -24,6 +24,8 @@
     }
   },
   "rendering_profiles": {
+    "asset/level/kitayama.level.json": "asset/global/kitayama.global.json",
+    "asset/level/kitayama_inner.level.json": "asset/global/kitayama_inner.global.json",
     "asset/level/narusaka.level.json": "asset/global/narusaka.global.json",
     "asset/level/narusaka_night.level.json": "asset/global/narusaka_night.global.json",
     "asset/level/market.level.json": "asset/global/narusaka.global.json",

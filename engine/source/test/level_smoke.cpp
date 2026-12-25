@@ -353,6 +353,8 @@ int main()
         ]})";
     std::ofstream(path) << R"({
         "character_name":"Player",
+        "generated_instances":["Door"],
+        "generated_triggers":[{"target":"Door","prompt":"Open","center":{"z":7},"offset":{"x":1},"duration":0.2}],
         "objects":[
             {"name":"Player","definition":"empty.object.json","instanced_components":[
                 {"$typeName":"TransformComponent","$context":{"transform":{"position":{"z":7}}}}
@@ -479,6 +481,9 @@ int main()
               saved["objects"][2]["instanced_components"][0]["$edit"][0]["path"] == Json(Json::array {"transform", "position", "z"}) &&
               saved["objects"][2]["instanced_components"][0]["$edit"][0]["value"].number_value() == 9,
           "Unexpected saved order or component overrides");
+    check(saved["generated_instances"][0].string_value() == "Door" && saved["triggers"] == saved["generated_triggers"] &&
+              saved["triggers"][0]["duration"].number_value() == .2,
+          "Saving an instance lost generation ownership or changed an authored trigger");
 
     auto       original_scene = level->getPhysicsScene();
     const auto hitsDoor       = [&](float x = 4.f) {
@@ -618,7 +623,7 @@ int main()
     Json first_file, second_file;
     check(world->saveCurrentLevel() && ctx.m_asset_manager->loadJson(first_url, first_file) && first_file == saved &&
               ctx.m_asset_manager->loadJson(second_url, second_file) &&
-              second_file["objects"][0]["name"].string_value() == "Crate",
+              second_file["objects"][0]["name"].string_value() == "Crate" && second_file["generated_instances"].is_null(),
           "Saving after a switch wrote the wrong level");
     const auto second_scene = second->getPhysicsScene();
     second.reset();

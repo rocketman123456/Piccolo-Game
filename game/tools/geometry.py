@@ -91,3 +91,24 @@ def collider(x,y,z,w,d,h,angle=0):
     if angle:
         pose['rotation'].update(w=cos(angle/2),x=sin(angle/2))
     shapes.append(dict(geometry={'$typeName':'Box','$context':dict(half_extents=vec(w/2,d/2,h/2))},local_transform=pose))
+
+
+def write_obj(out,name,faces):
+    indices=sum(3*(len(p)-2) for p,*_ in faces)
+    if not 0<indices<65536:
+        raise ValueError(f'{name}: {indices} OBJ indices outside engine limits')
+    with (out/(name+'.obj')).open('w') as f:
+        if any(len(uv[0])==3 for _,_,_,uv,_ in faces):
+            f.write('o wind\n')
+        streams = {key:{} for key in ('v','vt','vn')}
+        def index(key,values):
+            stream=streams[key]
+            if values not in stream:
+                stream[values]=len(stream)+1
+                f.write(key+' '+' '.join(f'{v:.6f}'.rstrip('0').rstrip('.') for v in values)+'\n')
+            return stream[values]
+        for points,n,_,uv,_ in faces:
+            normal=index('vn',n)
+            corners=[f"{index('v',p)}/{index('vt',t)}/{normal}" for p,t in zip(points,uv)]
+            for k in range(2,len(corners)):
+                f.write(f'f {corners[0]} {corners[k-1]} {corners[k]}\n')

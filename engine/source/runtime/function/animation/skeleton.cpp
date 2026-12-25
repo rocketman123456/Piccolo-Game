@@ -42,6 +42,7 @@ namespace Piccolo
         }
     }
 
+    // Legacy path: pre-expanded clips with per-bone float weights (gain is always 1).
     void Skeleton::applyAnimation(const BlendStateWithClipData& state)
     {
         const auto count = std::min({size_t(std::max(0, int(state.clip_count))), state.blend_clip.size(),
@@ -52,6 +53,7 @@ namespace Piccolo
         applyPose();
     }
 
+    // Runtime path: resolved layers with an on/off integer bone mask per clip.
     void Skeleton::applyAnimation(const std::vector<AnimationLayer>& layers)
     {
         for (const auto& layer : layers)
@@ -60,12 +62,18 @@ namespace Piccolo
         applyPose();
     }
 
+    // Accumulates one clip into m_poses by normalized linear blending (running
+    // weighted average). Order-independent: every pose starts from weight 0 and
+    // each clip folds in with ratio = weight / (weight + accumulated), so layer
+    // order and clip order cannot change the resulting pose.
     template<typename Weight>
     void Skeleton::blendClip(const AnimationClip& clip, const AnimSkelMap& map, const std::vector<Weight>& weights,
                              float phase, float gain)
     {
         if (clip.total_frame < 1 || !std::isfinite(phase))
             return;
+        // phase is normalized [0,1]; map it onto the last key interval so a clip
+        // of N frames samples keys [0, N-1] with clamping at both ends.
         const float frame = std::clamp(phase, 0.f, 1.f) * (clip.total_frame - 1);
         const size_t lo = static_cast<size_t>(std::floor(frame));
         const float t = frame - lo;
@@ -109,6 +117,8 @@ namespace Piccolo
         }
     }
 
+    // Bones are stored in topological order, so a single forward pass pushes parent
+    // motion into children. update flags are transient (one samplePose scope).
     void Skeleton::applyPose()
     {
         for (size_t i = 0; i < m_bones.size(); ++i)
@@ -138,6 +148,8 @@ namespace Piccolo
         }
     }
 
+    // Joint indices are 1-based: the renderer prepends an identity matrix at slot 0
+    // for vertices that are bound to no bone at all.
     void Skeleton::outputAnimationResult(AnimationResult& result) const
     {
         result.node.resize(m_bones.size());

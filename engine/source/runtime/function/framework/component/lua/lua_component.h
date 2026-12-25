@@ -18,6 +18,7 @@ namespace Piccolo
         bool hasScriptFile() const { return !m_script_file.empty(); }
         bool hasInteraction() const { return m_interact.valid(); }
         void footstep(const char* side, float gait, bool landed);
+        void doorMotion(bool opening);
         bool interact(const std::string& id, bool open);
 
         template<typename T>
@@ -35,5 +36,6 @@ namespace Piccolo
         std::string m_script_file;
         sol::protected_function m_interact;
         sol::protected_function m_footstep;
+        sol::protected_function m_door_motion;
     };
 } // namespace Piccolo

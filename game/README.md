@@ -4,11 +4,28 @@
 
 ## 运行 Narusaka
 
-当前可运行的是独立的港口商店街试玩，剧情与地形仅供试玩。
+默认进入**北山废神社 0.0.1**。从南侧参道向北走，两侧是尚未开垦的荒地，西北侧有工具架。到神社前向右转，沿旧路走到东侧鸟居，按 E 进入里世界。转身走回出生点背后的鸟居，按 E 返回表世界。里世界沿灯笼向东，再向北穿过雾林山道可到营地。
+
+表世界默认显示小地图，按 **M** 展开或收起，里世界暂不显示。北山东西荒地各有 10 × 12 格，每格 2 米见方。按 **[** / **]** 前后切换八个光照时刻，按 **F4** 恢复默认光照。里世界沿用独立雾景。
+
+表世界按 **N** 在神社石阶、旧值日牌、工具架、修缮簿、借伞架、里世界入口、南侧石阶和关闭导航之间循环。金线显示步行路线，左上角显示剩余距离或到达状态。南侧石阶暂不通往其他关卡。
+
+参道和旧路有猫、狗、狐狸巡游，西侧有两只白兔。靠近旧值日牌、修缮簿、借伞架按 **E**，可按任意顺序调查「雨天的值日生」。往返里世界保留本次调查，退出游戏不存档。开篇只开放三件物品的调查，未开放修缮经营。
+这是地形与动线试玩，工具和资源仅展示，尚未开放旧住宅区、采集、修复、种植、建造或战斗。编辑器可分别打开 `kitayama.level.json` 和 `kitayama_inner.level.json`。运行 `python3 game/tools/kitayama.py` 重建两张地图。
+
+**配置传送门**：关卡的 `routes_url` 指向路由表（见 `asset/scripts/kitayama_routes.json`）。每个键配置目标 `level` 和可选的全局渲染配置 `environment`。把触发器的 `target` 设为带 `LuaComponent` 的实例名，脚本可复用 `asset/scripts/portal.lua`。`on_interact(id, open)` 返回字符串选择路由，返回 `nil` 不传送，布尔值仍控制门。每帧只接受首个请求，交互处理结束后切换；加载失败保留原地图。改路由表下次交互即生效，换脚本需重载关卡。表世界的 `play_mode: "exploration"` 使用 `story_url` 指向的探索剧情，其中 `navigation` 按顺序列出触发器 ID 和显示名。
+
+**Lua 游戏状态**：在交互、脚步或每帧回调里查询 `game`，不要在文件加载时缓存结果。`game.ready()` 表示已绑定剧情。探索模式按 `story_url` 保留本次游玩进度；无剧情的里世界继续使用上一张探索地图的状态和时钟。停止试玩即清空探索进度，光照预览不改变时钟。
+
+- `game.quest(id)` 返回 `active`、`completed`、`failed`，未接取或未知为 `nil`。`game.item_count(id)` 查背包而非商店库存。`game.has_clue(id)`、`game.flag(id)`、`game.repaired(id)` 返回布尔值，修复状态对应 `flags` 中的 `repaired.<建筑ID>`。
+- `game.money()`、`game.weather()`、`game.date_time()`（年月日和时分）、`game.hour()`（含小数）、`game.is_night()` 读取实际世界。无状态时数值为 0，字符串为空，布尔值为假，任务为 `nil`。
+- `game.emit(id)` 仅触发剧情 `rules` 中 `trigger: "script"`、`target` 等于该 ID 的规则，至少执行一条才返回真。条件、扣费、背包、修复标记和频率由规则控制。例如 `{"trigger":"script","target":"repair.bridge","once":"ever","when":{"items":{"wood":2}},"effects":{"items":{"wood":-2},"flags":{"repaired.bridge":true}}}`（先在 `items` 定义 `wood`）。之后可用 `if game.repaired("bridge") then return id end` 选择路线。
+- 通用传送门在请求切换前发出同名事件，事件独立于加载结果，不代表已抵达。北山调查旧值日牌后、三条线索集齐前从里世界返回，再按 T 和神社猫交谈，可听到一次铜钩的回声。
 
 游戏的构建目标为 `Narusaka`。Windows 输出 `bin/Narusaka.exe`，macOS 和 Linux 输出 `bin/Narusaka`。游戏启动时读取同目录的 `Narusaka.ini`，编辑器仍使用 `PiccoloEditor.ini`。
 
-鸣坂市分三层，白天和夜晚共用道路。出生点面朝港口，中层商店街约 110 米，沿线 15 栋建筑的首层可以进入。沿街看路口的横梁和灯笼，走入坡巷可绕行一圈回到主街。
+### 原港口试玩（`./bin/Narusaka --street`，夜景 `./bin/Narusaka --night`）
+鸣坂市分三层，白天和夜晚共用道路。出生点面朝港口，中层商店街约 110 米，沿线 15 栋住宅与店铺有一至五层。面朝屋内时，北街楼梯在右手边，南街在左手边。沿楼梯上到后方平台，再从楼梯旁的过道折返就能继续上楼。沿街看路口的横梁和灯笼，走入坡巷可绕行一圈回到主街。
 
 - 左侧红门：距出生点约 15、45、65、95 米有四条上坡路。高处比商店街高 3.6 米，沿樱花步道可以走到神社、果园旁和东端观海台。
 - 右侧蓝门：约 35、55、85 米处下坡至低 1.65 米的海边早市，沿木栈道经过摊位和灯塔。从摊位之间可以走到伸向海面的码头。船只、屋顶和果树梯田是远景。
@@ -23,13 +40,16 @@ cmake --build build-metal --target Narusaka PiccoloEditor
 独立程序直接进入游戏，F3 切换性能、坐标与最近交互事件面板，Esc 退出。也可以运行 `./bin/PiccoloEditor`，点击视口右上角的 Editor Mode 进入 Game Mode。WASD 移动，左 Shift 加速，鼠标转向，左 Option 释放鼠标。
 
 商店街和集市的居民靠近时会短暂停下，轮流用头顶气泡闲聊，不需要按键。按 T 与居民交谈时闲聊会让位。可在剧情文件的 `chatter` 数组中指定两位居民 ID `a`、`b` 和至少两句 `lines`，由 `a` 先说。
-**周末集市**是独立于商店街和海边早市的方形广场。运行 `./bin/Narusaka --market` 进入白天，`./bin/Narusaka --market --night` 进入夜市。编辑器通过 File → Open Level 打开 `market.level.json` 或 `market_night.level.json`，按 F5 试玩。48 米见方的场地有 6 排共 36 个摊位，36 名摊主留在柜台后，60 名顾客沿通道走动。按 T 交谈、M 查看全图，夜间按 L 切换灯光。昼夜版本分别存档。
 
-集市四周有 32 间店铺，店堂均可进入。靠近玻璃滑门按 `E`，在店内也能开门；避开门口后滑门会自动关闭。按 `M` 查看各店入口。东西牌坊外的短街也有店铺，沿两侧树池外缘可以绕行。
+进入多层建筑后，小地图标题旁显示当前楼层和总楼层，例如 `2/5F`。建筑内的薄荷绿色长条标出楼梯位置。下楼时从楼梯旁的过道走到屋后平台，转身沿楼梯下行。回到一楼后，如果滑门已经自动关上，靠近门内侧再按 **E** 出门。
+
+**周末集市**是独立于商店街和海边早市的方形广场。运行 `./bin/Narusaka --market` 进入白天，`./bin/Narusaka --market --night` 进入夜市。编辑器通过 File → Open Level 打开 `market.level.json` 或 `market_night.level.json`，按 F5 试玩。48 米见方的场地有 6 排共 36 个摊位，36 名摊主留在柜台后，156 名顾客沿通道走动，另有 12 只动物。按 T 交谈、M 查看全图，夜间按 L 切换灯光。广场灯串、摊位和牌坊上的 248 盏灯笼各自照明，开启点光源阴影时，人物经过灯下会投下阴影。昼夜版本分别存档。
+
+集市四周有 32 间店铺，进深从 5.8 米增至 10.8 米。多层店铺从进门左侧上楼，每层都能探索。靠近玻璃滑门按 `E`，在店内也能开门。滑门开始打开时，门口会响一次滑轨声；避开门口后滑门会自动关闭。按 `M` 查看各店入口。东西牌坊外的短街也有店铺，沿两侧树池外缘可以绕行。
 
 试玩或独立运行时，按 `]` 从清晨开始逐档预览，按 `[` 反向切换：清晨 06:15、上午 09:30、午休 12:15、下午 14:30、放学后 16:50、黄昏 18:15、夜晚 20:00、深夜 23:30。预览时隐藏任务和地图，仍可走动观察。按 `F4` 退出并返回当前剧情时间。预览只改变光照，不跳转剧情日期或居民排班。
 
-按 **F7** 在关闭、线框、半透明实体、仅物理实体之间循环，默认关闭。半透明实体只叠加最近的碰撞表面；仅物理实体（Physics only）隐藏场景，在深色背景上显示不透明碰撞体，保留界面和相机操作。青色是场景碰撞体，橙色是居民，绿色是玩家。显示实际参与物理检测的形状，不含调查范围。编辑器也可在 **Debug → Collision shapes** 选择模式，进入试玩后显示居民胶囊。显示开关不改变碰撞行为。
+按 **F7** 在关闭、线框、半透明实体、仅物理实体之间循环，默认关闭。半透明实体只叠加最近的碰撞表面；仅物理实体（Physics only）隐藏场景，在深色背景上显示不透明碰撞体，保留界面和相机操作。青色是场景碰撞体，橙色是居民，绿色是玩家。显示实际参与物理检测的形状，不含调查范围。编辑器也可在 **Debug → Collision shapes** 选择模式，进入试玩后显示人物胶囊和随动物转向的模型碰撞盒。显示开关不改变碰撞行为。
 
 从出生点向前走约 5 米，靠左走到红色「鳴坂商店」招牌下。视口下方出现 [E] Open 后，按 E 滑开门，走入店内。在门内外均可按 E 关门，站在门洞内会触发防夹保护。邮筒、巴士站和码头会显示地点信息。所有滑门默认关闭。门完全打开、门洞连续无人 3 秒后自动关闭。关门中有人进入会重新开门，离开后重新计时。返回编辑模式时恢复关门位置和角色出生点。
 
@@ -85,7 +105,33 @@ cmake --build build-metal --target Narusaka PiccoloEditor
 配置中 residents 的键对应场景实例名，speed 是米每秒，range 是出生点沿街方向的活动半径，wait 是开始游荡前的秒数。states 按当前状态选择人物台词，缺省台词沿用初始状态。choices 和 next 指定下一状态，events 将调查点 ID 映射到下一状态。target 指定距离提示的人物，wait_nearby 让目标靠近玩家时停步。工作台保存直接发布，手改源文件后可构建 PiccoloAssets 同步。
 
 编辑器中打开 **Debug → Navigation areas**，在 Scene 视口查看居民的活动范围。选中居民只看该居民，取消选择恢复全部。金色边框是漫步目标范围，绿色表示胶囊可放置，红色表示碰撞阻挡。按出生楼层采样，不包含居民间临时避让，也不代表已找到可达路径。仅编辑模式显示。
-自由漫步和巡逻使用 0.4 米间距的平面网格。居民先检查直线，再用八邻域 A* 和胶囊扫掠绕开障碍。`center_y` 指定活动中心线，默认是出生点 Y；`width` 指定横向活动半径，默认 2.8 米。跨区行程用「行为序列」的前往指令沿地点连线寻路，按地面高度上下坡，在店门前请求开门。不要把连线穿过墙壁或货架。玩家与居民的胶囊体会互相阻挡。
+自由漫步和巡逻使用 0.4 米间距的平面网格。居民先检查直线，再用八邻域 A* 和碰撞体扫掠绕开障碍。`center_y` 指定活动中心线，默认是出生点 Y；`width` 指定横向活动半径，默认 2.8 米。跨区行程用「行为序列」的前往指令沿地点连线寻路，按地面高度上下坡，在店门前请求开门。不要把连线穿过墙壁或货架。玩家与居民的碰撞体会互相阻挡。
+
+### 在编辑器里制作动物
+
+北山和昼夜集市里的动物都有碰撞，靠近后按 **T** 互动。北山按 **N** 可在地点、动物和关闭导航之间切换。动物移动时，地图会跟随目标更新路线。
+
+在剧情的 `residents` 中用关卡实例名配置动物，在 `states` 中按同名键填写台词。和人物一样，动物可使用 `routine` 安排日程。`patrol` 路点的可选 `speed` 表示走向该点的速度（米/秒），`pause` 表示到达后停留的秒数；省略时沿用日程设置。北山 `navigation` 可添加 `["KitayamaCat","神社猫"]` 这样的目标。
+
+选择 **Window → Animal Studio**，或右键市场中的动物、双击 `asset/animals/*.animal.json`。内置猫、狗、兔子、狐狸、猪和羊。拖动模型旋转，切换待机、行走、跑步可预览动作，暂停后可拖动时间轴。修改名称再发布可另存新动物；保留原名会更新共用该造型的实例。
+
+以律的 174 cm 身高为参照，体高从脚底量到模型最高点（含耳朵）。白天和夜间市场里的猫、狗、狐狸会走出一段、停留再跑回，分别使用各自的走跑动作。兔子、猪和羊留在原地待机。动物不占用摊主和顾客名额。新动物可用 `asset/objects/narusaka/名字.object.json` 放入关卡。运行 `python3 -B game/tools/quadruped.py` 可从配方重建动物模型、四足骨架和动作，不依赖 Pillow。
+
+### 在编辑器里制作环境
+
+选择 **Window → Environment Studio**，或在 Hierarchy 右键北山杉树、荒地地块、集市樱花树组或街道房屋。街道房屋的 **Environment Studio** 编辑行道树，**Building Studio** 编辑建筑。
+
+拖动模型旋转，按目标调整高度、半径、冠层、配色等。松开滑块更新静态预览；风摆幅度在发布后的场景中生效。可撤销、重做或重置。**保存并发布** 更新所有共用该造型的实例，不移动地块。三种杉树分别编辑，北山表里世界共用；行道树和集市樱花分别同步昼夜场景。
+
+### 在编辑器里制作建筑
+
+选择 **Window → Building Studio**，或在 Hierarchy 右键街道房屋、集市商铺、摊位或神社。拖动模型旋转，切到楼层俯视检查门洞、梯口和平台。编辑器需要 Python 3.9+，预览和发布只使用标准库。
+
+- **建筑预设**：选择一至五层，设置面宽、进深、层高、窗格、墙色和屋顶。保存会更新引用该预设的房屋，已有地块覆盖项优先。填写新名称再另存只创建预设，不替换场景。
+- **北街 / 南街**：选一个地块套用预设，保留原招牌和业态。集市按店型或摊型共享，海边摊位按位置单独编辑。地标和北山两座神社可换墙面与屋面。家具、货架和商品由室内系统单独管理。
+- **保存并发布**：先保存当前关卡内的修改。街道与集市同步更新昼夜场景；编辑器重新加载受影响的当前关卡。已运行的独立游戏需重新进入关卡。
+
+试玩时靠近推拉门按 **E**，门打开后进入，沿前墙走到楼梯下端，朝屋内走上后平台。要继续上楼，从护栏旁的走道回到前墙，再转向下一段楼梯。下楼从后平台对准梯口，向门口方向走。
 
 ### 在编辑器里制作人物
 
@@ -108,7 +154,7 @@ cmake --build build-metal --target Narusaka PiccoloEditor
 
 两个时段的钢琴都在出生点右前方、刨冰店前。按 W+D 靠近琴键，出现 **[E] Play / Street piano** 后每按一次 E 弹一个音。录音以 MIDI 编号 21–108 命名，覆盖 A0 至 C8。换音会停止上一音，连续两次不会选中同一个琴键。[采样来源与授权](asset/license/piano.md) 随游戏发布。
 
-[钢琴脚本](asset/scripts/piano.lua) 负责选音，[滑门脚本](asset/scripts/sliding_door.lua) 返回按键后希望门处于的开关状态。引擎处理距离判定、输入、门运动、防夹、自动关闭和空间音频。修改脚本后构建 `PiccoloAssets` 并重新加载关卡。游戏构建只发布项目关卡和世界，引擎示例仍可独立构建。
+[钢琴脚本](asset/scripts/piano.lua) 负责选音，[滑门脚本](asset/scripts/sliding_door.lua) 返回按键后希望门处于的开关状态。开门、手动关门和自动关门开始时播放同一段滑门声，防夹阻止关门时不播放。引擎处理距离判定、输入、门运动、防夹、自动关闭和空间音频。修改脚本后构建 `PiccoloAssets` 并重新加载关卡。游戏构建只发布项目关卡和世界，引擎示例仍可独立构建。
 
 ## 交互配置与测试
 
@@ -121,8 +167,8 @@ cmake --build build-metal --target Narusaka PiccoloEditor
 使用开启 PICCOLO_BUILD_TESTS 的构建目录运行以下测试。测试使用真实关卡、角色控制器和物理场景，无需图形窗口。
 
 ```sh
-cmake --build build-metal --target StreetSmoke DistrictSmoke MinimapSmoke WallCameraSmoke PianoSmoke ResidentSmoke FootstepSmoke PersonEditorSmoke StorySmoke StoryEditorSmoke StorySavesSmoke StorySessionSmoke
-ctest --test-dir build-metal -R 'Story|StreetSmoke|DistrictSmoke|MinimapSmoke|CharacterAssetSmoke|PersonEditorSmoke|WallCameraSmoke|PianoSmoke|ResidentSmoke|FootstepSmoke' --output-on-failure
+cmake --build build-metal --target StreetSmoke DistrictSmoke MinimapSmoke WallCameraSmoke PianoSmoke ResidentSmoke FootstepSmoke PersonEditorSmoke BuildingEditorSmoke BuildingSmoke BuildingWalkSmoke LandmarkSmoke KitayamaBuildingSmoke StorySmoke StoryEditorSmoke StorySavesSmoke StorySessionSmoke
+ctest --test-dir build-metal -R 'Story|StreetSmoke|DistrictSmoke|MinimapSmoke|CharacterAssetSmoke|PersonEditorSmoke|Building|LandmarkSmoke|WallCameraSmoke|PianoSmoke|ResidentSmoke|FootstepSmoke' --output-on-failure
 ```
 
 ## 运行时与编辑器
@@ -142,7 +188,7 @@ ctest --test-dir build-metal -R 'Story|StreetSmoke|DistrictSmoke|MinimapSmoke|Ch
 
 - `asset/world` 选择关卡，`asset/level` 管理实例、主角与出生点，`asset/global` 管理灯光和初始编辑器镜头。
 - `asset/objects/narusaka/Ritsu.object.json` 配置角色模型、动作和第三人称镜头。新增角色请使用人物工具另存，不要复制主角控制器。启用 locomotion 时，三个槽位依次对应待机、走、跑。各自指定 blend_clip_file_path 和以秒计的 blend_clip_file_length，使用匹配的骨架、骨骼映射及遮罩。走跑使用相同落脚相位。单动作角色可关闭 locomotion，设置 clip_count 为 1 并保留一组数据。
-- `data/street.json` 从西向东排列两侧地块。建筑用 `prefab` 选取 `data/prefabs.json` 模板，`x` 指定中心，`overrides` 局部覆盖墙高、墙色、屋顶和店名。`instances` 可复用带偏移、灯光和触发区域的对象组合。坡巷填写 `lane` 和中心 X。`heights` 为两条步道相对街面的高度，调整时同步修改高低处的交互点与人物坐标。shops 定义店名与室内类型，hints 定义地点提示。重新生成时自动更新街道实例及 triggers。
+- `data/street.json` 从西向东排列两侧地块。建筑用 `prefab` 选取 `data/prefabs.json` 模板，`x` 指定中心，`overrides` 局部覆盖层数 `floors`（1 至 5）、面宽 `width`、进深 `depth`、墙色、屋顶和店名。`shops` 选择店名和室内布置，家具、货架、灯具与商品不属于建筑结构。`instances` 可复用带偏移、灯光和触发区域的对象组合。坡巷填写 `lane` 和中心 X。`heights` 为两条步道相对街面的高度，调整时同步修改高低处的交互点与人物坐标。`hints` 定义地点提示。重新生成时自动更新街道实例及 triggers。
 - `data/people.json` 的 `parts` 可从基础款派生衣装、发型、配件；`pieces` 绑定骨骼并组合 `box`、`puff`，`$accent` 使用当前配色。脸型、五官定位、表情和眉形分别使用 `profiles`、`anchors`、`expressions`、`browShapes`。新增同类款式时登记 `options` 和 `labels`。自定义动作参考 `gestures.greet`：每个骨骼的关键帧为 `[归一化时间,俯仰,侧倾,转向]`，角度用弧度，首尾同姿势。修改动作后重新烘焙，日历通过 `street/gestures.json` 引用片段。
-- `tools/narusaka.py` 是离线建模工具。运行 `uv run --with pillow game/tools/narusaka.py` 重建街景、材质、所有独立人物配方的网格、骨架和共享动作。默认使用 macOS 日文字体，其他平台可在命令末尾传入字体路径。它保留角色配置、出生点、世界和全局光照，并生成昼夜两份关卡和夜间灯具。运行 `python3 game/tools/day_sky.py` 或 `python3 game/tools/night_sky.py` 可分别生成昼夜天空和环境光贴图。太阳方向随时间变化，修改光照曲线不需要重建天空。自定义提示应写在 data/street.json 中。运行游戏无需 Python。
+- `tools/narusaka.py` 是离线建模工具。运行 `uv run --with pillow game/tools/narusaka.py` 重建街景、材质、所有独立人物配方的网格、骨架和共享动作。默认使用 macOS 日文字体，其他平台可在命令末尾传入字体路径。它保留角色配置、出生点、世界和全局光照，并生成商店街与周末集市的昼夜四份关卡、地图和夜间灯具。运行 `python3 game/tools/day_sky.py` 或 `python3 game/tools/night_sky.py` 可分别生成昼夜天空和环境光贴图。太阳方向随时间变化，修改光照曲线不需要重建天空。自定义提示应写在 data/street.json 中。运行游戏无需 Python。
 - `configs` 保存启动配置。CMake 先发布引擎共享资源，再覆盖游戏资源。修改 JSON 后可单独构建 PiccoloAssets。`Save Current Level` 只保存到运行目录，后续构建会覆盖它。使用 `Save Level to Project and Publish` 可保存到已有的 `game/asset/level` 源文件并同步到运行目录。试玩中禁用保存。重新生成街道会重建生成器管理的实例和交互配置。通过 CMake 配置参数 `-DPICCOLO_GAME_DIR=` 可切回引擎示例，恢复时传入 game 的绝对路径。

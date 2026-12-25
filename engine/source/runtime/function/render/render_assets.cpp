@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <stdexcept>
 
 namespace Piccolo
@@ -37,6 +38,26 @@ namespace Piccolo
             if (!rhi.allocateDescriptorSets(&info, set))
                 throw std::runtime_error("Cannot allocate asset descriptor set");
             return set;
+        }
+
+        // Transfer the wrapper to the free list for its layout before destroying the asset.
+        // The descriptor pool still owns the Vulkan set; acquireSet reuses it on the next upload.
+        void recycleSet(RHIDescriptorSet*& set, std::vector<RHIDescriptorSet*>& free_sets)
+        {
+            free_sets.push_back(set);
+            set = nullptr;
+        }
+
+        // Binding zero holds the uniform. Both initial upload and hot reload use the same texture order.
+        RHIWriteDescriptorSet materialImageWrite(RHIDescriptorSet* set, uint32_t index, RHIDescriptorImageInfo& image)
+        {
+            RHIWriteDescriptorSet write {RHI_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            write.dstSet = set;
+            write.dstBinding = index + 1;
+            write.descriptorCount = 1;
+            write.descriptorType = RHI_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            write.pImageInfo = &image;
+            return write;
         }
 
         void destroyMesh(VulkanRHI& rhi, VulkanMesh& mesh)
@@ -75,15 +96,13 @@ namespace Piccolo
                 continue;
             }
             auto& mesh = it->second;
-            m_free_mesh_sets.push_back(mesh.mesh_vertex_blending_descriptor_set);
-            mesh.mesh_vertex_blending_descriptor_set = nullptr;
+            recycleSet(mesh.mesh_vertex_blending_descriptor_set, m_free_mesh_sets);
             destroyMesh(rhi, mesh);
             it = m_vulkan_meshes.erase(it);
         }
         for (auto& [id, material] : m_vulkan_pbr_materials)
         {
-            m_free_material_sets.push_back(material.material_descriptor_set);
-            material.material_descriptor_set = nullptr;
+            recycleSet(material.material_descriptor_set, m_free_material_sets);
             destroyMaterial(rhi, material);
         }
         m_vulkan_pbr_materials.clear();
@@ -124,8 +143,7 @@ namespace Piccolo
         auto& mesh = m_vulkan_meshes.at(id);
         uploadMesh(rhi, s_invalid_guid, data);
         auto incoming = m_vulkan_meshes.extract(s_invalid_guid);
-        m_free_mesh_sets.push_back(mesh.mesh_vertex_blending_descriptor_set);
-        mesh.mesh_vertex_blending_descriptor_set = nullptr;
+        recycleSet(mesh.mesh_vertex_blending_descriptor_set, m_free_mesh_sets);
         destroyMesh(static_cast<VulkanRHI&>(rhi), mesh);
         mesh = incoming.mapped();
     }
@@ -321,6 +339,8 @@ namespace Piccolo
         for (const bool srgb : {false, true})
         {
             auto& cache = m_textures[srgb];
+            // Force a cache miss but keep the old image alive until every matching binding is updated.
+            // A failed upload restores only this color space's entry.
             auto previous = cache.extract(path);
             if (previous.empty())
                 continue;
@@ -345,18 +365,12 @@ namespace Piccolo
                     continue;
                 const auto [base, mr, normal, ao, emissive] = resolveMaterialTextures(
                     source, [&](const std::string& file, bool color) { return file == path && color == srgb; });
-                uint32_t slot = 0;
-                for (bool use : {base, mr, normal, ao, emissive})
+                const bool matches[] = {base, mr, normal, ao, emissive};
+                for (uint32_t i = 0; i < std::size(matches); ++i)
                 {
-                    ++slot;
-                    if (!use)
+                    if (!matches[i])
                         continue;
-                    RHIWriteDescriptorSet write {RHI_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-                    write.dstSet = material.material_descriptor_set;
-                    write.dstBinding = slot;
-                    write.descriptorCount = 1;
-                    write.descriptorType = RHI_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-                    write.pImageInfo = &binding;
+                    auto write = materialImageWrite(material.material_descriptor_set, i, binding);
                     rhi.updateDescriptorSets(1, &write, 0, nullptr);
                 }
             }
@@ -460,22 +474,15 @@ namespace Piccolo
                 normal ? normal->binding : neutralTexture(rhi, {128, 128, 255, 255}),
                 ao ? ao->binding : neutralTexture(rhi, {255, 255, 255, 255}),
                 emission ? emission->binding : neutralTexture(rhi, {0, 0, 0, 255})};
-            RHIWriteDescriptorSet writes[6] {};
-            for (uint32_t i = 0; i < 6; ++i)
-            {
-                auto& write = writes[i];
-                write.sType = RHI_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-                write.dstSet = m.material_descriptor_set;
-                write.dstBinding = i;
-                write.descriptorCount = 1;
-                write.descriptorType = i ? RHI_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : RHI_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-                if (i)
-                    write.pImageInfo = &images[i - 1];
-                else
-                    write.pBufferInfo = &buffer;
-            }
-            rhi.updateDescriptorSets(6, writes, 0, nullptr);
-
+            RHIWriteDescriptorSet writes[1 + std::size(images)] {};
+            writes[0].sType = RHI_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[0].dstSet = m.material_descriptor_set;
+            writes[0].descriptorCount = 1;
+            writes[0].descriptorType = RHI_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+            writes[0].pBufferInfo = &buffer;
+            for (uint32_t i = 0; i < std::size(images); ++i)
+                writes[i + 1] = materialImageWrite(m.material_descriptor_set, i, images[i]);
+            rhi.updateDescriptorSets(std::size(writes), writes, 0, nullptr);
         }
         catch (...)
         {

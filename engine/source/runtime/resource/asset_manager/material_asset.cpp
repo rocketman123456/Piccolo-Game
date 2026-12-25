@@ -6,8 +6,17 @@
 
 namespace Piccolo
 {
+    // Material-specific layer on top of loadJson:
+    //   1. shape check - reference syntax and *.material.json naming;
+    //   2. template walk - fold the template chain into one flat object;
+    //   3. decode - turn the folded fields into a MaterialRes;
+    //   4. range/reference validation - clamps per MaterialRes constraints.
+    // Every failure sets `error` and leaves `result` untouched.
     namespace
     {
+        // A texture or template reference is either a stable "asset://<id>"
+        // (never empty after the scheme) or a project-relative path that is
+        // already lexically normal, rooted, and free of ".." traversal.
         bool reference(const std::string& url)
         {
             if (url.empty() || url.find('\0') != std::string::npos) return false;
@@ -16,6 +25,13 @@ namespace Piccolo
             return !path.has_root_path() && path.lexically_normal() == path && *path.begin() != "..";
         }
 
+        // Step 2: fold a material document into `result`, topmost overrides
+        // winning. Template recursion is depth-capped and cycle-checked by
+        // `chain`; `draft` substitutes for the root document so editors can
+        // validate unsaved buffers. Templates never see a draft - only the
+        // root URL is loaded or substituted, and each cycle appends into the
+        // same flat object, so a field wins by document depth (nearest
+        // template last, root overrides first).
         bool fields(const AssetManager& assets, const std::string& url, const Json* draft,
                     std::set<std::filesystem::path>& chain, Json::object& result, std::string& error)
         {
@@ -49,6 +65,9 @@ namespace Piccolo
         }
     }
 
+    // Entry point for the material layer. Steps 1-2 run via fields(); this
+    // function owns steps 3-4 and the "result stays untouched on failure"
+    // contract. `next` is fully decoded and validated before the final move.
     bool resolveMaterial(const AssetManager& assets, const std::string& url, const Json* draft,
                          MaterialRes& result, std::string& error)
     {
@@ -59,11 +78,16 @@ namespace Piccolo
         MaterialRes next;
         // Legacy materials without an ORM texture are dielectrics. An explicit scalar
         // can now define a metal without requiring a 1x1 texture.
+        // This must run before Serializer::read because defaults for a decoded
+        // field arrive through Json here, not through MaterialRes's members.
         const auto mr = values.find("metallic_roughness_texture_file");
         if (!values.count("metallic_factor") && (mr == values.end() || mr->second.string_value().empty()))
             next.m_metallic_factor = 0;
         try { Serializer::read(Json(std::move(values)), next); }
         catch (const SerializationError& e) { error = url + ": " + e.what(); return false; }
+        // Step 4: factors are validated after decode (Json numbers can exceed
+        // member-type limits before assignment) and texture references after
+        // template folding (a base template's texture may be overridden empty).
         const auto range = [&](float n, float max, const char* key) {
             if (n >= 0 && n <= max) return true;
             error = url + ": out of range: " + key;

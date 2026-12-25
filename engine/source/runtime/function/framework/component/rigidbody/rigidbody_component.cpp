@@ -16,6 +16,7 @@ namespace Piccolo
     {
         m_parent_object = parent_object;
 
+        // Physics requires a committed transform; without one the component is inert, not fatal.
         const TransformComponent* parent_transform = m_parent_object.lock()->tryGetComponentConst(TransformComponent);
         if (parent_transform == nullptr)
         {
@@ -23,6 +24,7 @@ namespace Piccolo
             return;
         }
 
+        // Bind to the scene active at load time; a later scene swap drops the body via the expired weak ref.
         m_physics_scene = g_runtime_global_context.m_world_manager->getCurrentActivePhysicsScene();
         createRigidBody(parent_transform->getTransformConst());
     }
@@ -66,6 +68,7 @@ namespace Piccolo
 
     RigidBodyComponent::~RigidBodyComponent()
     {
+        // Destruction defers removal: the body stays queryable until the scene's next tick.
         if (auto scene = m_physics_scene.lock(); scene && m_rigidbody_id != s_invalid_rigidbody_id)
             scene->removeRigidBody(m_rigidbody_id);
     }
@@ -86,6 +89,7 @@ namespace Piccolo
 
     void RigidBodyComponent::setEnabled(bool enabled, const Transform& pose)
     {
+        // No-op on redundant toggles so callers may call it every frame.
         if (enabled == m_enabled)
             return;
         m_enabled = enabled;
@@ -95,6 +99,8 @@ namespace Piccolo
             removeRigidBody();
     }
 
+    // Called by TransformComponent after a committed pose change. Static bodies can teleport,
+    // but a scale change must rebuild the body because leaf shapes bake scale at creation.
     void RigidBodyComponent::updateGlobalTransform(const Transform& transform, bool is_scale_dirty)
     {
         if (!m_enabled)

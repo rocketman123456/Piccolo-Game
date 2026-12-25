@@ -9,6 +9,8 @@
 
 namespace Piccolo
 {
+    // Layer 1 (IO). size is probed via the "read at end" open so an empty
+    // result distinguishes "cannot open" from "cannot read".
     bool AssetManager::loadJson(const std::string& asset_url, Json& asset_json) const
     {
         const auto path = getFullPath(asset_url);
@@ -36,6 +38,10 @@ namespace Piccolo
         return true;
     }
 
+    // Atomic write: stage under a sibling "<name>.saving" file, flush, then
+    // rename over the target. Readers therefore never observe a torn file,
+    // and the staging name is what makes the ".saving" checks in
+    // asset_move.cpp and AssetRegistry meaningful.
     bool AssetManager::writeJson(const std::filesystem::path& path, const std::string& contents)
     {
         if (path.empty()) return false;
@@ -64,6 +70,12 @@ namespace Piccolo
             m_registry.refresh(config.getRootFolder(), config.getAssetFolder(), FileSystem{}.getFiles(config.getAssetFolder()));
     }
 
+    // Layer 3 (address resolution):
+    //   "asset://<id>"   -> registry-resolved project file path, lazily
+    //                      scanning once; an unknown ID yields an empty path
+    //                      (callers report their own load failure).
+    //   "<relative path>" -> rooted at the project root, no registry lookup,
+    //                      so authoring paths keep working without a scan.
     std::filesystem::path AssetManager::getFullPath(const std::string& relative_path) const
     {
         const auto& root = g_runtime_global_context.m_config_manager->getRootFolder();

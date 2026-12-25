@@ -73,10 +73,27 @@
 
 namespace Piccolo
 {
-    VulkanRHI::~VulkanRHI()
+    namespace
     {
-        // TODO
-    }
+        // The loader reads these process-wide settings during layer and driver discovery.
+        void configureVulkanLoader()
+        {
+            const char* layer_path = PICCOLO_XSTR(PICCOLO_VK_LAYER_PATH);
+#if defined(__GNUC__)
+            setenv("VK_LAYER_PATH", layer_path, 1);
+#if defined(__MACH__)
+            setenv("VK_ICD_FILENAMES", PICCOLO_XSTR(PICCOLO_VK_ICD_FILENAMES), 1);
+            // Direct binding avoids stale subpass inputs after resize. Respect explicit host overrides.
+            setenv("MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", "0", 0);
+#endif
+#elif defined(_MSC_VER)
+            SetEnvironmentVariableA("VK_LAYER_PATH", layer_path);
+            SetEnvironmentVariableA("DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1", "1");
+#endif
+        }
+    } // namespace
+
+    VulkanRHI::~VulkanRHI() = default;
 
     void VulkanRHI::initialize(RHIInitInfo init_info)
     {
@@ -98,57 +115,24 @@ namespace Piccolo
         m_enable_debug_utils_label  = false;
 #endif
 
-#if defined(__GNUC__)
-        // https://gcc.gnu.org/onlinedocs/cpp/Common-Predefined-Macros.html
-#if defined(__linux__)
-        char const* vk_layer_path = PICCOLO_XSTR(PICCOLO_VK_LAYER_PATH);
-        setenv("VK_LAYER_PATH", vk_layer_path, 1);
-#elif defined(__MACH__)
-        // https://developer.apple.com/library/archive/documentation/Porting/Conceptual/PortingUnix/compiling/compiling.html
-        char const* vk_layer_path    = PICCOLO_XSTR(PICCOLO_VK_LAYER_PATH);
-        char const* vk_icd_filenames = PICCOLO_XSTR(PICCOLO_VK_ICD_FILENAMES);
-        setenv("VK_LAYER_PATH", vk_layer_path, 1);
-        setenv("VK_ICD_FILENAMES", vk_icd_filenames, 1);
-        // On Apple GPUs indirect argument buffers can leave subpass inputs one
-        // frame behind (empty G-buffer or UI after a resize). Bind directly
-        // unless the host has selected a MoltenVK configuration explicitly.
-        setenv("MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", "0", 0);
-#else
-#error Unknown Platform
-#endif
-#elif defined(_MSC_VER)
-        // https://docs.microsoft.com/en-us/cpp/preprocessor/predefined-macros
-        char const* vk_layer_path = PICCOLO_XSTR(PICCOLO_VK_LAYER_PATH);
-        SetEnvironmentVariableA("VK_LAYER_PATH", vk_layer_path);
-        SetEnvironmentVariableA("DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1", "1");
-#else
-#error Unknown Compiler
-#endif
-
+        configureVulkanLoader();
+        // Device selection needs the surface to check presentation support for each queue family.
         createInstance();
-
         initializeDebugMessenger();
-
         createWindowSurface();
-
         initializePhysicalDevice();
-
         createLogicalDevice();
 
+        // Frame slots survive a resize and are independent of the swapchain image count.
         createCommandPool();
-
         createCommandBuffers();
-
         createDescriptorPool();
-
         createSyncPrimitives();
 
+        // The surface determines the actual extent used for the depth attachment.
         createSwapchain();
-
         createSwapchainImageViews();
-
         createFramebufferImageAndView();
-
         createAssetAllocator();
     }
 

@@ -1,6 +1,9 @@
 #include "story_session.h"
 #include "test_world.h"
 #include "runtime/function/audio/audio_system.h"
+#include "runtime/function/framework/component/animation/animation_component.h"
+#include "runtime/function/framework/component/mesh/mesh_component.h"
+#include <set>
 #include "runtime/function/physics/collision_debug_shape.h"
 #include <algorithm>
 #include <cmath>
@@ -33,6 +36,8 @@ static void checkShops(Tests::TestWorld& world, CharacterController& walker)
         tick(.3f);
         tick(.016f);
     };
+    auto& audio = *world.ctx.m_audio_system;
+    std::vector<float> samples(2*36000);
     for (size_t i=0; i<doors.size(); ++i)
     {
         const auto& config = doors.config(i);
@@ -43,17 +48,36 @@ static void checkShops(Tests::TestWorld& world, CharacterController& walker)
         place(outside);
         if (clear() || level.getInteractionPrompt().find("[E]  Open") != 0)
             throw std::runtime_error(config.m_target+": entrance unavailable");
+        audio.setListener(outside, inward);
+        const auto doorSounds = [&] {
+            int count = 0;
+            audio.visitActiveSources([&](const Vector3& p) {
+                if ((p-config.m_center).squaredLength() < .01f) ++count;
+            });
+            return count;
+        };
         press();
         if (!clear()) throw std::runtime_error(config.m_target+": aisle obstructed after opening, " + level.getInteractionPrompt());
+        if (doorSounds() != 1) throw std::runtime_error(config.m_target+": expected one sound at the doorway");
+        const auto checkSound = [&](const char* motion) {
+            if (!audio.mix(samples.data(), 36000) ||
+                std::none_of(samples.begin(), samples.end(), [](float v) { return std::abs(v) > .001f; }))
+                throw std::runtime_error(config.m_target+": silent door "+motion);
+            audio.tick();
+        };
+        checkSound("opening");
         if (walker.canTraverse(*world.scene,inside,inside+inward*1.8f))
             throw std::runtime_error(config.m_target+": walked through checkout");
         place(config.m_center);
         press();
         if (!clear()) throw std::runtime_error(config.m_target+": door closed on player");
+        if (doorSounds()) throw std::runtime_error(config.m_target+": blocked input replayed opening sound");
         place(config.m_center+inward*1.25f);
         press();
         if (clear()) throw std::runtime_error(config.m_target+": cannot shut door from inside");
+        checkSound("closing");
         press();
+        if (doorSounds() != 1) throw std::runtime_error(config.m_target+": silent reopening from inside");
         if (!walker.canTraverse(*world.scene,inside,outside))
             throw std::runtime_error(config.m_target+": cannot leave shop");
         place(outside);
@@ -105,6 +129,14 @@ int main(int argc, char** argv)
         ("market-save-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     StorySaves saves(directory);
     std::string error;
+    // A legacy save can put the pig directly through the outer east gate post.
+    for (const auto& [id, object] : level.getAllGObjects())
+        if (object->getName()=="Pig")
+        {
+            auto* pose = object->tryGetComponent(TransformComponent);
+            pose->setPosition({39.f,4.31f,0});
+            pose->tick(0);
+        }
     if (!saves.save(1,url,demo.story(),level,error)) throw std::runtime_error(error);
     const auto path = directory/"slot1.json";
     std::ifstream file(path);
@@ -116,17 +148,52 @@ int main(int argc, char** argv)
     data.erase("door_count");
     std::ofstream(path) << Json(data).dump();
     if (!saves.load(1,url,demo.story(),level,error)) throw std::runtime_error(error);
+    demo.resetAfterLoad(level);
     std::filesystem::remove_all(directory);
     std::vector<CollisionDebugShape> shapes;
     world.scene->collectDebugShapes(shapes);
-    if (std::count_if(shapes.begin(),shapes.end(),[](const auto& s){ return s.resident; }) != 96)
+    if (std::count_if(shapes.begin(),shapes.end(),[](const auto& s){ return s.resident; }) != 204)
         throw std::runtime_error("Missing market residents or duplicate bodies after restart");
     struct Actor { TransformComponent* pose; Vector3 spawn; bool vendor; };
     std::vector<Actor> actors;
+    std::set<std::string> animals;
+    for (std::string species : {"Cat", "Dog", "Rabbit", "Fox", "Pig", "Sheep"})
+    {
+        animals.insert(species);
+        animals.insert(species+"2");
+    }
+    struct Pet
+    {
+        std::string name;
+        TransformComponent* pose;
+        AnimationComponent* animation;
+        uint64_t revision;
+        float lastX;
+        AxisAlignedBox bounds;
+        bool idle {}, walked {}, ran {};
+    };
+    std::vector<Pet> pets;
     const auto& residents = demo.story().definition()["residents"];
     for (const auto& [id, object] : level.getAllGObjects())
     {
         const auto& name = object->getName();
+        if (animals.erase(name))
+        {
+            auto* animation = object->tryGetComponent(AnimationComponent);
+            if (!demo.story().canTalk(name) || !animation || !animation->locomotionEnabled())
+                throw std::runtime_error("Invalid market animal: " + name);
+            auto* pose = object->tryGetComponent(TransformComponent);
+            if (name=="Pig" && pose->getPosition()!=pose->getAuthoredTransform().m_position)
+                throw std::runtime_error("Pig stuck at gate after load");
+            const auto& part = object->tryGetComponent(MeshComponent)->resource().m_sub_meshes.front();
+            const auto meshPath = world.ctx.m_asset_manager->getFullPath(part.m_obj_file_ref);
+            const auto& mesh = world.ctx.m_render_system->prepareMesh({meshPath.generic_string()});
+            AxisAlignedBox bounds;
+            bounds.merge(pose->getScale() * (part.m_transform.getMatrix() * mesh.getMinCorner()));
+            bounds.merge(pose->getScale() * (part.m_transform.getMatrix() * mesh.getMaxCorner()));
+            pets.push_back({name, pose, animation, animation->poseRevision(), pose->getPosition().x, bounds});
+            continue;
+        }
         if (!residents[name].is_object()) continue;
         auto* pose = object->tryGetComponent(TransformComponent);
         const auto p = pose->getPosition();
@@ -142,6 +209,38 @@ int main(int argc, char** argv)
         demo.tick(level, .1f, StreetDemo::Action::None);
         level.tick(.1f);
         world.ctx.m_render_system->getSwapContext().getLogicSwapData().m_game_object_resource_desc.reset();
+        shapes.clear();
+        world.scene->collectDebugShapes(shapes);
+        for (auto& pet : pets)
+        {
+            const auto p = pet.pose->getPosition();
+            const auto rotation = pet.pose->getRotation();
+            const auto center = p + rotation * pet.bounds.getCenter();
+            const auto body = std::find_if(shapes.begin(),shapes.end(),[&](const auto& s) {
+                return s.resident && s.type==CollisionDebugShape::Type::Box && (s.center-center).length()<.001f;
+            });
+            if (body==shapes.end() || (body->half_extent-pet.bounds.getHalfExtent()).length()>.001f ||
+                std::abs(body->rotation.dot(rotation))<.99999f)
+                throw std::runtime_error("Collision does not follow animal mesh: "+pet.name);
+            CharacterController probe(pet.bounds);
+            probe.orientBox(rotation);
+            if (!probe.canTraverse(*world.scene,p,p)) throw std::runtime_error("Animal inside building: "+pet.name);
+            const float x = p.x;
+            const float dx = x - pet.lastX;
+            const float gait = pet.animation->gait();
+            pet.idle |= dx == 0 && gait < .1f;
+            pet.walked |= dx > .05f && std::abs(gait-1.f) < .1f;
+            pet.ran |= dx < -.15f && gait > 1.9f;
+            pet.lastX = x;
+        }
+    }
+    if (!animals.empty()) throw std::runtime_error("Missing market animal: " + *animals.begin());
+    for (const auto& pet : pets)
+    {
+        const auto species = pet.name.substr(0,pet.name.find('2'));
+        const bool patrol = species == "Cat" || species == "Dog" || species == "Fox";
+        if (pet.animation->poseRevision() == pet.revision || !pet.idle || pet.walked != patrol || pet.ran != patrol)
+            throw std::runtime_error("Invalid market animal motion: " + pet.name);
     }
     int moving = 0, vendors = 0;
     for (const auto& actor : actors)
@@ -158,6 +257,6 @@ int main(int argc, char** argv)
             if (other.pose != actor.pose && (other.pose->getPosition()-p).length() < .73f)
                 throw std::runtime_error("Overlapping market residents");
     }
-    if (vendors != 36 || moving < 45) throw std::runtime_error("Market crowd stalled");
+    if (vendors != 36 || actors.size()!=192 || moving < 117) throw std::runtime_error("Market crowd stalled");
     std::cout << vendors << " vendors, " << moving << " moving shoppers\n";
 }

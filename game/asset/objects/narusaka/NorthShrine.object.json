@@ -427,8 +427,68 @@
                 "$context":{
                   "half_extents":{
                     "x":3.0,
+                    "y":0.09,
+                    "z":1.39
+                  }
+                }
+              },
+              "local_transform":{
+                "position":{
+                  "x":45,
+                  "y":33.87,
+                  "z":4.99
+                },
+                "rotation":{
+                  "w":1,
+                  "x":0,
+                  "y":0,
+                  "z":0
+                },
+                "scale":{
+                  "x":1,
+                  "y":1,
+                  "z":1
+                }
+              }
+            },
+            {
+              "geometry":{
+                "$typeName":"Box",
+                "$context":{
+                  "half_extents":{
+                    "x":1.08,
+                    "y":0.09,
+                    "z":0.21
+                  }
+                }
+              },
+              "local_transform":{
+                "position":{
+                  "x":45,
+                  "y":30.13,
+                  "z":6.17
+                },
+                "rotation":{
+                  "w":1,
+                  "x":0,
+                  "y":0,
+                  "z":0
+                },
+                "scale":{
+                  "x":1,
+                  "y":1,
+                  "z":1
+                }
+              }
+            },
+            {
+              "geometry":{
+                "$typeName":"Box",
+                "$context":{
+                  "half_extents":{
+                    "x":3.0,
                     "y":1.96,
-                    "z":1.5
+                    "z":0.06
                   }
                 }
               },
@@ -436,7 +496,127 @@
                 "position":{
                   "x":45,
                   "y":32,
-                  "z":5.1
+                  "z":6.4399999999999995
+                },
+                "rotation":{
+                  "w":1,
+                  "x":0,
+                  "y":0,
+                  "z":0
+                },
+                "scale":{
+                  "x":1,
+                  "y":1,
+                  "z":1
+                }
+              }
+            },
+            {
+              "geometry":{
+                "$typeName":"Box",
+                "$context":{
+                  "half_extents":{
+                    "x":0.09,
+                    "y":1.78,
+                    "z":1.39
+                  }
+                }
+              },
+              "local_transform":{
+                "position":{
+                  "x":42.09,
+                  "y":32,
+                  "z":4.99
+                },
+                "rotation":{
+                  "w":1,
+                  "x":0,
+                  "y":0,
+                  "z":0
+                },
+                "scale":{
+                  "x":1,
+                  "y":1,
+                  "z":1
+                }
+              }
+            },
+            {
+              "geometry":{
+                "$typeName":"Box",
+                "$context":{
+                  "half_extents":{
+                    "x":0.96,
+                    "y":0.09,
+                    "z":1.39
+                  }
+                }
+              },
+              "local_transform":{
+                "position":{
+                  "x":42.96,
+                  "y":30.13,
+                  "z":4.99
+                },
+                "rotation":{
+                  "w":1,
+                  "x":0,
+                  "y":0,
+                  "z":0
+                },
+                "scale":{
+                  "x":1,
+                  "y":1,
+                  "z":1
+                }
+              }
+            },
+            {
+              "geometry":{
+                "$typeName":"Box",
+                "$context":{
+                  "half_extents":{
+                    "x":0.09,
+                    "y":1.78,
+                    "z":1.39
+                  }
+                }
+              },
+              "local_transform":{
+                "position":{
+                  "x":47.91,
+                  "y":32,
+                  "z":4.99
+                },
+                "rotation":{
+                  "w":1,
+                  "x":0,
+                  "y":0,
+                  "z":0
+                },
+                "scale":{
+                  "x":1,
+                  "y":1,
+                  "z":1
+                }
+              }
+            },
+            {
+              "geometry":{
+                "$typeName":"Box",
+                "$context":{
+                  "half_extents":{
+                    "x":0.96,
+                    "y":0.09,
+                    "z":1.39
+                  }
+                }
+              },
+              "local_transform":{
+                "position":{
+                  "x":47.04,
+                  "y":30.13,
+                  "z":4.99
                 },
                 "rotation":{
                   "w":1,
@@ -465,7 +645,7 @@
               "local_transform":{
                 "position":{
                   "x":45,
-                  "y":29.27,
+                  "y":33.17,
                   "z":4.21
                 },
                 "rotation":{

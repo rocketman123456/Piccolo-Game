@@ -25,9 +25,9 @@ def mesh(name):
     return dict(material=url+'paint.material.json',obj_file_ref=url+name,transform=transform())
 
 
-def validate(look):
-    options, ranges = catalog['options'], catalog['ranges']
-    if not isinstance(look, dict) or not isinstance(look.get('extras'), list):
+def validate_fields(look, schema):
+    options, ranges = schema['options'], schema['ranges']
+    if not isinstance(look, dict) or ('extras' in options and not isinstance(look.get('extras'), list)):
         raise ValueError('Incomplete character recipe')
     fields = options.keys() | ranges.keys()
     if look.keys() != fields:
@@ -40,6 +40,10 @@ def validate(look):
     for key, (low, high, _) in ranges.items():
         if type(look[key]) is not int or not low <= look[key] <= high:
             raise ValueError(f'{key} must be an integer in {low}..{high}')
+
+
+def validate(look):
+    validate_fields(look, catalog)
     extras = look['extras']
     if len(set(extras)) != len(extras) or any(len(set(extras).intersection(group)) > 1 for group in catalog['exclusive']):
         raise ValueError('Duplicate accessory or conflicting hats')
@@ -55,9 +59,17 @@ def playback(look):
     return [(stem, duration / speed) for stem, duration in motion_set(look, catalog)]
 
 
-def preview(look, include_motion=True):
-    look = validate(look)
-    assemble(look)
+def preview(look, include_motion=True, animal=False):
+    if animal:
+        import animals, quadruped
+        validate_fields(look, animals.catalog)
+        animals.assemble(look)
+        scale = quadruped.scale(look)
+        rig, motions = quadruped.RIG, quadruped.playback
+    else:
+        assemble(validate(look))
+        scale = model_scale(look)['z']
+        rig, motions = 'Ritsu', playback
     pigments = {tile: int(colors[VARIANTS.get(key, key)], 16) for key, tile in tiles.items()
                 if VARIANTS.get(key, key) in colors}
     faces = []
@@ -66,25 +78,53 @@ def preview(look, include_motion=True):
         faces.append([pigments[int(8*u), int(8*v)], joint - 1, *normal,
                       *[round(c, 6) for point in points for c in point]])
     geometry.faces.clear()
-    result = {'faces': faces, 'scale': model_scale(look)['z']}
+    result = {'faces': faces, 'scale': scale, 'animal': animal}
     if include_motion:
         result['colors'] = {key: pigments[tile] for key, tile in tiles.items() if tile in pigments}
         folder = project / url
-        result['skeleton'] = json.loads((folder / 'Ritsu.skeleton.json').read_text(encoding='utf8'))
+        result['skeleton'] = json.loads((folder / (rig + '.skeleton.json')).read_text(encoding='utf8'))
         result['clips'] = []
-        for stem, duration in playback(look):
+        for stem, duration in motions(look):
             clip = json.loads((folder / (stem + '.animation_clip.json')).read_text(encoding='utf8'))
             result['clips'].append({'duration': duration, 'clip': clip['clip_data']})
     return result
 
 
-def compile_look(name, look, root):
+def object_path(name, root, recipe):
     if not re.fullmatch('[A-Za-z][A-Za-z0-9_]{0,47}', name):
         raise ValueError('Use 1-48 letters, digits or underscores. Start with a letter.')
-    folder = Path('objects/narusaka')
-    obj = folder / (name + '.object.json')
-    if name != 'Ritsu' and (root / obj).exists() and not (root / 'people' / (name + '.person.json')).is_file():
+    obj = Path('objects/narusaka') / (name + '.object.json')
+    if (root / obj).exists() and not (root / recipe).is_file():
         raise ValueError(f'Object already exists: {name}')
+    return obj
+
+
+def compile_animal(name, look, root):
+    import animals, quadruped
+    obj = object_path(name, root, Path('animals') / (name + '.animal.json'))
+    validate_fields(look, animals.catalog)
+    animals.assemble(look)
+    size = quadruped.scale(look)
+    model = mesh(name + '.mesh_bind.json')
+    model['transform']['scale'] = geometry.vec(size, size, size)
+    rig = url + quadruped.RIG
+    clips = quadruped.playback(look)
+    blend = dict(clip_count=3, blend_ratio=[0]*3, blend_weight=[1]*3,
+                 blend_clip_file_path=[url + stem + '.animation_clip.json' for stem, _ in clips],
+                 blend_clip_file_length=[duration for _, duration in clips],
+                 blend_anim_skel_map_path=[rig + '.skeleton_map.json']*3,
+                 blend_mask_file_path=[rig + '.skeleton_mask.json']*3)
+    animation = dict(locomotion=True, skeleton_file_path=quadruped.SKELETON, frame_position=0, blend_state=blend)
+    definition = dict(components=[component('Transform', transform=transform()),
+                                  component('Animation', animation_res=animation),
+                                  component('Mesh', mesh_res=dict(sub_meshes=[model]))])
+    return {obj: json.dumps(definition, indent=2, separators=(',', ':')) + '\n',
+            obj.parent / (name + '.mesh_bind.json'): json.dumps(skin(), separators=(',', ':')) + '\n'}
+
+
+def compile_look(name, look, root):
+    obj = object_path(name, root, Path('people') / (name + '.person.json'))
+    folder = obj.parent
     look = validate(look)
     assemble(look)
     result = {folder / (name + '.mesh_bind.json'): json.dumps(skin(), separators=(',', ':')) + '\n'}
@@ -123,11 +163,15 @@ def bake(name,look,root):
         (root/path).write_text(data)
 
 
-def publish(name,look,source,project_assets,runtime):
-    if name == 'Ritsu' and source != name:
+def publish(name,look,source,project_assets,runtime,animal=False):
+    if name == 'Ritsu' and (animal or source != name):
         raise ValueError('Cannot replace the player with a copy')
-    files=compile_look(name,look,project_assets)
-    recipe=Path('people')/(name+'.person.json')
+    if animal:
+        files = compile_animal(name, look, project_assets)
+        recipe = Path('animals') / (name + '.animal.json')
+    else:
+        files = compile_look(name, look, project_assets)
+        recipe = Path('people') / (name + '.person.json')
     files[recipe]=json.dumps(look,separators=(',',':'))+'\n'
     staged={}
     backups={}
@@ -164,10 +208,11 @@ def publish(name,look,source,project_assets,runtime):
 def editor_job(directory):
     request=json.loads((directory/'request.json').read_text(encoding='utf8'))
     try:
+        animal = request.get('type') == 'animal'
         if request['action']=='preview':
-            response = preview(request['look'], request.get('motion', True))
+            response = preview(request['look'], request.get('motion', True), animal)
         elif request['action']=='save':
-            publish(request['name'],request['look'],request['source'],project/'asset',Path(request['runtime']))
+            publish(request['name'],request['look'],request['source'],project/'asset',Path(request['runtime']),animal)
             response={'saved':True}
         else:
             raise ValueError('Unknown character operation')

@@ -80,13 +80,42 @@ namespace Narusaka
             badge(canvas,{x+18,y+18},m_error,gold,width-64,navy);
             return;
         }
-        const auto& people = m_story.definition()["residents"];
         const auto labelFor = [&](const std::string& id) -> const std::string& {
             const auto& name = data["profiles"][id]["label"].string_value();
             if (!name.empty()) return name;
-            const auto& label = people[id]["label"].string_value();
+            const auto& label = data["residents"][id]["label"].string_value();
             return label.empty() ? id : label;
         };
+        const auto& stops = data["navigation"].array_items();
+        if (!talking() && !m_nearby.empty())
+        {
+            const auto hint = ui.text("talk","[T]  交谈    ") + labelFor(m_nearby);
+            badge(canvas,{x+(width-canvas.measure(hint,width-64).x-28)/2,y+height-118},hint,gold,width-64,navy);
+        }
+        if (!stops.empty() && !talking())
+        {
+            std::string guide = "[N]  导航   ";
+            if (m_destination >= stops.size()) guide += "关闭";
+            else
+            {
+                guide += stops[m_destination][1].string_value();
+                if (m_map.arrived()) guide += "   已到达";
+                else if (m_map.route().empty()) guide += "   暂无路线";
+                else guide += "   " + std::to_string(int(std::ceil(m_map.remaining()))) + " m";
+            }
+            const auto& clues = data["clues"].object_items();
+            const auto count = std::count_if(clues.begin(),clues.end(),[&](const auto& c){return m_story.hasClue(c.first);});
+            if (count) guide += "    线索 " + std::to_string(count) + "/" + std::to_string(clues.size());
+            badge(canvas,{x+18,y+18},guide,gold,width-64,navy);
+            m_map.draw(canvas,x,y,width,height,canvas.measure(guide).x+64,m_positions);
+            if (m_readTime>0 && !m_map.overview())
+            {
+                auto line = m_observation;
+                if (count==clues.size()) line += "\n" + m_story.current()["objective"].string_value();
+                badge(canvas,{x+18,y+66},line,paper,std::min(460.f,width*.55f),navy);
+            }
+            return;
+        }
         if (!talking())
         {
             if (m_chat)
@@ -107,11 +136,6 @@ namespace Narusaka
             canvas.fill({x+18,top},{x+42+label.x,top+24},navy,4);
             canvas.text({x+30,top+5},paper,clock,0,14);
             m_map.draw(canvas,x,y,width,height,std::max(size.x,label.x)+64,m_positions);
-            if (!m_nearby.empty())
-            {
-                auto hint = ui.text("talk","[T]  交谈    ") + labelFor(m_nearby);
-                badge(canvas,{x+(width-canvas.measure(hint,wrap).x-28)/2,y+height-118},hint,gold,wrap,navy);
-            }
             return;
         }
 

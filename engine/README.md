@@ -37,6 +37,26 @@ Windows 启动 `bin\PiccoloEditor.exe`。编辑器读取可执行文件旁的 `P
 
 **切关失败时从哪里查？** `WorldManager::switchLevel` 会暂时把候选关卡设为活动关卡，让激活中的组件找到正确的物理场景。旧关卡此时仍在。候选关卡或指定的渲染配置加载失败时，先清理候选场景，再恢复旧关卡、逻辑侧提交队列和粒子发射器编号。只有成功后才卸载旧关卡。
 
+### 资产能找到，为什么读不进组件？
+
+1. 在 [`AssetManager::getFullPath`](source/runtime/resource/asset_manager/asset_manager.cpp) 区分普通路径和 `asset://`。后者通过资产注册表解析，未知 ID 返回空路径。注册表记录资产地址，不缓存反序列化后的对象。
+2. 文件能读到时，沿 [`loadAsset`](source/runtime/resource/asset_manager/asset_manager.h) 进入 [`Serializer`](source/runtime/core/meta/serializer/serializer.h)。字段缺失时保留原值；字段存在但类型或数值不合法时，检查加载日志。材质还要经过[模板合并与范围校验](source/runtime/resource/asset_manager/material_asset.cpp)，最终值不一定来自当前文件。
+3. 多态对象创建失败时，核对类型名和[反射注册表](source/runtime/core/meta/reflection/reflection.cpp)。访问器借用注册表里的函数表，注销类型后不能继续调用。新增字段时不要手改生成代码，也不要重排 [`reflection.h`](source/runtime/core/meta/reflection/reflection.h) 中生成代码按位置访问的函数表。
+
+写回与移动是两条路径：`writeJson` 先写 `.saving` 再重命名；[资产移动](source/runtime/resource/asset_manager/asset_move.cpp) 则先核对各目录中的资产身份，再按每个位置已完成的链接和删除操作回滚失败的移动。
+
+### 路线可通，角色为什么走不过去？
+
+先对照 [`CharacterController::canTraverse` 和 `move`](source/runtime/function/controller/character_controller.cpp)。前者只检查场景障碍，后者还考虑居民。因此路段可通，不代表当前没有人挡路。角色位置表示脚点，不是胶囊中心；检查台阶和斜坡时，把碰撞扫掠与落脚探测分开看。
+
+再看 [`MotorComponent`](source/runtime/function/framework/component/motor/motor_component.cpp) 如何把输入换成期望位移，以及碰撞修正后如何判定落地。起跳时锁定水平运动，`justLanded()` 只在落地那一帧有效。若编辑后碰撞范围与模型不符，检查 [`PhysicsScene`](source/runtime/function/physics/physics_scene.cpp) 中的形状创建：缩放已写入子形状，只更新位置和旋转不会改变碰撞体大小。
+
+### 动画状态已切换，姿势为什么还没变？
+
+先看 [`AnimationComponent::tick`](source/runtime/function/framework/component/animation/animation_component.cpp)。它先平滑步态、推进状态机，再更新播放相位、采样姿势和处理脚步事件。`advanceMachine` 不会在一次更新中连续穿过多个状态。`samplePose` 优先采用独奏层，其次才是状态机过渡、步态混合和原始权重。排查行走转跑步时的滑步，注意跑步层跟随行走层的步幅相位。
+
+再看[骨架加载](source/runtime/function/animation/animation_loader.cpp)和 [`Skeleton::applyPose`](source/runtime/function/animation/skeleton.cpp)。骨骼存放在扁平数组里，父骨骼必须排在子骨骼之前，才能一次遍历算出世界变换。传给渲染器的关节编号从 1 开始，0 留给无绑定顶点；排查蒙皮错位时不要直接把骨骼数组下标当成关节编号。
+
 ### 常用排查入口
 
 | 现象 | 先看哪里 | 要确认的条件 |
@@ -64,6 +84,29 @@ Windows 启动 `bin\PiccoloEditor.exe`。编辑器读取可执行文件旁的 `P
 - [阴影子图](source/runtime/function/render/passes/shadow_pass.cpp) 为每类光源各建一个节点，导出 R32 浮点阴影贴图，深度测试附件仅在该通道内使用。方向光默认开启，使用一张 4096×4096 贴图覆盖全场景，包含画面外的投射物。光空间对齐到纹素，写入时按斜率偏移，采样时对四个深度比较结果做双线性过滤。特大场景中近处阴影的精度会受全场景范围影响。
 
 编辑器 **Debug → Directional shadows** 可实时对比投影，仅影响当前会话。要保存默认值，可在 `GlobalRenderingRes` 指向的 JSON 中把 `directional_light.cast_shadows` 设为 `true` 或 `false`。旧文件省略该字段时沿用开启状态。C++ 使用 `RenderSystem::setDirectionalShadowsEnabled(bool)`。
+
+### 从一个网格追到屏幕
+
+**对象移动后为什么没有重新上传网格？** 从 [`RenderSystem::syncObjectPart`](source/runtime/function/render/render_scene_sync.cpp) 看起。渲染实体按对象 ID 和部件序号查找。每次同步都会更新关节数据；如果仍是同一份不可变部件列表，只更新模型矩阵就返回。换了部件列表才重新查找网格和材质 ID。首次上传会移走 CPU 网格数据，缓存里仍保留包围盒，供其他实例计算可见性。
+
+**资源已上传，却没有绘制？** 在 [`RenderPipeline::buildGraphs`](source/runtime/function/render/render_pipeline.cpp) 的 `Visibility` 回调检查可见集合，再跟到 `Main camera`。如果连 `Visibility` 都没进入，先看 `Acquire` 是否中止了本帧。[`FrameGraph::execute`](source/runtime/function/render/frame_graph.cpp) 遇到返回 `false` 的节点会立即停止，拾取也要等下一次主帧完整执行后才可用。
+
+**修改后处理后，为什么输入图像不对？** 区分两组编号：`subpass(id)` 把通道 ID 转成执行序号；[`RenderGraph::compactAttachments`](source/runtime/function/render/render_graph.cpp) 把使用中的逻辑附件槽转成连续的帧缓冲索引。比如裁掉 FXAA 后，后续子通道的序号会变化。查某个输入对应哪张图，用 `input(id, slot)` 取得逻辑附件槽，不要把子通道序号当成附件索引。
+
+### 窗口缩放后，哪一帧能继续画？
+
+从 [`VulkanRHI::initialize`](source/runtime/function/render/interface/vulkan/vulkan_rhi.cpp) 开始，先有窗口表面，才能判断设备的队列能否向它呈现。接着看 [`prepareBeforePass` 和 `submitRendering`](source/runtime/function/render/interface/vulkan/vulkan_rhi_swapchain.cpp)，注意两套独立的编号：
+
+- **帧槽** `m_current_frame_index` 决定用哪个命令池、命令缓冲和栅栏。等上一轮提交完成后才能复用这个槽。栅栏要留到即将提交时才重置，否则跳过本帧后就没有提交能让它重新变为有信号状态。
+- **交换链图像** `m_current_swapchain_image_index` 由 Vulkan 返回，决定呈现时等待哪个信号量。图形队列完成不代表呈现队列已经消费信号量，所以它跟图像走，不能用帧槽替代。
+
+`prepareBeforePass()` 返回 `true` 表示**跳过本帧**。取图时遇到 `VK_ERROR_OUT_OF_DATE_KHR` 没有拿到图像，最多重建一次再试；`VK_SUBOPTIMAL_KHR` 则已经拿到可用图像，仍要提交以消费取图信号量，下一帧再重建。
+
+### 热替换后，旧资源何时释放？
+
+- **网格与材质**：看 [`replaceMesh` 和 `clearLevelAssets`](source/runtime/function/render/render_assets.cpp)。替换网格先用保留 ID 暂存新网格，上传成功后才释放旧缓冲。切关时保留编辑器坐标轴网格，网格和材质的描述符集按布局分别回收。完整清理走 `clearCachedAssets()`。
+- **纹理**：同一文件可以在线性和 sRGB 缓存中各有一份。`refreshTexture()` 逐份重载，上传失败只恢复当前缓存项。成功后连暂时隐藏的材质也要更新，最后才能销毁旧图像。排查贴图错位时，对照 `uploadMaterial()`：绑定 0 是参数缓冲，绑定 1–5 依次是基础色、金属度与粗糙度、法线、环境遮蔽、自发光。
+- **环境**：[`uploadEnvironment`](source/runtime/function/render/render_resource.cpp) 校验 HDR、立方体各面和调色条，再创建新图像。等旧绘制结束后一起交换环境光照和调色资源，保留采样器。若替换失败，先查日志中的文件名和尺寸，原环境仍在使用。
 
 ### 查看与导出渲染图
 
@@ -101,6 +144,14 @@ Vulkan 后端要求同一队列族支持图形和计算，呈现可使用独立�
 4. 运行 [RenderGraphSmoke](source/test/render_graph_smoke.cpp) 检查排序、裁剪、读写冲突与导出。macOS 安装 Python 3.8+ 和 Vulkan SDK 截图层后，`EditorSmoke` 会比对缩放前后帧，Debug 构建还会检查同步报错。对默认视角有明显投影的场景，额外启用 `-DPICCOLO_CHECK_SHADOWS=ON`，或执行 `python3 engine/source/test/editor_frames.py ./bin/PiccoloEditor --check-shadows`，验证前向与延迟模式下打开、关闭、再打开阴影的结果。
 
 ## 编辑器操作
+
+### 从编辑器操作追到场景变更
+
+- **切关与热重载**：[`requestLevel`](source/editor/source/editor_commands.cpp) 先结束连续编辑，必要时弹出保存确认。真正切关在 [`EditorUI::beforeTick`](source/editor/source/editor_ui.cpp) 中执行，避免绘制界面时使旧组件和描述符失效。切换成功后才清空选择和历史；接着重新取得活动关卡，再消费资产变更。
+- **撤销删除后又修改对象**：看 [`SceneHistory::replay`](source/editor/source/scene_history.cpp)。恢复对象可能产生新 ID，因此历史项共享目标，操作成功后才一起更新目标和选择。点击历史列表中的某一行会逐步撤销或重做；中途失败时停在最后一次成功的位置。
+- **关卡已保存却不能退出**：`EditorUI::canClose()` 先检查剧情草稿，再检查资产工具草稿，最后检查场景修改。关卡保存点不代表其他工具的草稿也已保存。
+
+### 工作区与快捷键
 
 点击右上角的关卡名或 **File → Open Level...**，按名称或路径搜索运行目录 Assets 下的 `*.level.json`。点击目标行打开，只有一个可切换的匹配项时也可按回车。还可以在 **Assets** 双击关卡文件或右键选择 **Open Level**。试玩时先按 F5 或 Esc 停止。
 

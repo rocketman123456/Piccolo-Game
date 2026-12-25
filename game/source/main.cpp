@@ -19,18 +19,21 @@ static std::filesystem::path saveDirectory()
 
 int main(int argc, char** argv)
 {
-    bool night = false, market = false;
+    bool night = false, market = false, street = false;
     for (int i = 1; i < argc; ++i)
     {
         const std::string arg = argv[i];
         if (arg == "--night") night = true;
         if (arg == "--market") market = true;
+        if (arg == "--street") street = true;
     }
     auto config = std::filesystem::absolute(argv[0]).replace_extension(".ini");
     if (market)
         config.replace_filename(night ? "NarusakaMarketNight.ini" : "NarusakaMarket.ini");
     else if (night)
         config.replace_filename("NarusakaNight.ini");
+    else if (street)
+        config.replace_filename("NarusakaStreet.ini");
     if (!std::filesystem::exists(config))
     {
         std::cerr << "Missing " << config << '\n';
@@ -42,7 +45,7 @@ int main(int argc, char** argv)
     engine.startEngine(config.string());
     auto& ctx = g_runtime_global_context;
     auto* window = ctx.m_window_system->getWindow();
-    std::string title = market ? "Narusaka  /  Market" : "Narusaka";
+    std::string title = market ? "Narusaka  /  Market" : (street || night) ? "Narusaka" : "Narusaka  /  Kitayama  0.0.1";
     if (night) title += "  /  Night    [L] Lights";
     ctx.m_window_system->setTitle(title.c_str());
     ctx.m_window_system->registerOnKeyFunc([window](int key, int, int action, int) {

@@ -319,9 +319,16 @@ namespace Piccolo
                     if ((mode=="goto" && points.size()!=1) || (mode=="patrol" && points.size()<2))
                         fail(p+"points","前往需一个路点，巡逻至少两个");
                     for (const auto& point : points)
+                    {
+                        for (auto key : {"speed","pause"})
+                            if (has(point,key) && (!point[key].is_number() || point[key].number_value()<0 ||
+                                point[key].number_value()>std::numeric_limits<float>::max() ||
+                                (std::string_view(key)=="speed" && point[key].number_value()==0)))
+                                fail(p+"points","路点速度须大于零，停留时间不能为负");
                         for (auto axis : {"x","y"})
                             if (!point[axis].is_number() || std::abs(point[axis].number_value())>1e7)
                                 fail(p+"points",std::string("请填写路点坐标 ")+axis);
+                    }
                 }
             }
 
@@ -377,7 +384,7 @@ namespace Piccolo
                     else if (type=="talk") link(target,at,"residents");
                     else if (type=="buy") link(target,at,"goods");
                     else if (type=="enter") link(target,at,"locations");
-                    else if (type!="inspect") fail(at,"触发类型无效");
+                    else if (type!="inspect" && type!="script") fail(at,"触发类型无效");
                     if (has(v,"once") && v["once"]!="ever" && v["once"]!="day" && v["once"]!="always") fail(at,"触发频率无效");
                     action(v,at,type=="time");
                 }

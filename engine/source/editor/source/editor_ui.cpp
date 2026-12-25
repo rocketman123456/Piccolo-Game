@@ -185,21 +185,24 @@ namespace Piccolo
         }
         if (m_load_pending)
             loadPendingLevel();
-        if (g_is_editor_mode && ImGui::GetTime() >= m_next_scan)
+        if (!g_is_editor_mode)
+            return;
+        if (ImGui::GetTime() >= m_next_scan)
         {
             m_files.buildEngineFileTree();
             m_next_scan = ImGui::GetTime() + 3;
         }
-        if (g_is_editor_mode)
-            if (auto active = level())
-            {
-                const auto changes = m_files.takeChangedAssets();
-                if (!changes.empty())
-                {
-                    auto error = reloadSceneAssets(*active, changes);
-                    if (!error.empty()) notify(std::move(error), true);
-                }
-            }
+
+        // Resolve the level after any pending switch. Keep changes queued until a scene can consume them.
+        auto active = level();
+        if (!active)
+            return;
+        const auto changes = m_files.takeChangedAssets();
+        if (changes.empty())
+            return;
+        auto error = reloadSceneAssets(*active, changes);
+        if (!error.empty())
+            notify(std::move(error), true);
     }
 
     void EditorUI::preRender()
@@ -243,11 +246,18 @@ namespace Piccolo
             m_story_editor.draw(scene()->getSelectedGObject().lock().get(), scene()->getEditorCamera().get());
         if (g_is_editor_mode)
             for (const auto& editor : registry.tools())
+            {
+                if (!editor->visible()) continue;
+                const auto active = level();
+                editor->setSceneContext(active ? active->getLevelResUrl() : "",
+                                        modified() || m_load_pending || m_confirm != Confirm::None);
                 if (editor->draw(m_tool_dock))
                 {
                     m_next_scan = 0;
+                    if (editor->reloadPublishedScene()) m_load_pending = true;
                     notify(editor->publishMessage());
                 }
+            }
         drawConfirmation();
         if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsAnyItemActive())
             m_history.finish();

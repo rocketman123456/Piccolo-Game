@@ -1,7 +1,9 @@
 #include "runtime/function/framework/component/lua/lua_component.h"
+#include "game_state.h"
 
 #include "runtime/core/base/macro.h"
 #include "runtime/function/framework/object/object.h"
+#include "runtime/function/framework/world/world_manager.h"
 
 #include "runtime/function/framework/component/animation/animation_component.h"
 #include "runtime/function/framework/component/audio/audio_source_component.h"
@@ -123,6 +125,7 @@ namespace Piccolo
     {
         m_parent_object = parent_object;
         m_lua_state.open_libraries(sol::lib::base);
+        bindLuaGameState(m_lua_state);
         m_lua_state.set_function("set_float", &LuaComponent::set<float>);
         m_lua_state.set_function("get_float", &LuaComponent::get<float>);
         m_lua_state.set_function("set_bool", &LuaComponent::set<bool>);
@@ -154,8 +157,21 @@ namespace Piccolo
             m_interact = m_lua_state["on_interact"];
         if (m_lua_state["on_footstep"].get_type() == sol::type::function)
             m_footstep = m_lua_state["on_footstep"];
-        if (!m_interact.valid() && !m_footstep.valid())
-            LOG_ERROR("Missing on_interact or on_footstep in {}", m_script_file);
+        if (m_lua_state["on_door_motion"].get_type() == sol::type::function)
+            m_door_motion = m_lua_state["on_door_motion"];
+        if (!m_interact.valid() && !m_footstep.valid() && !m_door_motion.valid())
+            LOG_ERROR("Missing on_interact, on_footstep or on_door_motion in {}", m_script_file);
+    }
+
+    void LuaComponent::doorMotion(bool opening)
+    {
+        if (!m_door_motion.valid()) return;
+        auto result = m_door_motion(opening);
+        if (!result.valid())
+        {
+            sol::error error = result;
+            LOG_ERROR("Door callback failed in {} ({})", m_script_file, error.what());
+        }
     }
 
     void LuaComponent::footstep(const char* side, float gait, bool landed)
@@ -180,6 +196,13 @@ namespace Piccolo
             sol::error error = result;
             LOG_ERROR("Interaction failed in {} ({})", m_script_file, error.what());
             return open;
+        }
+        if (result.get_type() == sol::type::string)
+        {
+            const auto key = result.get<std::string>();
+            const auto& world = g_runtime_global_context.m_world_manager;
+            if (!world || !world->requestRoute(key))
+                LOG_WARN("Rejected route '{}' from {}",key,m_script_file);
         }
         return result.get_type() == sol::type::boolean ? result.get<bool>() : open;
     }

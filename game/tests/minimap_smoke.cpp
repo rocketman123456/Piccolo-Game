@@ -75,6 +75,28 @@ int main(int argc, char** argv)
     const auto nao=marker(gold);
     const auto hero=marker(IM_COL32(85,247,210,255));
     check(nao.x>hero.x && nao.y<hero.y, "Wrong initial objective location");
+    // Check that moving vertically at the same XY changes the rendered floor number.
+    Json district;
+    check(world.ctx.m_asset_manager->loadJson(demo.story().definition()["minimap"].string_value(),district),"Missing street map");
+    const auto& buildings=district["buildings"].array_items();
+    const auto tower=std::find_if(buildings.begin(),buildings.end(),[](const Json& b) { return b["floors"].int_value()==5; });
+    check(tower!=buildings.end(),"Missing five-storey landmark");
+    const auto floorLabel = [&](int floor) {
+        const auto& b=*tower;
+        const float y=b["front"][1].number_value()+b["inward"][1].number_value();
+        frame({float(b["front"][0].number_value()),y,float(floor*b["storey"].number_value())},1280,720);
+        std::vector<float> glyphs;
+        for (const auto& v : draw->VtxBuffer)
+            if (v.col==IM_COL32(85,247,210,255) && v.pos.x>local.x+35 && v.pos.y<local.y)
+            {
+                glyphs.push_back(v.uv.x);
+                glyphs.push_back(v.uv.y);
+            }
+        check(!glyphs.empty(),"No floor label inside tower");
+        return glyphs;
+    };
+    const auto ground=floorLabel(0);
+    check(floorLabel(4)!=ground && floorLabel(0)==ground,"Floor label did not follow ascent and descent");
     frame({2.9f,.25f,0},1280,720,Demo::Action::Talk);
     // Both the map and scrollable dialogue use a nested scissor. Only the map draws the player arrow.
     check(demo.talking() && std::none_of(draw->VtxBuffer.begin(), draw->VtxBuffer.end(),

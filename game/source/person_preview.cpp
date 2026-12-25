@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <limits>
 #include <numeric>
 
 namespace Narusaka
@@ -42,31 +41,23 @@ namespace Narusaka
     bool PersonPreview::load(const Json& result)
     {
         clear();
-        m_vertices.clear();
         if (!result["clips"].is_null() && !loadMotion(result))
             return false;
         m_scale = float(result["scale"].number_value());
+        if (!m_animal && result["animal"].bool_value()) m_yaw = .86f;
+        m_animal = result["animal"].bool_value();
         if (!(m_scale > 0.f) || m_layers.size() != m_duration.size())
             return false;
-        const auto& faces = result["faces"].array_items();
-        m_faces.reserve(faces.size());
-        for (const auto& row : faces)
+        if (!loadFaces(result, m_matrices.size())) return false;
+        if (m_animal)
         {
-            const auto& data = row.array_items();
-            if (data.size() < 14 || data.size() > 53 || (data.size() - 5) % 3 != 0 ||
-                size_t(data[1].int_value()) >= m_matrices.size())
+            m_radius = m_top = 0.f;
+            for (const auto& v : m_vertices)
             {
-                clear();
-                return false;
+                m_radius = std::max(m_radius, v.x * v.x + v.y * v.y);
+                m_top = std::max(m_top, v.z);
             }
-            const auto vector = [&](size_t i) {
-                return Piccolo::Vector3 {float(data[i].number_value()), float(data[i + 1].number_value()),
-                                         float(data[i + 2].number_value())};
-            };
-            m_faces.push_back({m_vertices.size(), (data.size() - 5) / 3, size_t(data[1].int_value()),
-                               vector(2), unsigned(data[0].int_value())});
-            for (size_t i = 5; i < data.size(); i += 3)
-                m_vertices.push_back(vector(i));
+            m_radius = std::sqrt(m_radius);
         }
         m_changed = true;
         return ready();
@@ -114,49 +105,10 @@ namespace Narusaka
         }
     }
 
-    // Orthographic projection: depth is linear along each edge and across each scanline.
-    // Half-open pixel-center intervals make adjacent triangles share an edge without cracks.
-    void PersonPreview::rasterize(Piccolo::Vector3 a, Piccolo::Vector3 b, Piccolo::Vector3 c, unsigned color)
-    {
-        if ((b.x - a.x) * (c.y - a.y) >= (c.x - a.x) * (b.y - a.y))
-            return;
-        if (a.y > b.y) std::swap(a, b);
-        if (b.y > c.y) std::swap(b, c);
-        if (a.y > b.y) std::swap(a, b);
-
-        const auto boundary = [](float v, int limit) {
-            return std::clamp(static_cast<int>(std::ceil(v - .5f)), 0, limit);
-        };
-        const int end = boundary(c.y, m_height);
-        for (int y = boundary(a.y, m_height); y < end; ++y)
-        {
-            const float sample = y + .5f;
-            const auto edge = [sample](const auto& p, const auto& q) {
-                const float t = (sample - p.y) / (q.y - p.y);
-                return ImVec2(p.x + t * (q.x - p.x), p.z + t * (q.z - p.z));
-            };
-            auto left = edge(a, c);
-            auto right = sample < b.y ? edge(a, b) : edge(b, c);
-            if (left.x > right.x) std::swap(left, right);
-            const int first = boundary(left.x, m_width), last = boundary(right.x, m_width);
-            if (first == last) continue;
-            const float slope = (right.y - left.y) / (right.x - left.x);
-            auto* row = m_pixels.data() + y * m_width;
-            for (int x = first; x < last; ++x)
-            {
-                const float depth = left.y + (x + .5f - left.x) * slope;
-                // Keep mesh order for coplanar details within the asset's six-decimal precision.
-                if (depth < row[x].depth - 1.e-6f)
-                    row[x] = {depth, color};
-            }
-        }
-    }
 
     void PersonPreview::project(int width, int height, float scale, float baseline)
     {
-        m_width = width;
-        m_height = height;
-        m_pixels.assign(size_t(width) * height, {std::numeric_limits<float>::infinity(), 0});
+        beginRaster(width, height);
         // One influence per facet. Sample the same local clip and inverse bind matrices as the game.
         for (size_t i = 0; i < m_layers.size(); ++i)
         {
@@ -193,20 +145,7 @@ namespace Narusaka
             }
         }
 
-        // Cache visible flat-color runs. No texture uploads or depth work on stationary frames.
-        m_spans.clear();
-        for (int y = 0; y < height; ++y)
-        {
-            const auto* row = m_pixels.data() + y * width;
-            for (int x = 0; x < width;)
-            {
-                const int first = x;
-                const unsigned color = row[x++].color;
-                while (x < width && row[x].color == color) ++x;
-                if (color) m_spans.push_back({first, x, y, color});
-            }
-        }
-        m_changed = false;
+        finishRaster();
     }
 
     void PersonPreview::draw(const char* name, int height)
@@ -248,15 +187,17 @@ namespace Narusaka
         auto* draw = ImGui::GetWindowDrawList();
         const ImVec2 end {p.x + size.x, p.y + size.y};
         const float x = p.x + size.x * .5f;
-        const float unit = std::min(size.y * .403f, size.x * .83f);
+        const float unit = m_animal ? std::min(size.y * .73f / m_top, size.x * .46f / m_radius) / m_scale :
+                                      std::min(size.y * .403f, size.x * .83f);
         const float scale = m_close ? std::min(size.y * 1.26f, size.x * 1.38f) : unit * m_scale;
-        const float y = m_close ? p.y + size.y * .5f + 1.535f * scale : end.y - size.y * .09f;
+        const float y = m_close ? p.y + size.y * .5f + (m_animal ? .67f : 1.535f) * scale : end.y - size.y * .09f;
         draw->PushClipRect(p, end, true);
         draw->AddRectFilledMultiColor(p, end, IM_COL32(34,55,73,255), IM_COL32(34,55,73,255),
                                       IM_COL32(17,29,42,255), IM_COL32(17,29,42,255));
         if (!m_close)
         {
-            for (float h = .5f; h < 2.1f; h += .5f)
+            const float step = m_animal ? .1f : .5f;
+            for (float h = step; h < (m_animal ? height * .01f : 2.1f); h += step)
                 draw->AddLine({p.x + 10, y - h * unit}, {end.x - 10, y - h * unit}, IM_COL32(50,72,88,255));
             draw->AddEllipseFilled({x,y}, {scale*.26f,scale*.039f}, IM_COL32(10,18,26,255));
         }
@@ -265,19 +206,7 @@ namespace Narusaka
         const int rows = static_cast<int>(std::round(size.y * density));
         if (m_changed || m_width != width || m_height != rows)
             project(width, rows, scale * density, (y - p.y) * density);
-        const float pixel = 1.f / density;
-        // PrimRect preserves one physical pixel on Retina. Reserve in 16-bit index batches.
-        for (size_t start = 0; start < m_spans.size();)
-        {
-            const int count = static_cast<int>(std::min<size_t>(8192, m_spans.size() - start));
-            draw->PrimReserve(count * 6, count * 4);
-            for (int i = 0; i < count; ++i)
-            {
-                const auto& span = m_spans[start++];
-                draw->PrimRect({p.x + span.left * pixel, p.y + span.row * pixel},
-                               {p.x + span.right * pixel, p.y + (span.row + 1) * pixel}, span.color);
-            }
-        }
+        paint(p, density);
         char measurement[20];
         std::snprintf(measurement, sizeof(measurement), "%d cm", height);
         const float right = end.x - 10 - ImGui::CalcTextSize(measurement).x;

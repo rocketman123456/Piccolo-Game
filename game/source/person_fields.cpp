@@ -52,7 +52,7 @@ namespace Narusaka
         }
         else
             m_look[key] = value;
-        if (key == "gait" || key == "action" || key == "tempo")
+        if (key == "gait" || key == "action" || key == "tempo" || key == "species")
         {
             m_motion_dirty = true;
             if (key != "tempo") m_preview.selectMotion(key == "action" ? 0 : 1);
@@ -217,7 +217,7 @@ namespace Narusaka
     void PersonEditor::drawFields()
     {
         const auto& panels=m_catalog["panels"].array_items();
-        if (panels.empty()) {ImGui::TextDisabled("没有人物面板配置");return;}
+        if (panels.empty()) {ImGui::TextDisabled("没有%s面板配置", subject());return;}
         const int columns=std::min(int(panels.size()),ImGui::GetContentRegionAvail().x>=6*(2*ImGui::GetFontSize()+22)?6:3);
         const float tabWidth=columnWidth(columns);
         for (size_t i=0;i<panels.size();++i)

@@ -59,9 +59,14 @@ namespace Piccolo
         AnimationComponentRes m_animation_res;
 
     private:
+        // samplePose() is the only writer of m_layers[].gain, m_result and
+        // m_pose_revision; every public setter mutates state and re-samples so
+        // the mesh palette can never be stale after a mutation.
         void samplePose();
         void resetMachine();
         void advanceMachine(float dt, const MotorComponent* motor);
+        // State machine: m_current/m_previous index m_animation_res.state_machine.states
+        // (-1 = machine inactive); m_progress runs 0->1 across m_duration of a blend.
         int m_current {-1}, m_previous {-1};
         float m_progress {1.f}, m_duration {}, m_state_time {};
         bool m_grounded {true};

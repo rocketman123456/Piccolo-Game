@@ -60,7 +60,7 @@ namespace Piccolo
     }
 
     void PiccoloEngine::initialize() { m_last_tick_time_point = std::chrono::steady_clock::now(); }
-    void PiccoloEngine::clear() { m_after_world_tick = {}; }
+    void PiccoloEngine::clear() { m_before_level_tick = {}; m_after_world_tick = {}; }
 
     void PiccoloEngine::run()
     {
@@ -114,9 +114,11 @@ namespace Piccolo
     void PiccoloEngine::logicalTick(float delta_time)
     {
         g_runtime_global_context.m_input_system->tick();
-        g_runtime_global_context.m_world_manager->tick(delta_time);
+        g_runtime_global_context.m_world_manager->tick(delta_time, m_before_level_tick);
         if (m_after_world_tick)
             m_after_world_tick(delta_time);
+        // Commit only after the Lua stack and all consumers of this frame's events have returned.
+        g_runtime_global_context.m_world_manager->applyPendingRoute();
         // Game callbacks can move actors, restore a save or replace the entire level.
         g_runtime_global_context.m_world_manager->drawDebug();
     }

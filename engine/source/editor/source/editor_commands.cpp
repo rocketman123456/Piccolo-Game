@@ -26,21 +26,22 @@ namespace Piccolo
 
     bool EditorUI::canClose()
     {
-        if (m_story_editor.modified())
-        {
+        // Drafts are saved independently of the level. Return to editing before focusing their tools.
+        const auto focusDraft = [this](auto& tool) {
             if (!g_is_editor_mode)
                 togglePlay();
-            m_story_editor.focusDraft();
+            tool.focusDraft();
             window()->cancelClose();
+        };
+        if (m_story_editor.modified())
+        {
+            focusDraft(m_story_editor);
             notify("剧情草稿尚未保存，请先保存或放弃修改。", true);
             return false;
         }
         if (auto* assetTool = registry.dirty())
         {
-            if (!g_is_editor_mode)
-                togglePlay();
-            assetTool->focusDraft();
-            window()->cancelClose();
+            focusDraft(*assetTool);
             return false;
         }
         if (m_exit_confirmed || !modified())
@@ -192,6 +193,7 @@ namespace Piccolo
             if (const auto destination = drawHistoryEntries(m_history))
             {
                 m_history.finish();
+                // A jump is a sequence of normal edits. Stop at the last successful state on failure.
                 while (*destination != m_history.cursor())
                     if (!replay(*destination > m_history.cursor()))
                         break;

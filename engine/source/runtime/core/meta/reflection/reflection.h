@@ -27,6 +27,9 @@ namespace Piccolo
 //#define CLASS(class_name,...) class class_name:public Reflection::object
 #endif // __REFLECTION_PARSER__
 
+// REFLECTION_TYPE declares the generated field-operator class for a type;
+// REFLECTION_BODY grants that operator (and Serializer) private access so the
+// generated code can reach every member.
 #define REFLECTION_BODY(class_name) \
     friend class Reflection::TypeFieldReflectionOparator::Type##class_name##Operator; \
     friend class Serializer;
@@ -82,6 +85,25 @@ namespace Piccolo
         class ReflectionInstance;
         struct FieldDescriptor;
     } // namespace Reflection
+    // ---------------------------------------------------------------------------
+    // Function-table ABI between the generated reflection operators and this
+    // runtime. Generated code fills these tuples with pointers to static member
+    // functions; accessors index them positionally (see reflection.cpp). Tuple
+    // slot layout, in declaration order:
+    //   FieldFunctionTuple:  0 set(instance, value)  1 get(instance)
+    //                         2 owner type name        3 field name
+    //                         4 field type name        5 is-array flag
+    //                         6 getPointee             7 field descriptor
+    //   MethodFunctionTuple: 0 method name            1 invoke(instance)
+    //   ClassFunctionTuple:  0 base instance list     1 construct from Json
+    //                         2 write instance as Json
+    //   ArrayFunctionTuple:  0 set(index, ...)        1 get(index, ...)
+    //                         2 size                  3 array type name
+    //                         4 element type name     5 snapshot (may be null)
+    //                         6 replace (may be null)
+    // The two optional array slots are null for pointer-element types, which
+    // cannot own an edit snapshot (see ArrayEdits in serializer.h).
+    // ---------------------------------------------------------------------------
     typedef std::function<void(void*, void*)>      SetFuncion;
     typedef std::function<void*(void*)>            GetFuncion;
     typedef std::function<const char*()>           GetNameFuncion;
@@ -140,6 +162,9 @@ namespace Piccolo
             }
         };
 
+        // Process-wide registry of the generated operators. The maps own the
+        // function tuples and every accessor borrows raw pointers into them, so
+        // unregisterAll() invalidates all outstanding TypeMeta/Accessor copies.
         class TypeMetaRegisterinterface
         {
         public:
@@ -153,6 +178,9 @@ namespace Piccolo
 
             static void unregisterAll();
         };
+        // Immutable snapshot of a registered type: the field/method accessor
+        // lists are copied at construction and stay valid only while the
+        // registry keeps the underlying tuples registered.
         class TypeMeta
         {
             friend class FieldAccessor;
@@ -194,6 +222,7 @@ namespace Piccolo
             bool m_is_valid;
         };
 
+        // One registered field; borrows a FieldFunctionTuple from the registry.
         class FieldAccessor
         {
             friend class TypeMeta;
@@ -234,6 +263,7 @@ namespace Piccolo
             const char*         m_field_name;
             const char*         m_field_type_name;
         };
+        // One registered method; borrows a MethodFunctionTuple from the registry.
         class MethodAccessor
         {
             friend class TypeMeta;
@@ -253,6 +283,8 @@ namespace Piccolo
             MethodFunctionTuple* m_functions;
             const char*          m_method_name;
         };
+        // Element-wise access to a reflected std::vector field, plus the
+        // optional transactional snapshot/replace pair used by editors.
         class ArrayAccessor
         {
             friend class TypeMeta;
@@ -281,6 +313,8 @@ namespace Piccolo
             const char*         m_element_type_name;
         };
 
+        // (TypeMeta, instance) pair produced by reflection walks; owns nothing,
+        // the instance belongs to its host object.
         class ReflectionInstance
         {
         public:
@@ -292,6 +326,15 @@ namespace Piccolo
             void*    m_instance;
         };
 
+        // A typed-erased owning-style wrapper used by generated field
+        // operators and the ECS. It carries the dynamic type name alongside
+        // the pointer, which is what lets Serializer::read pick the right
+        // generated reader. Lifetime rule: the wrapper never owns memory
+        // itself - callers construct it with new (see PICCOLO_REFLECTION_NEW)
+        // and delete through the raw pointer (PICCOLO_REFLECTION_DELETE
+        // nulls the member afterwards). Cross-type assignment casts the
+        // pointer like a C cast; the commented-out enable_if guards were
+        // disabled upstream and are kept as-is to avoid interface changes.
         template<typename T>
         class ReflectionPtr
         {
@@ -414,6 +457,9 @@ namespace Piccolo
 
         // The generated field operator knows the exact pointer wrapper type.
         // Clients borrow the concrete object only for the lifetime of its owner.
+        // The primary template disables pointee access (only ReflectionPtr
+        // fields get a walk); polymorphic types adjust to their most-derived
+        // address via dynamic_cast<void*> so reflection walks stay correct.
         template<typename Field>
         struct PointeeAccessor
         {

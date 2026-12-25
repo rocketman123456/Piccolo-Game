@@ -4,6 +4,7 @@
 #include "runtime/function/interaction/interaction_system.h"
 #include <deque>
 #include <functional>
+#include <map>
 #include <optional>
 
 namespace Piccolo { class PiccoloEngine; class Level; }
@@ -22,11 +23,15 @@ namespace Narusaka
         void drawDebugPanel() const;
 
         void queueAction(StreetDemo::Action action) { m_action = action; }
-        bool talking() const { return m_session && m_session->talking(); }
+        bool talking() const { return m_session ? m_session->talking() : m_exploration && m_exploration->talking(); }
         bool drawStory(float x, float y, float w, float h) const;
 
     private:
         std::unique_ptr<StorySession> m_session;
+        std::optional<StreetMap> m_map;
+        std::unique_ptr<StreetDemo> m_exploration;
+        std::shared_ptr<Piccolo::StoryRuntime> m_state;
+        std::map<std::string, std::shared_ptr<Piccolo::StoryRuntime>> m_progress;
         AppearanceWatch m_appearance;
         StreetDemo::Action m_action {StreetDemo::Action::None};
         std::deque<Listener> m_listeners;

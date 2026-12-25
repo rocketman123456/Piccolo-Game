@@ -57,9 +57,11 @@ namespace Piccolo
             for (const auto& surface : m_surfaces.array_items())
             {
                 const auto& v = surface.array_items();
-                if (v.size()!=6) continue;
-                const float left=v[0].number_value(), bottom=v[1].number_value();
-                const float right=v[2].number_value(), top=v[3].number_value();
+                // Sample in a frame where the slope rises along the row axis.
+                const bool along_x = v.size()==7 && v[6].string_value()=="x";
+                if (v.size()!=6 && !along_x) continue;
+                const float left=v[along_x ? 1 : 0].number_value(), bottom=v[along_x ? 0 : 1].number_value();
+                const float right=v[along_x ? 3 : 2].number_value(), top=v[along_x ? 2 : 3].number_value();
                 const float z0=v[4].number_value(), z1=v[5].number_value();
                 const double nx=std::ceil((right-left)/step), ny=std::ceil((top-bottom)/step);
                 if (!(nx>0 && ny>0 && nx*ny<=1'000'000)) continue;
@@ -72,14 +74,15 @@ namespace Piccolo
                     for (int col=0; col<nx; ++col)
                     {
                         const float x0=left+col*step, x1=std::min(x0+step,right);
-                        const Vector3 foot((x0+x1)*.5f,y,z);
+                        const float x=(x0+x1)*.5f;
+                        const Vector3 foot=along_x ? Vector3(y,x,z) : Vector3(x,y,z);
                         const bool clear=walker.canTraverse(*physics,foot,foot) &&
                             physics->raycast(foot+Vector3(0,0,.08f),-Vector3::UNIT_Z,.16f,hits) &&
                             hits.front().hit_normal.z>=.9f;
                         if (m_coverage.size()!=first && m_coverage.back().clear==clear)
                             m_coverage.back().right=x1;
                         else
-                            m_coverage.push_back({x0,x1,y0,y1,height(y0),height(y1),clear});
+                            m_coverage.push_back({x0,x1,y0,y1,height(y0),height(y1),clear,along_x});
                     }
                 }
             }
@@ -145,10 +148,12 @@ namespace Piccolo
         const auto flags = draw->Flags;
         draw->Flags &= ~ImDrawListFlags_AntiAliasedFill;
         const auto rect = [&](const Strip& strip, bool outline = false) {
-                const auto [x0,x1,y0,y1,z0,z1,clear] = strip;
+                const auto [x0,x1,y0,y1,z0,z1,clear,along_x] = strip;
                 const auto color = outline ? gold : clear ? IM_COL32(50,222,162,48) : IM_COL32(255,99,91,92);
-                const Vector4 corners[] = {vp * Vector4(x0,y0,z0,1), vp * Vector4(x1,y0,z0,1),
-                                           vp * Vector4(x1,y1,z1,1), vp * Vector4(x0,y1,z1,1)};
+                const auto corner = [&](float x,float y,float z) {
+                    return vp * (strip.along_x ? Vector4(y,x,z,1) : Vector4(x,y,z,1));
+                };
+                const Vector4 corners[] = {corner(x0,y0,z0),corner(x1,y0,z0),corner(x1,y1,z1),corner(x0,y1,z1)};
                 // Clip before dividing by w, including when the camera is inside the area.
                 ImVec2 polygon[6];
                 int n = 0;

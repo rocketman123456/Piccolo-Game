@@ -22,6 +22,7 @@ namespace Piccolo
 
     void Character::setObject(std::shared_ptr<GObject> gobject)
     {
+        // Rebinding resets the deferral: a pending rotation must never leak across objects.
         m_rotation_dirty = false;
         m_character_object = gobject;
         if (m_character_object)
@@ -39,7 +40,7 @@ namespace Piccolo
         }
     }
 
-    void Character::tick(float delta_time)
+    void Character::tick(float /*delta_time*/)
     {
         if (m_character_object == nullptr)
             return;
@@ -74,21 +75,15 @@ namespace Piccolo
             m_rotation_dirty = true;
         }
 
+        // The camera tracks the motor's already-collided target directly; no smoothing is applied.
         const Vector3& new_position = motor_component->getTargetPosition();
 
         m_position = new_position;
-
-        //float blend_ratio = std::max(1.f, motor_component->getSpeedRatio());
-
-        //float frame_length = delta_time * blend_ratio;
-        //m_position =
-        //    (m_position * (s_camera_blend_time - frame_length) + new_position * frame_length) / s_camera_blend_time;
-        //m_position =
-        //    (m_position * (s_camera_blend_time - frame_length) + new_position * frame_length) / s_camera_blend_time;
     }
 
     void Character::toggleFreeCamera()
     {
+        // The player object itself carries the camera component; free mode detaches it from the character rig.
         CameraComponent* camera_component = m_character_object->tryGetComponent(CameraComponent);
         if (camera_component == nullptr) return;
 

@@ -1,0 +1,348 @@
+#include "building_editor.h"
+#include "editor_job.h"
+#include "runtime/function/framework/object/object.h"
+#include "runtime/function/global/global_context.h"
+#include "runtime/resource/asset_manager/asset_manager.h"
+#include <imgui_internal.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <string_view>
+
+namespace Narusaka
+{
+    namespace fs = std::filesystem;
+
+    static std::string modelSource(const std::string& path, bool environment)
+    {
+        if (path.empty()) return {};
+        const auto& assets = Piccolo::g_runtime_global_context.m_asset_manager;
+        const auto* record = assets ? assets->registry().resolve(path) : nullptr;
+        const fs::path file(record ? record->path : path);
+        const auto model = file.stem().stem().string();
+        if (file.parent_path().filename() != "narusaka" || file.parent_path().parent_path().filename() != "objects" ||
+            file.filename() != model + ".object.json") return {};
+        if (environment)
+        {
+            for (const auto* name : {"MarketBlossoms", "KitayamaCedar0", "KitayamaCedar1", "KitayamaCedar2",
+                                     "KitayamaMeadows", "KitayamaPlotSod", "KitayamaPlotStone", "KitayamaPlotBranch",
+                                     "KitayamaPlotStump", "KitayamaPlotSoil"})
+                if (model == name) return model;
+        }
+        for (std::string_view prefix : {"NorthBlock", "SouthBlock"})
+            if (model.size() == prefix.size()+1 && model.compare(0, prefix.size(), prefix) == 0 &&
+                model.back() >= '0' && model.back() <= (prefix == "NorthBlock" ? '6' : '7'))
+                return environment ? "StreetTree" : model;
+        if (environment) return {};
+        if (model == "KitayamaRuin" || model == "KitayamaHall") return model;
+        if (model == "NorthShrine") return "shrine";
+        if (model == "SouthMarket") return "Quay0";
+        for (std::string_view prefix : {"MarketShop", "MarketStall"})
+            if (model.size() == prefix.size()+1 && model.compare(0, prefix.size(), prefix) == 0 &&
+                model.back() >= '0' && model.back() <= (prefix == "MarketStall" ? '5' : '7'))
+                return model;
+        return {};
+    }
+
+    bool BuildingEditor::supports(const Piccolo::GObject& object) const
+    {
+        return !modelSource(object.getDefinition(), environment).empty();
+    }
+
+    void BuildingEditor::setSceneContext(const std::string& url, bool busy)
+    {
+        m_scene = fs::path(url).filename().string();
+        m_busy = busy;
+    }
+
+    bool BuildingEditor::affectsScene() const
+    {
+        if (environment && m_source.find("Kitayama") == 0)
+            return m_scene == "kitayama.level.json" ||
+                   (m_source.find("KitayamaCedar") == 0 && m_scene == "kitayama_inner.level.json");
+        if (m_group == "kitayama")
+            return m_scene == (m_source == "KitayamaRuin" ? "kitayama.level.json" : "kitayama_inner.level.json");
+        const std::string district = m_group == "shops" || m_group == "stalls" || m_source == "MarketBlossoms" ? "market" : "narusaka";
+        return m_scene == district + ".level.json" || m_scene == district + "_night.level.json";
+    }
+
+    void BuildingEditor::openAsset(const std::string& path)
+    {
+        m_focus = m_visible = true;
+        if (dirty())
+        {
+            m_status = "请先保存或重置草稿，再切换目标。";
+            return;
+        }
+        load(modelSource(path, environment));
+    }
+
+    void BuildingEditor::focusDraft()
+    {
+        m_focus = m_visible = m_discard = true;
+        m_status = environment ? "环境尚未保存。" : "建筑尚未保存。";
+    }
+
+    Json BuildingEditor::run(const char* action)
+    {
+        return runEditorJob(project / "tools/building_asset.py",
+                            {{"action",action},{"source",m_source},{"version",m_version},{"environment",environment},
+                             {"name",m_draft.name},{"spec",m_draft.spec}}, m_error);
+    }
+
+    void BuildingEditor::load(const std::string& source)
+    {
+        m_source = source;
+        m_history = {};
+        m_pending = m_discard = false;
+        m_status.clear();
+        m_preview.clear();
+        const auto result = run("open");
+        m_draft = {result["spec"], {}};
+        m_targets = result["targets"];
+        m_presets = result["presets"];
+        m_fields = result["fields"];
+        m_label = result["label"].string_value();
+        m_scope = result["scope"].string_value();
+        m_group = result["group"].string_value();
+        if (!m_error.empty()) return;
+        m_source = result["source"].string_value();
+        m_version = result["version"].string_value();
+        if (!m_preview.load(result)) m_error = "模型网格无效";
+    }
+
+    void BuildingEditor::apply(const Draft& draft)
+    {
+        m_pending |= draft.spec != m_draft.spec;
+        m_draft = draft;
+        m_status.clear();
+        m_error.clear();
+    }
+
+    void BuildingEditor::change(const std::string& key, Json value, unsigned gesture)
+    {
+        Draft next = m_draft;
+        if (key == "name") next.name = value.string_value();
+        else if (key == "prefab")
+        {
+            auto spec = m_presets[value.string_value()].object_items();
+            spec["sign"] = m_draft.spec["sign"];
+            spec["prefab"] = value;
+            next.spec = std::move(spec);
+        }
+        else
+        {
+            auto spec = m_draft.spec.object_items();
+            spec[key] = std::move(value);
+            next.spec = std::move(spec);
+        }
+        if (next.spec == m_draft.spec && next.name == m_draft.name) return;
+        m_history.record({m_draft, next}, gesture);
+        apply(next);
+    }
+
+    void BuildingEditor::header()
+    {
+        m_history.finishUnless(ImGui::GetActiveID());
+        const bool wide = ImGui::GetContentRegionAvail().x > 480;
+        ImGui::BeginDisabled(dirty());
+        ImGui::SetNextItemWidth(wide ? -210.f : -1.f);
+        std::string selected;
+        if (ImGui::BeginCombo("##target",m_label.c_str(),ImGuiComboFlags_HeightLarge))
+        {
+            for (const auto& item : m_targets.array_items())
+            {
+                const bool current = item[0].string_value() == m_source;
+                if (ImGui::Selectable(item[1].string_value().c_str(),current)) selected = item[0].string_value();
+                if (current) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::EndDisabled();
+        if (!selected.empty()) load(selected);
+        if (wide) ImGui::SameLine();
+        if (ImGui::Button("重置")) load(m_source);
+        const auto& io = ImGui::GetIO();
+        const bool key = m_focused && !io.WantTextInput && !io.KeyAlt && (io.KeyCtrl || io.KeySuper) &&
+                         ImGui::IsKeyPressed(ImGuiKey_Z, false);
+        for (bool redo : {false,true})
+        {
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!m_history.next(redo));
+            if (ImGui::Button(redo ? "重做" : "撤销") || (key && redo == io.KeyShift))
+                m_history.step(redo, [&](const Edit& edit) { apply(redo ? edit.after : edit.before); return true; });
+            ImGui::EndDisabled();
+        }
+    }
+
+    void BuildingEditor::fields()
+    {
+        ImGui::TextWrapped("%s",m_scope.c_str());
+        if (m_group == "lots")
+        {
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("套用");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::BeginCombo("##preset",m_draft.spec["prefab"].string_value().c_str()))
+            {
+                for (const auto& [name,spec] : m_presets.object_items())
+                    if (ImGui::Selectable(name.c_str(),m_draft.spec["prefab"] == name)) change("prefab",name);
+                ImGui::EndCombo();
+            }
+        }
+        ImGui::Separator();
+        for (const auto& field : m_fields.array_items())
+        {
+            const auto& key = field["key"].string_value();
+            const auto value = m_draft.spec[key];
+            const auto* label = field["label"].string_value().c_str();
+            if (value.is_bool())
+            {
+                bool checked = value.bool_value();
+                if (ImGui::Checkbox(label,&checked)) change(key,checked);
+                continue;
+            }
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(label);
+            ImGui::SameLine(2.8f * ImGui::GetFontSize());
+            ImGui::PushID(key.c_str());
+            if (field["integer"].bool_value())
+            {
+                const int count = field["hi"].int_value() - field["lo"].int_value() + 1;
+                const float width = (ImGui::GetContentRegionAvail().x - (count-1)*ImGui::GetStyle().ItemSpacing.x)/count;
+                for (int i=field["lo"].int_value(); i<=field["hi"].int_value(); ++i)
+                {
+                    if (i!=field["lo"].int_value()) ImGui::SameLine();
+                    if (i==value.int_value()) ImGui::PushStyleColor(ImGuiCol_Button,IM_COL32(39,122,119,255));
+                    if (ImGui::Button(std::to_string(i).c_str(),{width,0})) change(key,i);
+                    if (i==value.int_value()) ImGui::PopStyleColor();
+                }
+            }
+            else if (value.is_number())
+            {
+                float n = float(value.number_value());
+                ImGui::SetNextItemWidth(-1);
+                if (ImGui::SliderFloat("##meters",&n,float(field["lo"].number_value()),float(field["hi"].number_value()),
+                                       "%.2f m",ImGuiSliderFlags_AlwaysClamp))
+                    change(key,std::round(n*100)/100.,ImGui::GetItemID());
+            }
+            else
+            {
+                const auto& options = field["options"].array_items();
+                const auto current = std::find_if(options.begin(),options.end(),[&](const Json& o) { return o["value"]==value; });
+                if (current!=options.end() && (*current)["color"].is_string())
+                {
+                    auto rgb = std::strtoul((*current)["color"].string_value().c_str(),nullptr,16);
+                    ImGui::ColorButton("##color",{float(rgb>>16)/255,float((rgb>>8)&255)/255,float(rgb&255)/255,1},
+                                       ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop);
+                    ImGui::SameLine();
+                }
+                ImGui::SetNextItemWidth(-1);
+                if (ImGui::BeginCombo("##choice",current!=options.end() ? (*current)["label"].string_value().c_str() : ""))
+                {
+                    for (const auto& item : options)
+                        if (ImGui::Selectable(item["label"].string_value().c_str(),item["value"]==value)) change(key,item["value"]);
+                    ImGui::EndCombo();
+                }
+            }
+            ImGui::PopID();
+        }
+        if (m_group=="buildings" || m_group=="lots")
+        {
+            ImGui::Separator();
+            char name[49];
+            std::snprintf(name,sizeof(name),"%s",m_draft.name.c_str());
+            ImGui::SetNextItemWidth(-1);
+            if (ImGui::InputTextWithHint("##name","另存为新预设（可选）",name,sizeof(name),ImGuiInputTextFlags_CharsNoBlank))
+                change("name",name,ImGui::GetItemID());
+        }
+    }
+
+    bool BuildingEditor::footer()
+    {
+        const bool copy = !m_draft.name.empty();
+        const bool blocked = !copy && m_busy && affectsScene();
+        ImGui::PushTextWrapPos(0);
+        if (!m_error.empty()) ImGui::TextColored({1,.57f,.41f,1},"%s",m_error.c_str());
+        else if (blocked) ImGui::TextDisabled("请先保存当前关卡或完成场景切换。");
+        else if (m_pending) ImGui::TextDisabled("松开后更新预览");
+        else if (!m_status.empty()) ImGui::TextColored({.43f,.92f,.79f,1},"%s",m_status.c_str());
+        else if (environment) ImGui::TextDisabled("发布会更新所有共用此造型的实例。");
+        else ImGui::TextDisabled("%s",copy ? "仅创建预设，不替换场景。" : m_group=="kitayama" ? "仅更新当前神社" : "同步昼夜场景 · 家具由室内系统管理");
+        ImGui::PopTextWrapPos();
+        bool published = false;
+        ImGui::BeginDisabled(!dirty() || blocked || !previewReady());
+        if (ImGui::Button(copy ? "另存预设###publish" : "保存并发布###publish"))
+        {
+            const auto result = run("save");
+            if (result["saved"].bool_value())
+            {
+                m_reload = result["reload"].bool_value() && affectsScene();
+                if (copy) load(result["source"].string_value());
+                else
+                {
+                    m_version = result["version"].string_value();
+                    m_targets = result["targets"];
+                    for (const auto& item : m_targets.array_items())
+                        if (item[0].string_value() == m_source) m_label = item[1].string_value();
+                    m_history.markSaved();
+                }
+                m_discard = false;
+                m_status = environment ? "环境已保存。" : copy ? "已另存，可在街道地块中套用。" : "建筑已保存。";
+                published = true;
+            }
+        }
+        ImGui::EndDisabled();
+        if (m_discard)
+        {
+            if (ImGui::GetContentRegionAvail().x>410) ImGui::SameLine();
+            if (ImGui::Button("放弃更改并关闭"))
+            {
+                m_history = {};
+                m_discard = m_visible = false;
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("继续编辑")) m_discard = false;
+        }
+        return published;
+    }
+
+    bool BuildingEditor::draw(unsigned dock)
+    {
+        if (!m_visible || !dock) return false;
+        ImGui::SetNextWindowDockID(dock,ImGuiCond_FirstUseEver);
+        if (m_focus) { ImGui::SetNextWindowFocus(); m_focus = false; }
+        const bool shown = ImGui::Begin(title(),&m_visible,dirty() ? ImGuiWindowFlags_UnsavedDocument : 0);
+        m_focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+        m_visible = keepOpen(m_visible);
+        if (!m_visible && dirty()) focusDraft();
+        bool published = false;
+        if (shown)
+        {
+            header();
+            ImGui::Separator();
+            const auto area = ImGui::GetContentRegionAvail();
+            const bool narrow = area.x < 540;
+            const float height = std::max(250.f,area.y - 2*ImGui::GetFrameHeightWithSpacing() - 12);
+            if (ImGui::BeginChild("##model",{narrow ? 0.f : area.x*.49f,narrow ? 300.f : height},0,ImGuiWindowFlags_NoScrollbar))
+                m_preview.draw();
+            ImGui::EndChild();
+            if (!narrow) ImGui::SameLine();
+            if (ImGui::BeginChild("##structure",{0,narrow ? 390.f : height})) fields();
+            ImGui::EndChild();
+            if (m_pending && !ImGui::IsAnyItemActive())
+            {
+                m_pending = false;
+                const auto result = run("preview");
+                if (m_error.empty() && !m_preview.load(result)) m_error = "模型网格无效";
+                if (!m_error.empty()) m_preview.clear();
+            }
+            ImGui::Separator();
+            published = footer();
+        }
+        ImGui::End();
+        return published;
+    }
+}

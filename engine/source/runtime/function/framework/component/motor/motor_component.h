@@ -13,6 +13,8 @@ namespace Piccolo
         jumping
     };
 
+    // Vertical motion state. `idle` doubles as the grounded signal: a grounded mover
+    // may snap to floors, a rising/falling one is ballistic.
     enum class JumpState : unsigned char
     {
         idle,
@@ -33,8 +35,12 @@ namespace Piccolo
 
         bool applyResourceEdit(const Reflection::FieldDescriptor&, std::string& error) override;
 
+        // ComponentPhase::Movement: ticks after Transform commits this frame's start pose
+        // and before Gameplay/Animation read the moved one.
         void tick(float delta_time) override;
+        // Full movement pipeline for the level's active character only; other objects idle.
         void tickPlayerMotor(float delta_time);
+        // Clears all motion state to a teleport stop at `position`.
         void resetMotion(const Vector3& position);
 
         const Vector3& getTargetPosition() const { return m_target_position; }
@@ -49,6 +55,7 @@ namespace Piccolo
         void getOffStuckDead();
 
     private:
+        // The pipeline runs strictly in this order each tick; each stage feeds the next.
         void calculatedDesiredHorizontalMoveSpeed(unsigned int command, float delta_time);
         void calculatedDesiredVerticalMoveSpeed(unsigned int command, float delta_time);
         void calculatedDesiredMoveDirection(unsigned int command, const Quaternion& object_rotation);
@@ -58,17 +65,20 @@ namespace Piccolo
         META(Enable)
         MotorComponentRes m_motor_res;
 
+        // Current horizontal speed as a ratio of m_move_speed; clamped to walk/sprint bounds.
         float m_move_speed_ratio {0.f};
+        // Vertical speed; positive while rising, driven by gravity while airborne.
         float m_vertical_move_speed {0.f};
+        // Horizontal ratio latched at jump start: air control keeps the takeoff speed.
         float m_jump_horizontal_speed_ratio {0.f};
 
         Vector3 m_desired_displacement;
         Vector3 m_desired_horizontal_move_direction;
-        Vector3 m_jump_initial_velocity;
+        // Collided final pose for this tick; committed to the transform at pipeline end.
         Vector3 m_target_position;
 
-        MotorState m_motor_state {MotorState::moving};
         JumpState  m_jump_state {JumpState::idle};
+        // One-frame pulse set on landing; animation blends from it.
         bool       m_just_landed {false};
 
         ControllerType m_controller_type {ControllerType::none};

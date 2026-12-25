@@ -38,6 +38,8 @@ namespace Piccolo
         m_skeleton_mask_cache.clear();
     }
 
+    // Hot-reload entry point. Layer assets only: the skeleton cache is untouched so
+    // live Skeleton instances stay valid while editors reload a clip or mask.
     void AnimationManager::invalidateLayerAsset(const std::string& path)
     {
         // Existing players keep shared ownership until a validated replacement is ready.
@@ -66,6 +68,10 @@ namespace Piccolo
         return loadCached(m_skeleton_mask_cache, path, &AnimationLoader::loadSkeletonMask);
     }
 
+    // Validates every blend layer against the skeleton before anything is applied.
+    // All-or-nothing: with a non-null `layers` output either every layer resolves or
+    // the caller receives an empty vector, so a half-updated layer array can never
+    // be sampled.
     bool AnimationManager::loadBlendLayers(const BlendState& state, const std::string& skeleton_path, bool locomotion,
                                            std::string& error, std::vector<AnimationLayer>* layers)
     {

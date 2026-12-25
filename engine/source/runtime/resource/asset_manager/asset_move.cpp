@@ -11,7 +11,14 @@ namespace Piccolo
     namespace fs = std::filesystem;
     namespace
     {
+        // One root (deployed or authoring) participating in the move. `linked`
+        // and `removed` record how far the filesystem phase got, which is what
+        // rollback() needs to undo precisely.
         struct Location { fs::path oldFile, newFile; bool linked {}, removed {}; };
+        // A move target must be a canonical, project-relative, normalized name:
+        // no backslash, no colon (absolute or drive-style), no NUL, no "..",
+        // and not empty/".", all checked against the lexically normalized
+        // form so "a/./b" is rejected rather than silently normalized.
         bool localName(const std::string& value)
         {
             fs::path p(value);
@@ -19,6 +26,8 @@ namespace Piccolo
                    value == p.lexically_normal().generic_string() && !p.has_root_path() &&
                    *p.begin() != ".." && !p.filename().empty() && p.filename() != ".";
         }
+        // Symlink-safe containment: canonicalize both sides, then require a
+        // non-empty relative path that does not escape via "..".
         bool below(const fs::path& folder, const fs::path& path)
         {
             std::error_code ec;
@@ -33,6 +42,8 @@ namespace Piccolo
             std::error_code ec;
             return fs::symlink_status(path, ec).type() == fs::file_type::not_found;
         }
+        // Full byte comparison (not size/mtime): the deployed and authoring
+        // copies must be identical before one move may claim to move both.
         bool sameBytes(const fs::path& a, const fs::path& b)
         {
             std::ifstream left(a, std::ios::binary), right(b, std::ios::binary);
@@ -72,6 +83,18 @@ namespace Piccolo
         }
     }
 
+    // A move is a checked, ordered transaction. Order matters at every step:
+    //   1. static shape checks (naming, extension, type, project containment);
+    //   2. per-root checks (source exists as a regular file, destination and
+    //      its ".saving" sibling are absent, no configuration names the path);
+    //   3. identity agreement (bytes, registry records, expected id and
+    //      fingerprint must all match, or the user is acting on stale data);
+    //   4. reserve destinations with no-replace hard links, then remove the
+    //      sources, updating both registry indexes;
+    //   5. on any failure past reservation, roll the filesystem back before
+    //      restoring the index entries.
+    // Checks run to completion before any filesystem mutation, so a rejected
+    // move leaves the tree exactly as it was.
     bool AssetManager::moveAsset(const std::string& from, const std::string& to, std::string& error,
                                  const fs::path& authoringRoot, const std::string& expectedId,
                                  const std::string& expectedFingerprint)

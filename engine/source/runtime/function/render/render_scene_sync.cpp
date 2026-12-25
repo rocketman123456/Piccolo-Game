@@ -12,6 +12,7 @@
 
 namespace Piccolo
 {
+    // Stage CPU meshes separately: a failed level switch must leave the active cache usable.
     void RenderSystem::beginMeshPreparation() { m_candidate_meshes.emplace(); }
 
     void RenderSystem::finishMeshPreparation(bool loaded)
@@ -117,6 +118,7 @@ namespace Piccolo
     void RenderSystem::processSwapData()
     {
         auto& frame = m_swap_context.getRenderSwapData();
+        // Exchange complete snapshots, then recycle the previous scene's storage for the next producer.
         m_render_scene->m_point_light_list.m_lights.swap(frame.m_point_lights);
         frame.m_point_lights.clear();
 
@@ -146,6 +148,8 @@ namespace Piccolo
             while (!dirty->isEmpty())
             {
                 const auto& object = dirty->getNextProcessObject();
+                // Part indices are contiguous. A live ID just past the new end means the old
+                // object had more parts; rebuild its range rather than leaving stale draws.
                 if (m_render_scene->getInstanceIdAllocator().hasElement({object.getId(), object.parts()->size()}))
                     m_render_scene->deleteEntityByGObjectID(object.getId());
                 for (size_t i = 0; i < object.parts()->size(); ++i)
@@ -201,6 +205,8 @@ namespace Piccolo
         if (upload_material)
             entity.m_material_asset_id = material_ids.allocGuid(source);
 
+        // Instances share GPU assets by ID. Only the first upload consumes the CPU vertex data;
+        // later instances still need the cached bounds for visibility testing.
         if (upload_mesh)
             m_render_resource->uploadGameObjectRenderResource(m_rhi, entity, std::move(mesh.data));
         if (upload_material)

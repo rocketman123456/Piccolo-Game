@@ -205,11 +205,12 @@ namespace Piccolo
         }
         else if (lifeTable=="rules")
         {
-            static const Object triggers {{"enter","进入地点"},{"buy","购买商品"},{"talk","主动交谈"},{"time","指定时刻"},{"inspect","调查物件"}};
+            static const Object triggers {{"enter","进入地点"},{"buy","购买商品"},{"talk","主动交谈"},{"time","指定时刻"},{"inspect","调查物件"},{"script","脚本事件"}};
             static const Object frequency {{"ever","仅一次"},{"day","每天一次"},{"always","每次"}};
             String t=value["trigger"].string_value(),once=value["once"].string_value();
             if (select("触发方式",t,triggers,false)) {put(value,"trigger",t);put(value,"target",{});}
-            if (t=="time" || t=="inspect") field(value,"target",t=="time"?"时间 HH:MM":"交互 ID");
+            if (t=="script") field(value,"target","事件 ID");
+            else if (t=="time" || t=="inspect") field(value,"target",t=="time"?"时间 HH:MM":"交互 ID");
             else ref(value,"target","目标",t=="talk"?"residents":t=="buy"?"goods":"locations");
             if (select("频率",once,frequency,false)) put(value,"once",once);
             rules(value,"触发条件",true);rules(value,"执行效果",false,t=="time");link(value,"next","进入剧情");

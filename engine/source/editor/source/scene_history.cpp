@@ -29,10 +29,13 @@ namespace Piccolo
     bool SceneHistory::replay(Level& level, bool redo, GObjectID& selection, std::string& error)
     {
         return step(redo, [&](const SceneEdit& edit) {
+            // Recreating a deleted object can assign a new ID. Publish it to all edits sharing
+            // this target and to the selection only after the operation succeeds.
             auto id = *edit.target;
             if (!std::visit([&](const auto& item) { return item.apply(level, id, redo, error); }, edit.change))
                 return false;
-            selection = *edit.target = id;
+            *edit.target = id;
+            selection = id;
             return true;
         });
     }

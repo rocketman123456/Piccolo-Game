@@ -1,0 +1,50 @@
+{
+  "clock":{"start":"1996-04-06 15:36","seconds_per_minute":6,"night_hour":20},
+  "initial":"rounds",
+  "minimap":"asset/maps/kitayama.minimap.json",
+  "residents":{
+    "KitayamaCat":{"label":"神社猫","speed":0.65,"range":1.45,"width":1.5,"wait":0.4,"routine":[{"id":"rounds","label":"往返散步","start":"00:00","end":"00:00","behavior":"patrol",
+      "special":{"from":"rounds","when":{"flags":{"roster_echo":true}},"text":"神社猫从旧值日牌下钻出来。空着的铜钩轻轻响了两声，和你在旧路上听到的一样。","effects":{"flags":{"roster_echo":false}},"next":"rounds"},
+      "points":[{"x":-0.4,"y":-4.65,"pause":0.65},{"x":-1.85,"y":-4.65,"speed":1.8,"pause":1.55}]}]},
+    "KitayamaDog":{"label":"看门犬","speed":0.9,"range":1.55,"width":1.5,"wait":0.9,"routine":[{"id":"rounds","label":"往返散步","start":"00:00","end":"00:00","behavior":"patrol","points":[{"x":2.73,"y":-1.7,"pause":0.65},{"x":1.18,"y":-1.7,"speed":2.2,"pause":1.55}]}]},
+    "KitayamaFox":{"label":"山狐","speed":0.86,"range":2.25,"width":1.5,"wait":0.2,"routine":[{"id":"rounds","label":"往返散步","start":"00:00","end":"00:00","behavior":"patrol","points":[{"x":8.25,"y":8.5,"pause":0.65},{"x":6,"y":8.5,"speed":2.1,"pause":1.55}]}]},
+    "KitayamaRabbitWest":{"label":"西侧白兔","speed":0,"range":0,"width":0,"wait":0},
+    "KitayamaRabbitEast":{"label":"东侧白兔","speed":0,"range":0,"width":0,"wait":0}
+  },
+  "navigation":[
+    ["kitayama.shrine","神社石阶"], ["kitayama.roster","旧值日牌"],
+    ["kitayama.tools","工具架"], ["kitayama.ledger","修缮簿"],
+    ["kitayama.umbrellas","借伞架"], ["kitayama.enter","里世界入口"], ["kitayama.south","南侧石阶"],
+    ["KitayamaCat","神社猫"], ["KitayamaDog","看门犬"], ["KitayamaFox","山狐"], ["KitayamaRabbitWest","西侧白兔"], ["KitayamaRabbitEast","东侧白兔"]
+  ],
+  "quests":{"rounds":"雨天的值日生 · 找出三处轮值的痕迹"},
+  "clues":{
+    "kitayama.roster":"周六轮值：扫石阶、晒伞。中间的名牌不见了，只剩一枚铜钩。",
+    "kitayama.ledger":"修缮簿最后一行：瓦片还差六块。先把旧路的伞架钉牢，孩子们要放学了。",
+    "kitayama.umbrellas":"蓝伞的木牌背面写着：下山时借走，下个周六挂回值日牌。"
+  },
+  "states":{
+    "rounds":{"objective":"找出三处轮值的痕迹","effects":{"quests":{"rounds":"active"}},
+      "KitayamaCat":{"text":"神社猫从石阶上跳下来，朝旧值日牌的方向叫了一声。"},
+      "KitayamaDog":{"text":"看门犬抖了抖毛。它的项圈上挂着一枚小铜钩。"},
+      "KitayamaFox":{"text":"山狐钻出树丛，回头望着借伞架上的蓝伞。"},
+      "KitayamaRabbitWest":{"text":"白兔蹲在修缮簿后面，爪子搭着一小块碎瓦。"},
+      "KitayamaRabbitEast":{"text":"白兔的耳朵动了动。旁边传来纸页翻动的声音。"}},
+    "saturday":{"objective":"下个周六，谁会来晒伞？","map_trigger":"kitayama.enter","effects":{"quests":{"rounds":"completed"}},
+      "KitayamaCat":{"text":"神社猫在你脚边蜷成一团。下个周六，也来这里看看它吧。"},
+      "KitayamaDog":{"text":"看门犬把下巴搁在你膝上，铜钩叮当一响。"},
+      "KitayamaFox":{"text":"山狐望向旧路深处。那边还有一串湿脚印。"},
+      "KitayamaRabbitWest":{"text":"白兔把碎瓦推到了修缮簿旁。"},
+      "KitayamaRabbitEast":{"text":"两只白兔挨在一起，躲在屋檐下听雨。"}}
+  },
+  "conditions":{"all_found":{"state":"rounds","clues":["kitayama.roster","kitayama.ledger","kitayama.umbrellas"]}},
+  "rules":{
+    "return_echo":{"trigger":"script","target":"kitayama.return","once":"ever","when":{"quests":{"rounds":"active"},"clues":["kitayama.roster"]},"effects":{"flags":{"roster_echo":true}}},
+    "collect_roster":{"trigger":"inspect","target":"kitayama.roster","once":"ever","effects":{"clues":["kitayama.roster"]}},
+    "collect_ledger":{"trigger":"inspect","target":"kitayama.ledger","once":"ever","effects":{"clues":["kitayama.ledger"]}},
+    "collect_umbrellas":{"trigger":"inspect","target":"kitayama.umbrellas","once":"ever","effects":{"clues":["kitayama.umbrellas"]}},
+    "finish_roster":{"trigger":"inspect","target":"kitayama.roster","when":{"use":"all_found"},"next":"saturday"},
+    "finish_ledger":{"trigger":"inspect","target":"kitayama.ledger","when":{"use":"all_found"},"next":"saturday"},
+    "finish_umbrellas":{"trigger":"inspect","target":"kitayama.umbrellas","when":{"use":"all_found"},"next":"saturday"}
+  }
+}

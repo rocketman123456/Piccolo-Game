@@ -1,0 +1,217 @@
+#include "test_world.h"
+#include "runtime/function/audio/audio_system.h"
+#include "runtime/function/framework/component/lua/game_state.h"
+#include "sol/sol.hpp"
+#include "../source/street_demo.h"
+#include "runtime/function/framework/component/animation/animation_component.h"
+#include "runtime/function/framework/component/motor/motor_component.h"
+#include <chrono>
+#include <cmath>
+#include <iostream>
+
+using namespace Piccolo;
+
+int main(int argc, char** argv)
+{
+    if (argc != 2) return 1;
+    Narusaka::Tests::TestWorld world(argv[1], {0,-7,0});
+    auto& ctx = world.ctx;
+    ctx.m_audio_system = std::make_shared<AudioSystem>(AudioSystem::Output::Offline);
+    {
+        sol::state lua;
+        lua.open_libraries(sol::lib::base);
+        bindLuaGameState(lua);
+        lua.script("assert(not game.ready() and not game.emit('repair') and game.quest('q') == nil)");
+        std::string error;
+        auto state = std::make_shared<StoryRuntime>();
+        auto data = Json::parse(R"({"initial":"s","clock":{"start":"1996-04-06 21:30"},"world":{"money":5},
+            "quests":{"q":"修桥"},"items":{"wood":"木材"},"clues":{"note":"便条"},
+            "states":{"s":{"effects":{"quests":{"q":"active"},"clues":["note"]}}},
+            "rules":{"gather":{"trigger":"script","target":"gather","effects":{"items":{"wood":2}}},
+            "repair":{"trigger":"script","target":"repair","once":"ever","when":{"items":{"wood":2}},
+            "effects":{"money":-3,"items":{"wood":-2},"flags":{"repaired.bridge":true},"quests":{"q":"completed"}}},
+            "ordinary":{"trigger":"inspect","target":"ordinary","effects":{"money":10}}}})",error);
+        if (!error.empty() || !state->load(data,error)) throw std::runtime_error(error);
+        ctx.m_world_manager->bindGameState(state);
+        lua.script(R"(
+            assert(game.ready() and game.quest('q') == 'active' and game.has_clue('note'))
+            assert(game.date_time() == '1996-04-06 21:30' and game.hour() == 21.5 and game.is_night())
+            assert(game.weather() == 'clear' and game.quest('unknown') == nil and game.item_count('unknown') == 0)
+            assert(not game.emit('unknown') and not game.emit('ordinary') and not game.emit('repair'))
+            assert(not game.repaired('bridge') and game.money() == 5)
+            assert(game.emit('gather') and game.item_count('wood') == 2 and game.emit('repair'))
+            assert(game.repaired('bridge') and game.flag('repaired.bridge') and game.item_count('wood') == 0)
+            assert(game.emit('gather') and not game.emit('repair') and game.money() == 2)
+        )");
+        const auto saved = state->snapshot();
+        if (!state->load(data,error) || !state->restore(saved,error)) throw std::runtime_error(error);
+        lua.script("assert(game.quest('q') == 'completed' and game.repaired('bridge') and not game.emit('repair'))");
+        state.reset();
+        lua.script("assert(not game.ready() and not game.repaired('bridge'))");
+    }
+    {
+        using Narusaka::StreetDemo;
+        StreetDemo demo(*world.level,world.level->getStoryUrl(),1996);
+        if (!demo.error().empty()) throw std::runtime_error(demo.error());
+        auto& story = demo.story();
+        story.inspect("kitayama.umbrellas");
+        story.inspect("kitayama.umbrellas");
+        story.inspect("kitayama.roster");
+        if (story.state()!="rounds") throw std::runtime_error("Duplicate observation advanced the story");
+        const auto saved = story.snapshot();
+        std::string error;
+        if (!story.restore(saved,error)) throw std::runtime_error(error);
+        story.inspect("kitayama.ledger");
+        if (story.state()!="saturday") throw std::runtime_error("Unordered investigation failed");
+        auto update = [&] { demo.tick(*world.level,0,StreetDemo::Action::None); };
+        const auto& stops = story.definition()["navigation"].array_items();
+        bool foundCat = false;
+        for (size_t i=0; i<stops.size(); ++i)
+        {
+            update();
+            if (demo.map().route().empty()) throw std::runtime_error("No path to stop "+std::to_string(i));
+            if (stops[i][0]=="KitayamaCat")
+            {
+                foundCat = true;
+                world.player->setPosition({-1.85f,-6,0});
+                update();
+                if (!demo.map().arrived()) throw std::runtime_error("Missing cat arrival");
+                demo.tick(*world.level,0,StreetDemo::Action::Talk);
+                if (story.speaker()!="KitayamaCat" || story.dialogue()["text"].string_value().find("周六")==std::string::npos)
+                    throw std::runtime_error("Missing cat dialogue after investigation");
+                demo.tick(*world.level,0,StreetDemo::Action::Confirm);
+                world.player->setPosition({0,-7,0});
+            }
+            demo.cycleDestination();
+        }
+        if (!foundCat) throw std::runtime_error("Missing cat destination");
+        update();
+        if (!demo.map().route().empty()) throw std::runtime_error("Disabled route still visible");
+        demo.cycleDestination();
+        world.player->setPosition({0,16,0});
+        update();
+        if (demo.map().remaining()<=10.5f) throw std::runtime_error("Path crosses the hall");
+        world.player->setPosition({2,11,.72f});
+        update();
+        if (demo.map().route().size()<2) throw std::runtime_error("Missing doorway path");
+        world.player->setPosition({0,5.5f,0});
+        update();
+        if (!demo.map().arrived()) throw std::runtime_error("Missing arrival");
+        world.player->setPosition({0,-7,0});
+        struct Pet { TransformComponent* pose; AnimationComponent* anim; float x; bool walk{},run{}; };
+        std::map<std::string,Pet> pets;
+        for (const auto& [id,obj] : world.level->getAllGObjects())
+            if (auto* anim = obj->tryGetComponent(AnimationComponent); anim && obj->getName()!="Ritsu")
+            {
+                auto* pose = obj->tryGetComponent(TransformComponent);
+                pets.emplace(obj->getName(),Pet{pose,anim,pose->getPosition().x});
+            }
+        CharacterController walker(Capsule{});
+        const auto rabbit = pets.at("KitayamaRabbitWest").pose->getPosition();
+        if ((walker.move(rabbit-Vector3::UNIT_X,Vector3::UNIT_X)-rabbit).length()<.3f)
+            throw std::runtime_error("Player walked through resting rabbit");
+        for (int i=0; i<65; ++i)
+        {
+            demo.tick(*world.level,.1f,StreetDemo::Action::None);
+            world.level->tick(.1f);
+            ctx.m_render_system->getSwapContext().getLogicSwapData().m_game_object_resource_desc.reset();
+            for (auto& [name,p] : pets)
+            {
+                const float x = p.pose->getPosition().x;
+                p.walk |= x>p.x && p.anim->gait()>.9f;
+                p.run |= x<p.x && p.anim->gait()>1.9f;
+                p.x = x;
+            }
+        }
+        for (auto name : {"KitayamaCat","KitayamaDog","KitayamaFox"})
+            if (!pets.at(name).walk || !pets.at(name).run) throw std::runtime_error(name);
+        for (auto name : {"KitayamaRabbitWest","KitayamaRabbitEast"})
+            if (pets.at(name).anim->gait()>.1f || !pets.at(name).anim->poseRevision()) throw std::runtime_error(name);
+    }
+    auto& manager = *ctx.m_world_manager;
+    if (!manager.requestRoute("unknown") || manager.requestRoute("kitayama.enter"))
+        throw std::runtime_error("Only the first request should be queued");
+    manager.applyPendingRoute();
+    if (manager.getCurrentActiveLevel().lock()!=world.level) throw std::runtime_error("Invalid route replaced level");
+    for (bool inner : {false, true})
+    {
+        if (inner && !ctx.m_world_manager->switchLevel("asset/level/kitayama_inner.level.json"))
+            throw std::runtime_error("Cannot enter inner Kitayama");
+        auto level = ctx.m_world_manager->getCurrentActiveLevel().lock();
+        if (inner)
+            for (const auto& [id,obj] : level->getAllGObjects())
+                if (obj->getName()!="Ritsu" && obj->tryGetComponent(AnimationComponent))
+                    throw std::runtime_error("Surface animals leaked into inner world");
+        auto player = level->getCurrentActiveCharacter().lock();
+        auto* motor = player->getObject().lock()->tryGetComponent(MotorComponent);
+        const auto start = player->getPosition();
+        const float hall = inner ? 2.f : 11.f;
+        if (inner && (start-Vector3(-8,-9,0)).length()>.01f) throw std::runtime_error("Wrong inner spawn");
+        auto tick = [&] {
+            level->tick(1.f/30);
+            ctx.m_render_system->getSwapContext().getLogicSwapData().m_game_object_resource_desc.reset();
+        };
+        tick();
+        // Mix beyond the 85.7 s theme so short effects cannot mask a stopped loop.
+        float samples[2 * 4800];
+        double energy = 0;
+        for (int block = 0; block < (inner ? 20 : 880); ++block)
+        {
+            if (!ctx.m_audio_system->mix(samples, 4800)) throw std::runtime_error("Offline mix failed");
+            if (block >= (inner ? 10 : 870))
+                for (float sample : samples) energy += sample * sample;
+        }
+        if (inner ? energy > .001 : energy < 1)
+            throw std::runtime_error(inner ? "Surface music leaked into inner world" : "Missing shrine music after loop");
+        for (bool leave : {false, true})
+        {
+            const int key = leave ? GLFW_KEY_S : GLFW_KEY_W;
+            const float target = leave ? hall-6.f : hall;
+            ctx.m_input_system->onKey(key,0,GLFW_PRESS,0);
+            for (int i=0; i<450; ++i)
+            {
+                const auto pos=player->getPosition();
+                if (leave ? pos.y<=target : pos.y>=target) break;
+                tick();
+                if (!motor->isGrounded() || std::abs(pos.z-player->getPosition().z)>.04f)
+                    throw std::runtime_error("Lost footing on shrine stairs");
+            }
+            ctx.m_input_system->onKey(key,0,GLFW_RELEASE,0);
+            for (int i=0; i<15; ++i) tick();
+            const auto p=player->getPosition();
+            if (std::abs(p.x-start.x)>.05f || std::abs(p.y-target)>.35f || std::abs(p.z-(leave ? 0.f : .72f))>.015f)
+                throw std::runtime_error(level->getLevelResUrl()+" blocked: "+std::to_string(p.y)+", "+std::to_string(p.z));
+        }
+        std::cout << level->getLevelResUrl() << ": walked from spawn into hall and back outside\n";
+    }
+
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / ("route-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directory(dir);
+    const auto routes = dir / "routes.json", copy = dir / "copy.level.json";
+    Json source;
+    if (!ctx.m_asset_manager->loadJson("asset/level/kitayama.level.json",source))
+        throw std::runtime_error("Cannot read fixture");
+    auto fields = source.object_items();
+    fields["routes_url"] = routes.string();
+    if (!AssetManager::writeJson(copy,Json(std::move(fields)).dump()) || !manager.switchLevel(copy.string()))
+        throw std::runtime_error("Cannot load renamed map");
+    const auto original = manager.getCurrentActiveLevel().lock();
+    const auto submit = [&](const char* json) {
+        if (!AssetManager::writeJson(routes,json) || !manager.requestRoute("test") ||
+            manager.getCurrentActiveLevel().lock()!=original)
+            throw std::runtime_error("Route must be deferred");
+        manager.applyPendingRoute();
+    };
+    submit(R"({"test":{"level":"asset/level/missing.level.json"}})");
+    if (manager.getCurrentActiveLevel().lock()!=original || original->getCurrentActiveCharacter().expired())
+        throw std::runtime_error("Broken destination unloaded source");
+    submit(R"({"test":{"level":"asset/level/kitayama_inner.level.json"}})");
+    const auto destination = manager.getCurrentActiveLevel().lock();
+    if (destination->getLevelResUrl()!="asset/level/kitayama_inner.level.json" || !manager.requestRoute("test") ||
+        !manager.switchLevel(copy.string())) throw std::runtime_error("Updated route not applied");
+    manager.applyPendingRoute();
+    if (manager.getCurrentActiveLevel().lock()->getLevelResUrl()!=copy.string())
+        throw std::runtime_error("Stale request survived a host switch");
+    fs::remove_all(dir);
+}

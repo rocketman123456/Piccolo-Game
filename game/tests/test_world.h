@@ -24,7 +24,7 @@ namespace Narusaka::Tests
         std::shared_ptr<Piccolo::Character> player;
         std::shared_ptr<Piccolo::PhysicsScene> scene;
 
-        explicit TestWorld(const char* config)
+        explicit TestWorld(const char* config, Piccolo::Vector3 spawn = Piccolo::Vector3::ZERO)
         {
             using namespace Piccolo;
             Reflection::TypeMetaRegister::metaRegister();
@@ -47,7 +47,7 @@ namespace Narusaka::Tests
             player = level->getCurrentActiveCharacter().lock();
             scene = level->getPhysicsScene().lock();
             if (!player || !scene || !player->getObject().lock() || player->getObject().lock()->getName() != "Ritsu" ||
-                player->getPosition().squaredLength() > 0.001f)
+                (player->getPosition()-spawn).squaredLength() > 0.001f)
                 throw std::runtime_error("Unexpected player or spawn");
         }
 

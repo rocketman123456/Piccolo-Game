@@ -12,12 +12,15 @@ namespace Narusaka
     class PersonEditor final : public Piccolo::EditorAssetTool
     {
     public:
-        explicit PersonEditor(std::filesystem::path root) : project(std::move(root)) {}
-        const char* title() const override { return "Character Studio"; }
-        const char* assetType() const override { return "person"; }
+        enum class Kind { Person, Animal };
+        explicit PersonEditor(std::filesystem::path root, Kind kind = Kind::Person) :
+            project(std::move(root)), animal(kind == Kind::Animal) {}
+        const char* title() const override { return animal ? "Animal Studio" : "Character Studio"; }
+        const char* assetType() const override { return animal ? "animal" : "person"; }
         const char* publishMessage() const override
         {
-            return "Character published. Linked instances refresh automatically.";
+            return animal ? "Animal published. Linked instances refresh automatically." :
+                            "Character published. Linked instances refresh automatically.";
         }
         bool supports(const Piccolo::GObject& object) const override;
         void openAsset(const std::string& path) override;
@@ -44,6 +47,9 @@ namespace Narusaka
         const char* label(const Json& value) const;
 
         const std::filesystem::path project;
+        const bool animal;
+        const char* folder() const { return animal ? "animals" : "people"; }
+        const char* subject() const { return animal ? "动物" : "人物"; }
         struct Edit
         {
             std::string key;

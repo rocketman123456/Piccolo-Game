@@ -1,10 +1,54 @@
 {
-  "buildings":{
-    "cottage":{"height":3.14,"wall":"cream","roof":"tile","sign":""},
-    "townhouse":{"height":5.15,"wall":"cream","roof":"tile","sign":""},
-    "market":{"height":5.15,"wall":"cream","roof":"tile","sign":"鳴坂商店"},
-    "cafe":{"height":3.14,"wall":"mint","roof":"clay","sign":"喫茶"}
+  "environment":{
+    "KitayamaCedar0":{"height":6,"radius":1.32,"layers":4,"trunk":"beam","foliage":"pine","accent":"leaf","wind":0.14},
+    "KitayamaCedar1":{"height":9,"radius":1.98,"layers":4,"trunk":"beam","foliage":"pine","accent":"leaf","wind":0.14},
+    "KitayamaCedar2":{"height":12,"radius":2.64,"layers":4,"trunk":"beam","foliage":"pine","accent":"leaf","wind":0.14},
+    "MarketBlossoms":{"height":4.7,"radius":0.98,"trunk":"beam","foliage":"pink","accent":"cream","wind":0.15},
+    "StreetTree":{"height":4,"radius":1.36,"trunk":"wood","foliage":"leaf","shade":"pine","accent":"lime","wind":0.336},
+    "KitayamaMeadows":{"ground":"leaf","height":0.69,"foliage":"grass","accent":"lime","shade":"pine","wind":0.09},
+    "KitayamaPlotStone":{"ground":"leaf","rock":"road","pebble":"stone","radius":0.55},
+    "KitayamaPlotBranch":{"ground":"leaf","trunk":"beam","twig":"cedar","tip":"wood"},
+    "KitayamaPlotStump":{"ground":"leaf","trunk":"beam","cut":"cedar","height":0.62},
+    "KitayamaPlotSod":{"ground":"grass","fleck":"grass"},
+    "KitayamaPlotSoil":{"ground":"cedar","fleck":"wood"}
   },
+  "buildings":{
+    "cottage":{"floors":1,"width":7.6,"depth":11.6,"wall":"cream","roof":"tile","sign":""},
+    "townhouse":{"floors":2,"width":7.6,"depth":11.6,"wall":"cream","roof":"tile","sign":""},
+    "market":{"floors":3,"width":7.6,"depth":11.6,"wall":"cream","roof":"tile","sign":"鳴坂商店"},
+    "cafe":{"floors":2,"width":7.6,"depth":11.6,"wall":"mint","roof":"clay","sign":"喫茶"},
+    "apartments":{"floors":4,"width":7.6,"depth":11.6,"wall":"chalk","roof":"tile","sign":""},
+    "bookshop":{"floors":5,"width":7.6,"depth":11.6,"wall":"chalk","roof":"clay","sign":"本屋"}
+  },
+  "shops":[
+    {"floors":2,"wall":"cream","roof":"tile","storey":3.2,"panes":3,"trim":"brownCloth"},
+    {"floors":4,"wall":"chalk","roof":"tile","storey":3.2,"panes":3,"trim":"greenCloth"},
+    {"floors":3,"wall":"mint","roof":"tile","storey":3.2,"panes":3,"trim":"blueCloth"},
+    {"floors":2,"wall":"cream","roof":"tile","storey":3.2,"panes":3,"trim":"redCloth"},
+    {"floors":1,"wall":"mint","roof":"tile","storey":3.2,"panes":3,"trim":"brownCloth"},
+    {"floors":2,"wall":"chalk","roof":"tile","storey":3.2,"panes":3,"trim":"blueCloth"},
+    {"floors":1,"wall":"cream","roof":"tile","storey":3.2,"panes":3,"trim":"greenCloth"},
+    {"floors":3,"wall":"chalk","roof":"tile","storey":3.2,"panes":3,"trim":"redCloth"}
+  ],
+  "stalls":[
+    {"trim":"greenCloth","post":"beam","striped":true},
+    {"trim":"blueCloth","post":"beam","striped":true},
+    {"trim":"brownCloth","post":"beam","striped":true},
+    {"trim":"redCloth","post":"beam","striped":true},
+    {"trim":"blueCloth","post":"beam","striped":true},
+    {"trim":"greenCloth","post":"beam","striped":true}
+  ],
+  "quay":[
+    {"trim":"redCloth","post":"beam","striped":true},
+    {"trim":"blueCloth","post":"beam","striped":true},
+    {"trim":"greenCloth","post":"beam","striped":true},
+    {"trim":"redCloth","post":"beam","striped":true},
+    {"trim":"blueCloth","post":"beam","striped":true},
+    {"trim":"greenCloth","post":"beam","striped":true},
+    {"trim":"redCloth","post":"beam","striped":true}
+  ],
+  "landmarks":{"shrine":{"wall":"wood","roof":"tile"},"tower":{"wall":"chalk","roof":"red"}},
+  "kitayama":{"Ruin":{"wall":"wood","roof":"tile"},"Hall":{"wall":"clay","roof":"tile"}},
   "groups":{
     "street_piano":[
       {"asset":"Piano","trigger":{"id":"$id.play","radius":2.1,"prompt":"Play  /  Street piano"}},

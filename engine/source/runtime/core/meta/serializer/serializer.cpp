@@ -4,6 +4,10 @@
 
 namespace Piccolo
 {
+    // Shared by every arithmetic overload: values must be finite, inside the
+    // target type's range, and integral when the target is integral. This is
+    // the single funnel that rejects NaN/inf and truncating conversions, so
+    // asset files cannot smuggle out-of-range numbers into engine state.
     template<typename T>
     static T readNumber(const Json& value)
     {

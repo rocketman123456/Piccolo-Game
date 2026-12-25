@@ -64,6 +64,7 @@ namespace Piccolo
                     edge.dstStageMask |= to.stages;
                     edge.srcAccessMask |= from.mask;
                     edge.dstAccessMask |= to.mask;
+                    // A merged edge is region-local only if every access pair is local.
                     edge.dependencyFlags &= flags;
                     return;
                 }
@@ -96,6 +97,7 @@ namespace Piccolo
                 if (image.writer.pass == unused || m_passes[image.writer.pass].id != in.writer)
                     throw std::invalid_argument("Render pass reads an unwritten or overwritten image");
 
+                // Subpasses that skip a live attachment must still preserve its pixels.
                 for (uint32_t j = image.last_use + 1; j < i; ++j)
                     m_bindings[j].preserve.push_back(slot);
                 image.last_use = i;
@@ -153,6 +155,7 @@ namespace Piccolo
                 load[slot] = false;
                 if (image.writer.pass != unused)
                     depend(image.writer, access);
+                // Reusing the slot must wait for every reader of the old version, not just its writer.
                 for (const auto& reader : image.readers)
                     depend(reader, access);
                 image.writer = access;
@@ -182,6 +185,13 @@ namespace Piccolo
             m_stored[target.attachment] = true;
         }
 
+        compactAttachments();
+    }
+
+    void RenderGraph::compactAttachments()
+    {
+        // Keep usage and store policy keyed by logical slot. Only Vulkan bindings need dense indices.
+        const auto attachment_count = m_usage.size();
         std::vector<uint32_t> index(attachment_count, unused);
         for (uint32_t slot = 0; slot < attachment_count; ++slot)
         {

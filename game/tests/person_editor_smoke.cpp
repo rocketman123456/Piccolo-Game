@@ -1,4 +1,5 @@
 #include "person_editor.h"
+#include "editor_job.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/render/render_resource_base.h"
 #include "runtime/resource/asset_manager/asset_manager.h"
@@ -79,6 +80,7 @@ int main(int argc, char** argv)
     fs::copy(game / "tools", root / "tools", fs::copy_options::recursive);
     fs::copy(game / "data", root / "data", fs::copy_options::recursive);
     fs::copy(game / "asset/people", root / "asset/people", fs::copy_options::recursive);
+    fs::copy(game / "asset/animals", root / "asset/animals", fs::copy_options::recursive);
     const fs::path player = "asset/objects/narusaka/Ritsu.object.json";
     fs::copy_file(game / player, root / player);
     const fs::path rig = "asset/objects/narusaka";
@@ -86,7 +88,8 @@ int main(int argc, char** argv)
     for (const auto& entry : fs::directory_iterator(game / rig))
     {
         const auto& path = entry.path();
-        if (path.stem().extension() == ".animation_clip" || path.filename().string().find("Ritsu.skeleton") == 0)
+        if (path.stem().extension() == ".animation_clip" || path.filename().string().find("Ritsu.skeleton") == 0 ||
+            path.filename().string().find("Quadruped.skeleton") == 0)
         {
             fs::copy_file(path, root / rig / path.filename());
             fs::copy_file(path, root / "runtime" / rig / path.filename());
@@ -121,6 +124,7 @@ int main(int argc, char** argv)
     io.Fonts->GetTexDataAsRGBA32(&pixels,&w,&h);
     checkOcclusion(root / rig);
     Narusaka::PersonEditor panel(root);
+    Narusaka::PersonEditor animals(root, Narusaka::PersonEditor::Kind::Animal);
     bool published = false;
     auto frame = [&] {
         ImGui::NewFrame();
@@ -129,6 +133,7 @@ int main(int argc, char** argv)
         ImGui::Begin("Scene");
         ImGui::End();
         published |= panel.draw(dock);
+        published |= animals.draw(dock);
         if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
             throw std::runtime_error("Unexpected popup while editing a person");
         ImGui::Render();
@@ -272,6 +277,49 @@ int main(int argc, char** argv)
     frame();
     frame();
     if (panel.visible() || studio->Active) throw std::runtime_error("Window menu did not close Character Studio");
+    io.DisplaySize = {760, 540};
+    published = false;
+    animals.openAsset("asset/objects/narusaka/Dog.object.json");
+    frame();
+    frame();
+    frame();
+    studio = ImGui::FindWindowByName("Animal Studio");
+    if (!studio || !studio->DockTabIsVisible || !animals.previewReady())
+        throw std::runtime_error("Animal Studio failed to preview a market dog");
+    model = child(studio, "##model");
+    for (auto slot : {"行走", "跑步", "待机"})
+    {
+        activate(model, slot);
+        const auto pose = modelSignature();
+        for (int i = 0; i < 4; ++i) frame();
+        if (pose == modelSignature() || animals.dirty()) throw std::runtime_error("Animal motion stopped");
+    }
+    const auto catalog = Narusaka::readAssetJson(root / "data/animals.json");
+    const auto dog = Narusaka::readAssetJson(root / "asset/animals/Dog.animal.json");
+    const auto& patterns = catalog["options"]["pattern"].array_items();
+    const auto& pattern = patterns.at(patterns.at(0) == dog["pattern"] ? 1 : 0);
+    activate(child(child(studio, "##look"), "##fields"), catalog["labels"][pattern.string_value()].string_value().c_str());
+    if (!animals.dirty() || !animals.previewReady()) throw std::runtime_error("Cannot edit the dog coat");
+    activate(studio, "撤销");
+    if (animals.dirty()) throw std::runtime_error("Animal coat undo failed");
+    ImGui::ActivateItemByID(studio->GetID("##name"));
+    frame();
+    io.AddInputCharactersUTF8("Puppy");
+    frame();
+    ImGui::ClearActiveID();
+    activate(studio, "撤销");
+    if (animals.dirty()) throw std::runtime_error("Animal undo failed");
+    activate(studio, "重做");
+    activate(child(child(studio, "##look"), "##fields"), catalog["labels"][pattern.string_value()].string_value().c_str());
+    activate(studio, "###publish");
+    if (!published || animals.dirty() || !fs::exists(root / "runtime/asset/objects/narusaka/Puppy.mesh_bind.json"))
+        throw std::runtime_error("Animal Save As failed");
+    const auto puppy = Narusaka::readAssetJson(root / "asset/animals/Puppy.animal.json");
+    if (puppy["species"] != "dog" || puppy["pattern"] != pattern)
+        throw std::runtime_error("Animal Save As lost species or pattern");
+    animals.openAsset("asset/animals/Puppy.animal.json");
+    frame();
+    if (!animals.previewReady()) throw std::runtime_error("Published animal cannot be reopened");
     ImGui::DestroyContext();
     fs::remove_all(root);
 }

@@ -16,7 +16,7 @@
     {"prefab":"cottage","x":25,"overrides":{"wall":"chalk","roof":"clay","sign":"牛乳"}},
     {"prefab":"townhouse","x":35,"overrides":{"wall":"mint"}},
     ["lane",45],
-    {"prefab":"townhouse","x":55,"overrides":{"wall":"chalk","roof":"clay","sign":"本屋"}},
+    {"prefab":"bookshop","x":55},
     ["lane",65],
     {"prefab":"cafe","x":75},
     {"prefab":"townhouse","x":85},
@@ -31,7 +31,7 @@
     {"prefab":"townhouse","x":45,"overrides":{"wall":"chalk","roof":"clay","sign":"潮風食堂"}},
     ["lane",55],
     {"prefab":"cottage","x":65,"overrides":{"sign":"パン"}},
-    {"prefab":"townhouse","x":75,"overrides":{"wall":"chalk"}},
+    {"prefab":"apartments","x":75},
     ["lane",85],
     {"prefab":"cottage","x":95,"overrides":{"wall":"mint","roof":"clay","sign":"魚屋"}}
   ],

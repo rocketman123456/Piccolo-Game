@@ -1,63 +1,26 @@
 #include "person_editor.h"
+#include "editor_job.h"
 #include "runtime/function/framework/component/animation/animation_component.h"
 #include "runtime/function/framework/object/object.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/resource/asset_manager/asset_manager.h"
-#include "runtime/resource/config_manager/config_manager.h"
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <algorithm>
-#include <chrono>
 #include <cstdio>
-#include <filesystem>
-#include <fstream>
-#ifdef _WIN32
-#include <process.h>
-#else
-#include <spawn.h>
-#include <sys/wait.h>
-extern char** environ;
-#endif
 
 namespace Narusaka
 {
     namespace fs = std::filesystem;
-    namespace
-    {
-
-        Json read(const fs::path& path)
-        {
-            std::ifstream input(path);
-            std::string error;
-            return Json::parse(std::string(std::istreambuf_iterator<char>(input), {}), error);
-        }
-
-        bool compile(const fs::path& project, const fs::path& job)
-        {
-#ifdef PICCOLO_PERSON_PYTHON
-            const fs::path python = PICCOLO_PERSON_PYTHON;
-#else
-            const fs::path python = "python3";
-#endif
-            const auto script = project / "tools/character_asset.py";
-#ifdef _WIN32
-            return _wspawnlp(_P_WAIT, python.c_str(), python.c_str(), L"-B", script.c_str(), job.c_str(), nullptr) == 0;
-#else
-            std::string program = python.string(), tool = script.string(), folder = job.string(), flag = "-B";
-            char* args[] = {program.data(), flag.data(), tool.data(), folder.data(), nullptr};
-            pid_t pid;
-            if (posix_spawnp(&pid, program.c_str(), nullptr, nullptr, args, environ) != 0)
-                return false;
-            int status;
-            return waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
-#endif
-        }
-
-    } // namespace
 
     bool PersonEditor::supports(const Piccolo::GObject& object) const
     {
-        return object.tryGetComponentConst(Piccolo::AnimationComponent) != nullptr;
+        const auto* animation = object.tryGetComponentConst(Piccolo::AnimationComponent);
+        if (!animation) return false;
+        const auto& ref = animation->resource().skeleton_file_path;
+        const auto& assets = Piccolo::g_runtime_global_context.m_asset_manager;
+        const auto* record = assets ? assets->registry().resolve(ref) : nullptr;
+        return animal == ((record ? record->path : ref) == "asset/objects/narusaka/Quadruped.skeleton.json");
     }
 
     void PersonEditor::openAsset(const std::string& path)
@@ -65,17 +28,18 @@ namespace Narusaka
         m_visible = m_focus = true;
         if (dirty())
         {
-            m_status="请先保存或重置当前人物，再切换资产。";
+            m_status="请先保存或重置当前草稿，再切换资产。";
             return;
         }
         m_assets.clear();
-        m_catalog = read(project / "data/people.json");
+        m_catalog = readAssetJson(project / "data" / (std::string(folder()) + ".json"));
         std::error_code ec;
-        fs::directory_iterator entry(project / "asset/people", ec), end;
+        const std::string suffix = std::string(".") + assetType();
+        fs::directory_iterator entry(project / "asset" / folder(), ec), end;
         for (; !ec && entry != end; entry.increment(ec))
         {
             const auto& path = entry->path();
-            if (path.extension() == ".json" && path.stem().extension() == ".person")
+            if (path.extension() == ".json" && path.stem().extension() == suffix)
                 m_assets.push_back(path.stem().stem().string());
         }
         std::sort(m_assets.begin(), m_assets.end());
@@ -83,7 +47,7 @@ namespace Narusaka
         const auto* record = assets ? assets->registry().resolve(path) : nullptr;
         auto name = fs::path(record ? record->path : path).stem().stem().string();
         if (!std::binary_search(m_assets.begin(), m_assets.end(), name))
-            name = "Ritsu";
+            name = animal ? "Cat" : "Ritsu";
         load(name);
     }
 
@@ -94,7 +58,7 @@ namespace Narusaka
         m_status.clear();
         m_source = name;
         std::snprintf(m_name, sizeof(m_name), "%s", name.c_str());
-        m_look = read(project / "asset/people" / (name + ".person.json")).object_items();
+        m_look = readAssetJson(project / "asset" / folder() / (name + "." + assetType() + ".json")).object_items();
         m_motion_dirty = true;
         if (m_section>=m_catalog["panels"].array_items().size()) m_section=0;
         m_preview.focusHead(m_catalog["panels"][m_section]["head"].bool_value());
@@ -103,25 +67,9 @@ namespace Narusaka
 
     Json PersonEditor::run(const char* action)
     {
-        m_error.clear();
-        const auto& config = *Piccolo::g_runtime_global_context.m_config_manager;
-        const auto& runtime = config.getAssetFolder();
-        const Json request = Json::object {{"action",action},{"look",m_look},{"source",m_source},
-                                          {"name",m_name},{"runtime",runtime.generic_string()},{"motion",m_motion_dirty}};
-        std::error_code ec;
-        auto job = fs::temp_directory_path(ec) /
-                   ("piccolo-person-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-        if (ec || !fs::create_directory(job, ec))
-        {
-            m_error = "无法创建临时目录";
-            return {};
-        }
-        Json result;
-        if (Piccolo::AssetManager::writeJson(job / "request.json", request.dump()) && compile(project,job))
-            result = read(job / "result.json");
-        fs::remove_all(job,ec);
-        m_error = result.is_object() ? result["error"].string_value() : "无法生成人物，请检查 Python 3 和项目工具路径。";
-        return result;
+        return runEditorJob(project / "tools/character_asset.py",
+                            {{"type",assetType()},{"action",action},{"look",m_look},{"source",m_source},{"name",m_name},
+                             {"motion",m_motion_dirty}}, m_error);
     }
 
     void PersonEditor::preview()
@@ -134,7 +82,7 @@ namespace Narusaka
         {
             if (!m_preview.load(result))
             {
-                m_error = "人物模型或动作数据无效";
+                m_error = "模型或动作数据无效";
                 return;
             }
             if (m_motion_dirty)
@@ -150,7 +98,7 @@ namespace Narusaka
     void PersonEditor::focusDraft()
     {
         m_visible = m_focus = m_discard = true;
-        m_status="人物有未保存的修改，请先保存或放弃更改。";
+        m_status="有未保存的修改，请先保存或放弃更改。";
     }
 
     bool PersonEditor::draw(unsigned int dock)
@@ -204,7 +152,7 @@ namespace Narusaka
         const float field = narrow ? std::max(70.f, width - 134.f) :
                                      std::min(170.f, (width - (one_row ? 325.f : 226.f)) * .5f);
         ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted("人物资产");
+        ImGui::Text("%s资产", subject());
         ImGui::SameLine();
         ImGui::SetNextItemWidth(field);
         ImGui::BeginDisabled(dirty());
@@ -259,7 +207,7 @@ namespace Narusaka
         else if (!m_status.empty())
             ImGui::TextColored({.43f,.92f,.79f,1},"%s",m_status.c_str());
         else
-            ImGui::TextDisabled("%s", m_source == m_name ? "更新所有共用场景。修改名称可另存人物。" :
+            ImGui::TextDisabled("%s", m_source == m_name ? "更新所有共用场景。修改名称可另存资产。" :
                                                           "英文开头，可含数字和下划线，不覆盖已有资产。");
         ImGui::PopTextWrapPos();
         ImGui::BeginDisabled(!dirty() || !m_name[0] || !m_preview.ready() || m_pending);
@@ -272,7 +220,7 @@ namespace Narusaka
                 std::sort(m_assets.begin(),m_assets.end());
             }
             m_source=m_name;
-            m_status="已发布  /  "+m_source+".person.json   +   "+m_source+".object.json";
+            m_status="已发布  /  "+m_source+"."+assetType()+".json   +   "+m_source+".object.json";
             published=true;
             m_history.markSaved();
             m_discard=false;

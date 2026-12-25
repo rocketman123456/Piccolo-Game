@@ -4,6 +4,8 @@
 #include "runtime/function/framework/component/motor/motor_component.h"
 #include "runtime/function/framework/component/transform/transform_component.h"
 #include "runtime/function/render/render_camera.h"
+#include "runtime/function/story/story_asset.h"
+#include "runtime/resource/asset_manager/asset_manager.h"
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -14,7 +16,8 @@ using namespace Piccolo;
 int main(int argc, char** argv)
 {
     const bool periods = argc == 3 && std::string(argv[2]) == "--market-times";
-    if (argc != 2 && !periods && !(argc == 3 && std::string(argv[2]) == "--market"))
+    const bool kitayama = argc == 3 && std::string(argv[2]) == "--kitayama";
+    if (argc != 2 && !periods && !kitayama && !(argc == 3 && std::string(argv[2]) == "--market"))
         return 1;
     PiccoloEngine engine;
     Narusaka::GameUI ui;
@@ -34,6 +37,111 @@ int main(int argc, char** argv)
     ui.initialize({ctx.m_window_system, ctx.m_render_system});
     ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
     ui.game.attach(engine);
+    const auto upperRoom = [&] {
+        Json story, map;
+        std::string error;
+        const auto level=ctx.m_world_manager->getCurrentActiveLevel().lock();
+        if (!loadStoryAsset(level->getStoryUrl(),story,error)) throw std::runtime_error(error);
+        if (!ctx.m_asset_manager->loadJson(story["minimap"].string_value(),map)) throw std::runtime_error("Missing map");
+        const auto& buildings=map["buildings"].array_items();
+        auto tower=std::max_element(buildings.begin(),buildings.end(),[](const Json& a,const Json& b) {
+            return a["floors"].int_value()<b["floors"].int_value();
+        });
+        if (tower==buildings.end() || (*tower)["floors"].int_value()<2) throw std::runtime_error("No upper room");
+        const auto& b=*tower;
+        const auto xy=[](const Json& p) { return Vector3(float(p[0].number_value()),float(p[1].number_value()),0); };
+        const auto back=xy(b["front"])+xy(b["inward"])*float(b["stair_end"].number_value()+.8);
+        return back+xy(b["right"])*float(b["stair_x"].number_value())+
+               Vector3::UNIT_Z*float((b["floors"].int_value()-1)*b["storey"].number_value());
+    };
+    if (kitayama)
+    {
+        ctx.m_window_system->setFocusMode(true);
+        engine.initialize();
+        auto frames = [&](const char* expected) {
+            for (int i = 0; i < 6; ++i)
+                if (!engine.tickOneFrame(1.f/60.f)) throw std::runtime_error("Kitayama frame failed");
+            auto level = ctx.m_world_manager->getCurrentActiveLevel().lock();
+            if (!level || level->getLevelResUrl() != expected || level->getCurrentActiveCharacter().expired())
+                throw std::runtime_error(std::string("Expected playable level: ") + expected);
+        };
+        auto cross = [&](Vector3 p) {
+            auto level = ctx.m_world_manager->getCurrentActiveLevel().lock();
+            auto player = level->getCurrentActiveCharacter().lock();
+            auto object = player->getObject().lock();
+            player->setPosition(p);
+            object->tryGetComponent(TransformComponent)->setPosition(p);
+            object->tryGetComponent(MotorComponent)->resetMotion(p);
+            ctx.m_input_system->onKey(GLFW_KEY_E, 0, GLFW_PRESS, 0);
+            ctx.m_input_system->onKey(GLFW_KEY_E, 0, GLFW_RELEASE, 0);
+        };
+        auto press = [&](int code) {
+            key(window,code,0,GLFW_PRESS,0);
+            key(window,code,0,GLFW_RELEASE,0);
+            for (int i=0; i<2; ++i)
+                if (!engine.tickOneFrame(1.f/60.f)) throw std::runtime_error("Kitayama preview failed");
+        };
+        frames("asset/level/kitayama.level.json");
+        cross({-1.85f,-6,0});
+        press(GLFW_KEY_T);
+        if (!ui.game.talking()) throw std::runtime_error("Animal dialogue did not open");
+        press(GLFW_KEY_ENTER);
+        if (ui.game.talking()) throw std::runtime_error("Animal dialogue did not close");
+        press(GLFW_KEY_M);
+        press(GLFW_KEY_M);
+        for (int i=0; i<8; ++i) press(GLFW_KEY_RIGHT_BRACKET);
+        press(GLFW_KEY_RIGHT_BRACKET);
+        press(GLFW_KEY_LEFT_BRACKET);
+        press(GLFW_KEY_F4);
+        press(GLFW_KEY_LEFT_BRACKET);
+        press(GLFW_KEY_N);
+        cross({-2.45f,3,0});
+        frames("asset/level/kitayama.level.json");
+        cross({12,9,0});
+        frames("asset/level/kitayama_inner.level.json");
+        const auto inner = ctx.m_world_manager->gameState();
+        if (!inner || !inner->hasClue("kitayama.roster") || inner->dateTime() != "1996-04-06 15:36")
+            throw std::runtime_error("Lost progress or changed the clock during lighting preview");
+        press(GLFW_KEY_M);
+        press(GLFW_KEY_RIGHT_BRACKET);
+        cross({-8,-12,0});
+        frames("asset/level/kitayama.level.json");
+        cross({-1.85f,-6,0});
+        press(GLFW_KEY_T);
+        auto returned = ctx.m_world_manager->gameState();
+        if (!returned || !ui.game.talking() || returned->dialogueSource() != StoryRuntime::Interaction::Special)
+            throw std::runtime_error("Missing cross-map dialogue");
+        press(GLFW_KEY_ENTER);
+        if (returned->flags().at("roster_echo").bool_value() || returned->signal("script","kitayama.return"))
+            throw std::runtime_error("Return event repeated");
+        for (int i=0;i<3;++i) press(GLFW_KEY_N);
+        press(GLFW_KEY_M);
+        press(GLFW_KEY_M);
+        cross({-7.2f,4.1f,0});
+        frames("asset/level/kitayama.level.json");
+        press(GLFW_KEY_N);
+        cross({6.6f,5.45f,0});
+        frames("asset/level/kitayama.level.json");
+        for (int i=0;i<3;++i) press(GLFW_KEY_N);
+        g_is_editor_mode = true;
+        auto camera = ctx.m_render_system->getRenderCamera();
+        camera->setCurrentCameraType(RenderCameraType::Editor);
+        camera->lookAt({-7,-32,30},{0,-4,0},Vector3::UNIT_Z);
+        frames("asset/level/kitayama.level.json");
+        camera.reset();
+        if (ctx.m_world_manager->gameState()) throw std::runtime_error("State exposed outside play");
+        g_is_editor_mode = false;
+        frames("asset/level/kitayama.level.json");
+        auto fresh = ctx.m_world_manager->gameState();
+        if (!fresh || fresh->hasClue("kitayama.roster")) throw std::runtime_error("Stale playtest progress");
+        fresh->inspect("kitayama.roster");
+        if (!ctx.m_world_manager->reloadCurrentLevel()) throw std::runtime_error("Reload failed");
+        frames("asset/level/kitayama.level.json");
+        if (!ctx.m_world_manager->gameState()->hasClue("kitayama.roster")) throw std::runtime_error("Reload lost progress");
+        engine.clear();
+        engine.shutdownEngine();
+        return 0;
+    }
     if (periods)
     {
         engine.initialize();
@@ -55,6 +163,9 @@ int main(int argc, char** argv)
         for (int i=0; i<8; ++i)
         {
             const auto lights = select(GLFW_KEY_RIGHT_BRACKET);
+            const auto stats = ctx.m_render_system->pointLightStats();
+            if (i == 6 && (!stats.requested || stats.allocated != stats.requested))
+                throw std::runtime_error("Visible night market lanterns missing shadow maps");
             if ((lights > 0) != (i == 0 || i >= 5))
                 throw std::runtime_error("Wrong stall lighting at period " + std::to_string(i));
         }
@@ -88,7 +199,13 @@ int main(int argc, char** argv)
             }
             if (frame == 42)
                 ctx.m_render_system->getRenderCamera()->lookAt({39.53f,24.52f,1.62f},{37.4f,27.65f,1.22f},Vector3::UNIT_Z);
-            if (!engine.tickOneFrame(1.f/60.f)) throw std::runtime_error("Market frame failed");
+            if (frame == 45)
+            {
+                const auto landing=upperRoom();
+                ctx.m_render_system->getRenderCamera()->lookAt(landing+Vector3(0,0,1.6f),landing+Vector3(-2,5,0),Vector3::UNIT_Z);
+            }
+            if (!engine.tickOneFrame(1.f/60.f) || glfwGetWindowAttrib(window, GLFW_VISIBLE) ||
+                glfwGetWindowAttrib(window, GLFW_FOCUSED)) throw std::runtime_error("Hidden market frame failed");
         }
         engine.clear();
         engine.shutdownEngine();
@@ -153,7 +270,8 @@ int main(int argc, char** argv)
             break;
         auto level = ctx.m_world_manager->getCurrentActiveLevel().lock();
         auto player = level ? level->getCurrentActiveCharacter().lock() : nullptr;
-        if (!player || (frames >= 90 && ui.game.talking()) || (frames > 8 && !glfwGetWindowAttrib(window, GLFW_VISIBLE)) ||
+        if (!player || (frames >= 90 && ui.game.talking()) || glfwGetWindowAttrib(window, GLFW_VISIBLE) ||
+            glfwGetWindowAttrib(window, GLFW_FOCUSED) ||
             (frames == 219 && player->getPosition().x < 33.f) ||
             !std::isfinite(ctx.m_render_system->getRenderCamera()->position().squaredLength()))
             break;
@@ -176,7 +294,7 @@ int main(int argc, char** argv)
         object->tryGetComponent(MotorComponent)->resetMotion(player->getPosition());
         if (!engine.tickOneFrame(1.f/60.f))
             throw std::runtime_error("Could not stop for district views");
-        for (const auto& p : {Vector3(45,21,3.6f), Vector3(40,-21,-1.65f), Vector3(15,8,3.8f*3.6f/13.8f)})
+        for (const auto& p : {Vector3(45,21,3.6f), Vector3(40,-21,-1.65f), Vector3(15,8,3.8f*3.6f/13.8f), upperRoom()})
         {
             auto facing = Quaternion(Radian(p.y>0 ? 3.141593f : 1.570796f), Vector3::UNIT_Z);
             player->setRotation(facing);

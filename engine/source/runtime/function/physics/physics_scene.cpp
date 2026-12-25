@@ -32,6 +32,8 @@ namespace Piccolo
 {
     namespace
     {
+        // Scene-query layer policy: resident bodies are invisible to every cast unless a
+        // caller explicitly opts in via SweepFilter::WorldAndResidents (character movement).
         class QueryLayers final : public JPH::ObjectLayerFilter
         {
         public:
@@ -47,9 +49,10 @@ namespace Piccolo
 
     PhysicsScene::PhysicsScene(const Vector3& gravity)
     {
+        // The engine treats a raw BodyID sequence number as the body handle; both must agree on the invalid encoding.
         static_assert(s_invalid_rigidbody_id == JPH::BodyID::cInvalidBodyID);
 
-        // PhysicsSystem retains references to these stateless filters.
+        // PhysicsSystem retains references to these stateless filters, so they must outlive every scene.
         static const ObjectPairFilter object_filter;
         static const BroadPhaseFilter broad_phase_filter;
 
@@ -61,7 +64,7 @@ namespace Piccolo
                                          m_config.m_max_barrier_count,
                                          static_cast<int>(m_config.m_max_concurrent_job_count));
 
-        // 16M temp memory
+        // 16 MiB scratch arena reused by every collision step; sized for worst-frame contact data.
         m_physics.m_temp_allocator = new JPH::TempAllocatorImpl(16 * 1024 * 1024);
 
         m_physics.m_jolt_physics_system->Init(m_config.m_max_body_count,
@@ -71,7 +74,7 @@ namespace Piccolo
                                               *(m_physics.m_jolt_broad_phase_layer_interface),
                                               broad_phase_filter,
                                               object_filter);
-        // use the default setting
+        // PhysicsSettings defaults are tuned for typical simulations; do not override per scene.
         m_physics.m_jolt_physics_system->SetPhysicsSettings(JPH::PhysicsSettings());
 
         m_physics.m_jolt_physics_system->SetGravity(toVec3(gravity));
@@ -85,12 +88,27 @@ namespace Piccolo
         delete m_physics.m_temp_allocator;
         delete m_physics.m_jolt_broad_phase_layer_interface;
     }
+    void PhysicsScene::tick(float delta_time)
+    {
+        // Deferred removals land before the simulation step so no cast ever sees a destroyed handle.
+        for (uint32_t body_id : m_pending_remove_bodies)
+            removeRigidBodyNow(body_id);
+        m_pending_remove_bodies.clear();
+        // delta_time is advisory: Jolt runs a fixed step at m_update_frequency for determinism.
+        const float time_step = 1.f / m_config.m_update_frequency;
+        m_physics.m_jolt_physics_system->Update(time_step,
+                                                m_physics.m_collision_steps,
+                                                m_physics.m_temp_allocator,
+                                                m_physics.m_jolt_job_system);
+    }
 
     uint32_t PhysicsScene::createRigidBody(const Transform&             global_transform,
                                            const RigidBodyComponentRes& rigidbody_actor_res)
     {
         JPH::BodyInterface& body_interface = m_physics.m_jolt_physics_system->GetBodyInterface();
 
+        // Bake the object scale into each leaf shape and keep the compound unscaled: Jolt
+        // decomposes rotation only, so per-shape scale must be extracted here, not inherited.
         JPH::Ref<JPH::StaticCompoundShapeSettings> compound = new JPH::StaticCompoundShapeSettings;
         compound->mSubShapes.reserve(rigidbody_actor_res.m_shapes.size());
         const auto model = global_transform.getMatrix();
@@ -111,6 +129,7 @@ namespace Piccolo
             return JPH::BodyID::cInvalidBodyID;
         }
 
+        // World bodies are static, immovable collision geometry placed at authoring time.
         JPH::Body* jph_body = body_interface.CreateBody(JPH::BodyCreationSettings(compound,
                                                                                   toVec3(global_transform.m_position),
                                                                                   toQuat(global_transform.m_rotation),
@@ -124,6 +143,7 @@ namespace Piccolo
         }
 
         body_interface.AddBody(jph_body->GetID(), JPH::EActivation::Activate);
+        // Static bodies never move again; the revision only signals broadphase caches to rebuild.
         ++m_geometry_revision;
         LOG_INFO("Add Body: {}", jph_body->GetID().GetIndexAndSequenceNumber());
 
@@ -132,6 +152,7 @@ namespace Piccolo
 
     uint32_t PhysicsScene::acquireResident(size_t actor, const RigidBodyShape& shape, const Vector3& foot)
     {
+        // Reference-counted per actor: the first caller creates the body, later ones share it.
         if (auto it = m_residents.find(actor); it != m_residents.end())
         {
             ++it->second.owners;
@@ -139,6 +160,7 @@ namespace Piccolo
         }
         const auto& local = shape.m_local_transform;
         JPH::Ref<JPH::Shape> capsule = toShape(shape, local.m_scale);
+        // Kinematic so the simulation never integrates it; position is driven only by moveResident.
         const JPH::BodyCreationSettings settings(capsule, toVec3(foot + local.m_position), toQuat(local.m_rotation),
                                                   JPH::EMotionType::Kinematic, Layers::RESIDENT);
         auto& bodies = m_physics.m_jolt_physics_system->GetBodyInterface();
@@ -150,6 +172,7 @@ namespace Piccolo
 
     void PhysicsScene::moveResident(uint32_t body_id, const RigidBodyShape& shape, const Vector3& foot)
     {
+        // WhenChanged skips the broadphase write when the actor did not actually move.
         const auto& local = shape.m_local_transform;
         m_physics.m_jolt_physics_system->GetBodyInterface().SetPositionAndRotationWhenChanged(
             JPH::BodyID(body_id), toVec3(foot + local.m_position), toQuat(local.m_rotation), JPH::EActivation::DontActivate);
@@ -157,6 +180,7 @@ namespace Piccolo
 
     void PhysicsScene::releaseResident(size_t actor)
     {
+        // Only the last owner destroys the body; removeRigidBodyNow makes it vanish before this frame's casts.
         const auto it = m_residents.find(actor);
         if (--it->second.owners == 0)
         {
@@ -165,12 +189,14 @@ namespace Piccolo
         }
     }
 
+    // Deferred variant for destruction paths: the body stays queryable until the next tick.
     void PhysicsScene::removeRigidBody(uint32_t body_id) { m_pending_remove_bodies.push_back(body_id); }
 
     void PhysicsScene::updateRigidBodyGlobalTransform(uint32_t body_id, const Transform& global_transform)
     {
         JPH::BodyInterface& body_interface = m_physics.m_jolt_physics_system->GetBodyInterface();
 
+        // Broadphase must rebuild before the next query reads the moved bounds.
         ++m_geometry_revision;
         body_interface.SetPositionAndRotation(JPH::BodyID(body_id),
                                               toVec3(global_transform.m_position),
@@ -178,25 +204,15 @@ namespace Piccolo
                                               JPH::EActivation::Activate);
     }
 
+    // Immediate removal for edit paths: scale or layer changes must be visible to this frame's casts.
     void PhysicsScene::removeRigidBodyNow(uint32_t body_id)
     {
         JPH::BodyInterface& body_interface = m_physics.m_jolt_physics_system->GetBodyInterface();
         LOG_INFO("Remove Body {}", body_id)
+        // Remove before Destroy: Jolt requires the body to leave the broadphase first.
         body_interface.RemoveBody(JPH::BodyID(body_id));
         ++m_geometry_revision;
         body_interface.DestroyBody(JPH::BodyID(body_id));
-    }
-
-    void PhysicsScene::tick(float delta_time)
-    {
-        for (uint32_t body_id : m_pending_remove_bodies)
-            removeRigidBodyNow(body_id);
-        m_pending_remove_bodies.clear();
-        const float time_step = 1.f / m_config.m_update_frequency;
-        m_physics.m_jolt_physics_system->Update(time_step,
-                                                m_physics.m_collision_steps,
-                                                m_physics.m_temp_allocator,
-                                                m_physics.m_jolt_job_system);
     }
 
     bool PhysicsScene::raycast(Vector3                      ray_origin,
@@ -218,6 +234,7 @@ namespace Piccolo
         out_hits.resize(collector.mHits.size());
         if (out_hits.empty())
             return false;
+        // Sort first, then fill: the collector's own ordering is unspecified before Sort().
         if (out_hits.size() > 1)
             collector.Sort();
 
@@ -227,10 +244,11 @@ namespace Piccolo
 
             PhysicsHitInfo& hit = out_hits[index];
             hit.hit_position    = toVec3(ray.mOrigin + cast_result.mFraction * ray.mDirection);
+            // mDirection already carries ray_length, so the fraction rescales to caller units.
             hit.hit_distance    = cast_result.mFraction * ray_length;
             hit.body_id         = cast_result.mBodyID.GetIndexAndSequenceNumber();
 
-            // get hit normal
+            // Surface normals need the body lock; the hit record itself does not.
             JPH::BodyLockRead body_lock(m_physics.m_jolt_physics_system->GetBodyLockInterface(), cast_result.mBodyID);
             const JPH::Body&  hit_body = body_lock.GetBody();
 
@@ -250,11 +268,14 @@ namespace Piccolo
     {
         const JPH::NarrowPhaseQuery& scene_query = m_physics.m_jolt_physics_system->GetNarrowPhaseQuery();
 
+        // Full local-to-world of the leaf: caller's body transform times the shape's local offset.
         const Matrix4x4 shape_global_transform = shape_transform * shape.m_local_transform.getMatrix();
 
         Vector3    global_position, global_scale;
         Quaternion global_rotation;
 
+        // Global position/rotation seed the cast pose; the scale must feed toShape instead, since
+        // Jolt's CastShape applies mScale in the shape's local space around its center of mass.
         shape_global_transform.decomposition(global_position, global_scale, global_rotation);
 
         JPH::Ref<JPH::Shape> jph_shape = toShape(shape, global_scale);
@@ -265,6 +286,8 @@ namespace Piccolo
             return false;
         }
 
+        // The scale is already baked into jph_shape's extents, so the cast scale is exactly 1.
+        // sFromWorldTransform shifts the world pose to a center-of-mass pose, as Jolt requires.
         JPH::RShapeCast shape_cast =
             JPH::RShapeCast::sFromWorldTransform(jph_shape,
                                                 JPH::Vec3::sReplicate(1.f),
@@ -300,6 +323,7 @@ namespace Piccolo
     {
         const JPH::NarrowPhaseQuery& scene_query = m_physics.m_jolt_physics_system->GetNarrowPhaseQuery();
 
+        // Same decomposition contract as sweep(): scale is baked into the leaf shape, not the query.
         const Matrix4x4 shape_global_transform = global_transform * shape.m_local_transform.getMatrix();
 
         Vector3    global_position, global_scale;
@@ -314,6 +338,7 @@ namespace Piccolo
             return false;
         }
 
+        // Any-hit suffices: overlap is a binary question, no hit data is consumed.
         JPH::AnyHitCollisionCollector<JPH::CollideShapeCollector> collector;
         scene_query.CollideShape(jph_shape,
                                  JPH::Vec3::sReplicate(1.0f),
@@ -379,6 +404,7 @@ namespace Piccolo
 
         JPH::TransformedShape body_transformed_shape = body.GetTransformedShape();
 
+        // Collects convex leaves only; compound bodies report one axis-aligned box per leaf.
         struct Collector : JPH::TransformedShapeCollector
         {
             explicit Collector(std::vector<AxisAlignedBox>& boxes) : output(boxes) {}

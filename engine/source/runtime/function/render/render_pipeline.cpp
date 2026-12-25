@@ -20,6 +20,18 @@ namespace Piccolo
     void RenderPipeline::initialize(RenderPipelineInitInfo init_info)
     {
         m_rhi = std::move(init_info.rhi);
+        createPasses(init_info);
+        initializeScenePasses(init_info);
+        initializeCameraOutputs(init_info);
+
+        PickPassInitInfo pick {};
+        pick.per_mesh_layout = init_info.render_resource->m_mesh_descriptor_set_layout;
+        m_pick_pass->initialize(&pick);
+        buildGraphs(init_info);
+    }
+
+    void RenderPipeline::createPasses(const RenderPipelineInitInfo& init_info)
+    {
         m_point_light_shadow_pass = std::make_shared<ShadowPass>(ShadowPass::Light::Point);
         m_directional_light_pass  = std::make_shared<ShadowPass>(ShadowPass::Light::Directional);
         m_main_camera_pass        = std::make_shared<MainCameraPass>(init_info.enable_fxaa || init_info.dynamic_fxaa);
@@ -35,17 +47,16 @@ namespace Piccolo
         pass_common_info.rhi             = m_rhi;
         pass_common_info.render_resource = init_info.render_resource;
 
-        m_point_light_shadow_pass->setCommonInfo(pass_common_info);
-        m_directional_light_pass->setCommonInfo(pass_common_info);
-        m_main_camera_pass->setCommonInfo(pass_common_info);
-        m_tone_mapping_pass->setCommonInfo(pass_common_info);
-        m_color_grading_pass->setCommonInfo(pass_common_info);
-        m_ui_pass->setCommonInfo(pass_common_info);
-        m_combine_ui_pass->setCommonInfo(pass_common_info);
-        m_pick_pass->setCommonInfo(pass_common_info);
-        m_fxaa_pass->setCommonInfo(pass_common_info);
-        m_particle_pass->setCommonInfo(pass_common_info);
+        for (auto* pass : {m_point_light_shadow_pass.get(), m_directional_light_pass.get(), m_main_camera_pass.get(),
+                           m_tone_mapping_pass.get(), m_color_grading_pass.get(), m_ui_pass.get(), m_combine_ui_pass.get(),
+                           m_pick_pass.get(), m_fxaa_pass.get(), m_particle_pass.get()})
+            pass->setCommonInfo(pass_common_info);
+    }
 
+    void RenderPipeline::initializeScenePasses(RenderPipelineInitInfo& init_info)
+    {
+        // Shadow images feed the camera, but shadow pipelines need the camera's mesh layout.
+        // Create the images now and finish the pipelines after camera initialization.
         m_point_light_shadow_pass->initialize(nullptr);
         m_directional_light_pass->initialize(nullptr);
 
@@ -78,11 +89,17 @@ namespace Piccolo
 
         m_point_light_shadow_pass->postInitialize();
         m_directional_light_pass->postInitialize();
+    }
 
+    void RenderPipeline::initializeCameraOutputs(const RenderPipelineInitInfo& init_info)
+    {
+        // Resolve symbolic pass IDs after graph pruning: disabling FXAA shifts later subpass indices.
+        auto& main_camera_pass = static_cast<MainCameraPass&>(*m_main_camera_pass);
+        const auto& graph = main_camera_pass.graph();
         const auto init_post_process = [&](uint32_t id, auto& info, RenderPassBase& pass) {
-            info.render_pass      = main_camera_pass->getRenderPass();
+            info.render_pass      = main_camera_pass.getRenderPass();
             info.subpass          = graph.subpass(id);
-            info.input_attachment = main_camera_pass->inputView(id);
+            info.input_attachment = main_camera_pass.inputView(id);
             pass.initialize(&info);
         };
         ToneMappingPassInitInfo tone {};
@@ -98,22 +115,17 @@ namespace Piccolo
         }
 
         UIPassInitInfo ui {};
-        ui.render_pass = main_camera_pass->getRenderPass();
+        ui.render_pass = main_camera_pass.getRenderPass();
         ui.subpass     = graph.subpass(_main_camera_subpass_ui);
-        ui.scene_view  = main_camera_pass->sceneView();
+        ui.scene_view  = main_camera_pass.sceneView();
         m_ui_pass->initialize(&ui);
 
         CombineUIPassInitInfo combine {};
-        combine.render_pass            = main_camera_pass->getRenderPass();
+        combine.render_pass            = main_camera_pass.getRenderPass();
         combine.subpass                = graph.subpass(_main_camera_subpass_combine_ui);
-        combine.scene_input_attachment = main_camera_pass->sceneView();
-        combine.ui_input_attachment    = main_camera_pass->inputView(_main_camera_subpass_combine_ui, 1);
+        combine.scene_input_attachment = main_camera_pass.sceneView();
+        combine.ui_input_attachment    = main_camera_pass.inputView(_main_camera_subpass_combine_ui, 1);
         m_combine_ui_pass->initialize(&combine);
-
-        PickPassInitInfo pick {};
-        pick.per_mesh_layout = mesh_layout;
-        m_pick_pass->initialize(&pick);
-        buildGraphs(init_info);
     }
 
     void RenderPipeline::buildGraphs(const RenderPipelineInitInfo& info)
@@ -147,6 +159,7 @@ namespace Piccolo
             {"Acquire", {}, {R::AcquiredImage}, [this, &rhi, resource] {
                 rhi.prepareContext();
                 rhi.waitForFences();
+                // The fence releases this frame's upload region, not a swapchain image index.
                 resource->resetRingBufferOffset(rhi.m_current_frame_index);
                 rhi.resetCommandPool();
                 return !rhi.prepareBeforePass([this] {
@@ -217,6 +230,8 @@ namespace Piccolo
     {
         m_type = type;
         m_delta_time = delta_time;
+        // UI callbacks can request a pick during execution. Reject those requests until
+        // a complete frame has established a consistent visibility set and camera.
         m_can_pick = false;
         m_can_pick = m_frame_graph->execute();
     }
@@ -242,6 +257,7 @@ namespace Piccolo
         if (m_rhi)
             m_rhi->queueWaitIdle(m_rhi->getGraphicsQueue());
         m_can_pick = false;
+        // Graph callbacks borrow passes and hold scene resources. Drop them before pass teardown.
         m_pick_graph.reset();
         m_frame_graph.reset();
         if (m_particle_pass)

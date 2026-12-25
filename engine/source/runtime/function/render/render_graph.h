@@ -89,6 +89,8 @@ namespace Piccolo
         std::vector<RHISubpassDescription> descriptions() const&& = delete;
 
     private:
+        void compactAttachments();
+
         struct Bindings
         {
             std::vector<RHIAttachmentReference> inputs, colors;

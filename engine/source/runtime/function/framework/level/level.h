@@ -62,6 +62,12 @@ namespace Piccolo
 
         const std::string& getLevelResUrl() const { return m_level_res_url; }
         const std::string& getStoryUrl() const { return m_story_url; }
+        const std::string& stringField(const std::string& key) const
+        {
+            static const std::string empty;
+            const auto it = m_level_fields.find(key);
+            return it == m_level_fields.end() ? empty : it->second.string_value();
+        }
         const std::string& getTimeOfDay() const { return m_time_of_day; }
 
         const entt::registry& registry() const { return *m_registry; }
@@ -102,6 +108,7 @@ namespace Piccolo
         std::string              m_story_url;
         std::string              m_time_of_day;
         std::string              m_save_error;
+        Json::object             m_level_fields;
 
         bool        m_is_loaded {false};
         std::string m_level_res_url;

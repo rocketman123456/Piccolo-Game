@@ -4,6 +4,9 @@
 
 namespace Piccolo
 {
+    // Flat skeletons (the only layout the loaders accept) resolve a bone by array
+    // position in O(1); the search fallback exists for hand-built hierarchies where
+    // bone IDs do not match their slot. -1 and INT_MAX are both "no parent" sentinels.
     Bone* find_by_index(Bone* bones, int key, int size, bool is_flat)
     {
         if (key < 0 || key == std::numeric_limits<int>::max())

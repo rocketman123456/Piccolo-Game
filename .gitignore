@@ -435,6 +435,7 @@ FodyWeavers.xsd
 !engine/3rdparty/sol2-3.5.0/cmake/Packages/*
 !engine/3rdparty/tinyobjloader/formal/Obj/
 !engine/3rdparty/tinyobjloader/**/*.obj
+!game/asset/objects/narusaka/Kitayama*.obj
 
 # Local editor docking layout
 /imgui.ini

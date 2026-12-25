@@ -115,15 +115,17 @@ namespace Narusaka
                     std::abs(before-after)>.04f) return false;
                 next.z=(before+after)*.5f;
             }
-            if (std::abs(next.z-p.z)>.13f || !m_walker.canTraverse(*scene,p,next)) return false;
+            if (std::abs(next.z-p.z)>.13f || !walker(person).canTraverse(*scene,p,next)) return false;
             for (size_t i=0;i<m_positions.size();++i)
-                if (i!=index && (m_positions[i]-next).squaredLength()<.74f*.74f &&
+            {
+                const float gap=separation(person,i);
+                if (i!=index && (m_positions[i]-next).squaredLength()<gap*gap &&
                     (m_positions[i]-next).squaredLength()<(m_positions[i]-p).squaredLength()) return false;
+            }
             auto object=person.object.lock();
             auto* pose=object->tryGetComponent(TransformComponent);
-            pose->setRotation(Quaternion(Radian(std::atan2(heading.x,-heading.y)),Vector3::UNIT_Z));
-            pose->setPosition(next);
-            scene->moveResident(person.body,m_walker.collisionShape(),next);
+            const Quaternion rotation(Radian(std::atan2(heading.x,-heading.y)),Vector3::UNIT_Z);
+            if (!turn(person,*scene,*pose,rotation,p,next)) return false;
             object->tryGetComponent(AnimationComponent)->setLocomotionRatio(1);
             p=next;
             return true;
@@ -162,7 +164,9 @@ namespace Narusaka
             {
                 const auto d=goal-m_positions[index];
                 if (d.x*d.x+d.y*d.y>1.e-6f)
-                    object->tryGetComponent(TransformComponent)->setRotation(Quaternion(Radian(std::atan2(d.x,-d.y)),Vector3::UNIT_Z));
+                    if (auto scene=m_scene.lock())
+                        turn(person,*scene,*object->tryGetComponent(TransformComponent),
+                             Quaternion(Radian(std::atan2(d.x,-d.y)),Vector3::UNIT_Z),m_positions[index],m_positions[index]);
             }
         }
         else

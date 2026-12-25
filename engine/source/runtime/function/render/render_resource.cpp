@@ -129,6 +129,7 @@ namespace Piccolo
     bool RenderResource::uploadEnvironment(RHI& rhi, const LevelResourceDesc& desc, const RHIPhysicalDeviceLimits& limits)
     {
         auto& vk = static_cast<VulkanRHI&>(rhi);
+        // Stage images separately so validation or upload failure never tears down the active environment.
         IBLResource next {};
         ColorGradingResource grading {};
         try
@@ -238,6 +239,8 @@ namespace Piccolo
             return false;
         }
 
+        // Commit only after previous draws have finished. Samplers outlive each environment;
+        // after the swaps, the staging objects hold the retired images for destruction.
         auto& current = m_global_render_resource._ibl_resource;
         next._brdfLUT_texture_sampler = current._brdfLUT_texture_sampler;
         next._irradiance_texture_sampler = current._irradiance_texture_sampler;

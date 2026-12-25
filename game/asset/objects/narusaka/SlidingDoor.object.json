@@ -81,6 +81,15 @@
       "$context":{}
     },
     {
+      "$typeName":"AudioSourceComponent",
+      "$context":{
+        "play_on_start":false,
+        "spatial":true,
+        "follow":false,
+        "volume":0.72
+      }
+    },
+    {
       "$typeName":"LuaComponent",
       "$context":{
         "script_file":"asset/scripts/sliding_door.lua"
