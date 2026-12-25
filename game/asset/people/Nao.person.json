@@ -1,0 +1,8 @@
+{
+  "gender":"female", "height":166, "build":98, "skinTone":"skin",
+  "face":"heart", "faceWidth":101, "brows":"soft", "eyeColor":"wood", "eyeSize":111, "eyeSpacing":103,
+  "noseSize":91, "mouthWidth":108, "expression":"smile", "cut":"pony", "hair":"auburn",
+  "outfit":"smock", "bottom":"trousers", "shoes":"boots", "shoeColor":"brownCloth",
+  "coat":"redCloth", "pants":"blackCloth", "accent":"gold", "extras":["scarf","record","earrings"],
+  "gait":"stroll", "action":"nod", "tempo":100
+}

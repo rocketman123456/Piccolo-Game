@@ -1,0 +1,7 @@
+{
+  "name":"Narusaka",
+  "default_level_url":"asset/level/narusaka.level.json",
+  "level_urls":[
+    "asset/level/narusaka.level.json"
+  ]
+}

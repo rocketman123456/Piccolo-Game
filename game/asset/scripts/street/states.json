@@ -1,0 +1,183 @@
+{
+  "start": {
+    "target": "Nao",
+    "objective": "找红衣服的奈绪聊聊  [T]",
+    "Nao": {
+      "text": "律，昨天我在街头钢琴旁录了盘空磁带。倒回零点以前，居然有人叫我的名字。你能去按一下琴键吗？",
+      "choices": [
+        {
+          "text": "我去试试",
+          "next": "accepted"
+        },
+        {
+          "text": "等会儿吧",
+          "next": "later"
+        }
+      ]
+    },
+    "Gen": {
+      "text": "你也来找奈绪？她穿着红衣服，还围着条黄围巾。"
+    },
+    "Aki": {
+      "text": "刚才我跑过刨冰店，钢琴前明明没人。"
+    },
+    "Mio": {
+      "text": "从神社一直往东走就是观海台。听说从那里能看见最后一班船。"
+    },
+    "Ren": {
+      "text": "沿着木桥走到灯塔，再上坡就是鱼店。早上六点来，能看到第一条船进港。"
+    }
+  },
+  "extra_note": {
+    "target": "Nao",
+    "objective": "去唱片店问奈绪那声琴音  [T]",
+    "effects": {
+      "clues": [
+        "note"
+      ]
+    },
+    "Nao": {
+      "text": "源叔也听见了？我昨天录下那一声，倒带时却听见有人叫我的名字。律，你能去按一下街头钢琴吗？",
+      "choices": [
+        {
+          "text": "我去试试",
+          "next": "accepted"
+        },
+        {
+          "text": "等会儿吧",
+          "next": "later"
+        }
+      ]
+    }
+  },
+  "later": {
+    "target": "Nao",
+    "objective": "准备好后，再找奈绪  [T]",
+    "Nao": {
+      "text": "改主意了？只要按一下就好，我想看看计数器会不会动。",
+      "choices": [
+        {
+          "text": "好",
+          "next": "accepted"
+        },
+        {
+          "text": "再等等",
+          "next": "later"
+        }
+      ]
+    }
+  },
+  "accepted": {
+    "effects": {
+      "quests": {
+        "piano": "active"
+      }
+    },
+    "objective": "到刨冰店前的钢琴旁按 [E]",
+    "map_trigger": "piano_main",
+    "events": {
+      "piano_main": "heard"
+    },
+    "Nao": {
+      "text": "钢琴就在刨冰店门口。按一个键，然后回来找我。"
+    },
+    "Gen": {
+      "text": "那架琴啊，去年搬走的时候，还是我帮忙抬的。"
+    }
+  },
+  "heard": {
+    "effects": {
+      "clues": [
+        "counter"
+      ]
+    },
+    "target": "Nao",
+    "objective": "回去告诉奈绪  [T]",
+    "Nao": {
+      "text": "奇怪，计数器倒退了一格。你刚才按琴键的时候，旁边还有谁？",
+      "choices": [
+        {
+          "text": "只有我",
+          "next": "alone"
+        },
+        {
+          "text": "问问跑过这里的秋",
+          "when": {
+            "clues": [
+              "counter"
+            ]
+          },
+          "next": "witness"
+        }
+      ]
+    },
+    "Aki": {
+      "text": "你刚才是不是也听见了？"
+    }
+  },
+  "witness": {
+    "effects": {
+      "quests": {
+        "testimony": "active"
+      }
+    },
+    "target": "Aki",
+    "wait_nearby": true,
+    "objective": "找蓝衣跑者秋核对  [T]",
+    "Aki": {
+      "text": "我看见你和一个女生并排站着。她叫你相原。怎么，你没看见她？",
+      "next": "report"
+    },
+    "Nao": {
+      "text": "蓝色运动服、戴发带的那个就是秋。"
+    }
+  },
+  "report": {
+    "effects": {
+      "quests": {
+        "testimony": "completed"
+      }
+    },
+    "target": "Nao",
+    "objective": "把秋的证词带给奈绪  [T]",
+    "Nao": {
+      "text": "两个人……难怪录音里有两串脚步声。律，第二串脚步比你早到了整整一天。",
+      "next": "echo"
+    }
+  },
+  "alone": {
+    "effects": {
+      "quests": {
+        "piano": "completed"
+      },
+      "clues": [
+        "alone"
+      ]
+    },
+    "objective": "已完成  /  线索一  ·  空白的另一面",
+    "Nao": {
+      "text": "只有你？可磁带里，有人说「明天见，相原」。"
+    }
+  },
+  "echo": {
+    "timeline": "tape_return",
+    "effects": {
+      "quests": {
+        "piano": "completed"
+      },
+      "clues": [
+        "echo"
+      ],
+      "items": {
+        "tape": 1
+      }
+    },
+    "objective": "已完成  /  线索二  ·  昨天的脚步",
+    "Nao": {
+      "text": "磁带收好了吗？"
+    },
+    "Aki": {
+      "text": "明天我还会沿这条路跑一圈。"
+    }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "profiles":{"label":"角色档案","fields":[
+    {"key":"label","label":"姓名","type":"text","required":true},
+    {"key":"appearance","label":"外观 ID","type":"text","required":true,
+     "assets":["asset/people/{value}.person.json","asset/objects/narusaka/{value}.object.json","asset/objects/narusaka/{value}.mesh_bind.json"]},
+    {"key":"occupation","label":"职业","type":"text"},
+    {"key":"home","label":"住所","type":"ref","table":"locations"},
+    {"key":"affection","label":"初始好感","type":"integer","min":0,"max":100},
+    {"key":"description","label":"人物简介","type":"text"}
+  ]},
+  "locations":{"label":"地点","fields":[
+    {"key":"label","label":"名称","type":"text","required":true},
+    {"key":"capacity","label":"人数上限","type":"integer","min":1,"max":4096}
+  ]},
+  "climate":{"label":"天气","fields":[
+    {"key":"label","label":"名称","type":"text","required":true},
+    {"key":"sunlight","label":"日照系数","type":"number","min":0,"max":2,"required":true},
+    {"key":"mist","label":"雾气系数","type":"number","min":0,"max":10,"required":true}
+  ]},
+  "goods":{"label":"商品","fields":[
+    {"key":"label","label":"名称","type":"text","required":true},
+    {"key":"price","label":"售价","type":"integer","min":0,"max":1000000,"required":true},
+    {"key":"description","label":"说明","type":"text"}
+  ]},
+  "shops":{"label":"商店","fields":[
+    {"key":"label","label":"名称","type":"text","required":true},
+    {"key":"location","label":"地点","type":"ref","table":"locations","required":true},
+    {"key":"open","label":"开店时间","type":"time","required":true},
+    {"key":"close","label":"结束营业","type":"time","required":true}
+  ]}
+}

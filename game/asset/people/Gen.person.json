@@ -1,0 +1,8 @@
+{
+  "gender":"male", "height":185, "build":111, "skinTone":"cedar",
+  "face":"square", "faceWidth":109, "brows":"thick", "eyeColor":"ink", "eyeSize":83, "eyeSpacing":105,
+  "noseSize":124, "mouthWidth":116, "expression":"calm", "cut":"sidePart", "hair":"greyHair",
+  "outfit":"sailor", "bottom":"cargo", "shoes":"boots", "shoeColor":"ink",
+  "coat":"greenCloth", "pants":"brownCloth", "accent":"mint", "extras":["straw","moustache","belt"],
+  "gait":"amble", "action":"default", "tempo":96
+}

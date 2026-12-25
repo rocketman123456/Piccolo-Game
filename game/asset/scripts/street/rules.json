@@ -1,0 +1,17 @@
+{
+  "accept_postcard":{
+    "trigger":"buy", "target":"postcard", "once":"ever",
+    "effects":{"quests":{"postcard":"active"}}
+  },
+  "deliver_postcard":{
+    "trigger":"talk", "target":"Mio", "once":"ever",
+    "when":{"use":"carrying_postcard"},
+    "effects":{"use":"give_postcard"}
+  },
+  "evening_clouds":{
+    "trigger":"time", "target":"17:30", "once":"day", "effects":{"weather":"cloudy"}
+  },
+  "morning_sun":{
+    "trigger":"time", "target":"06:00", "once":"day", "effects":{"weather":"clear"}
+  }
+}

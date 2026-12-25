@@ -1,0 +1,122 @@
+{
+  "story_url": "asset/scripts/street_story.json",
+  "heights": {"1": 3.6, "-1": -1.65},
+  "placements": {
+    "Nao": {"look":"Nao", "at":[2.9,1.1,0], "scale":1},
+    "Gen": {"look":"Gen", "at":[5.6,-1.55,0], "scale":1},
+    "Aki": {"look":"Aki", "at":[9.2,0.3,0], "scale":1},
+    "Mio": {"look":"Mio", "at":[30,21,3.6], "scale":1},
+    "Ren": {"look":"Ren", "at":[48,-21,-1.65], "scale":1}
+  },
+  "instances":{"Piano":{"prefab":"street_piano","at":[1.42,-3.32,0.032],"yaw":30,"names":{".light":"MusicStand"},"triggerId":"piano_main"}},
+  "north": [
+    {"prefab":"cottage","x":-4,"overrides":{"wall":"mint"}},
+    {"prefab":"market","x":5},
+    ["lane",15],
+    {"prefab":"cottage","x":25,"overrides":{"wall":"chalk","roof":"clay","sign":"牛乳"}},
+    {"prefab":"townhouse","x":35,"overrides":{"wall":"mint"}},
+    ["lane",45],
+    {"prefab":"townhouse","x":55,"overrides":{"wall":"chalk","roof":"clay","sign":"本屋"}},
+    ["lane",65],
+    {"prefab":"cafe","x":75},
+    {"prefab":"townhouse","x":85},
+    ["lane",95]
+  ],
+  "south": [
+    {"prefab":"townhouse","x":-4},
+    {"prefab":"cottage","x":5,"overrides":{"wall":"chalk","roof":"clay","sign":"氷"}},
+    {"prefab":"townhouse","x":15,"overrides":{"wall":"mint","sign":"松田写真館"}},
+    {"prefab":"cottage","x":25},
+    ["lane",35],
+    {"prefab":"townhouse","x":45,"overrides":{"wall":"chalk","roof":"clay","sign":"潮風食堂"}},
+    ["lane",55],
+    {"prefab":"cottage","x":65,"overrides":{"sign":"パン"}},
+    {"prefab":"townhouse","x":75,"overrides":{"wall":"chalk"}},
+    ["lane",85],
+    {"prefab":"cottage","x":95,"overrides":{"wall":"mint","roof":"clay","sign":"魚屋"}}
+  ],
+  "shops": {
+    "鳴坂商店": [
+      "General store",
+      "market"
+    ],
+    "松田写真館": [
+      "Photo studio",
+      "studio"
+    ],
+    "氷": [
+      "Shaved ice",
+      "cafe"
+    ],
+    "牛乳": [
+      "Dairy",
+      "market"
+    ],
+    "潮風食堂": [
+      "Seaside diner",
+      "cafe"
+    ],
+    "本屋": [
+      "Bookshop",
+      "books"
+    ],
+    "喫茶": [
+      "Coffee house",
+      "cafe"
+    ],
+    "パン": [
+      "Bakery",
+      "market"
+    ],
+    "魚屋": [
+      "Fish market",
+      "market"
+    ]
+  },
+  "map_labels": [
+    [15,30,"樱花台"], [45,37,"山上神社"], [65,30,"果园"], [94,30,"观海台"],
+    [5,13,"杂货店"], [55,13,"书店"], [75,13,"咖啡店"],
+    [2,-13,"钢琴"], [16,-13,"照相馆"], [40,-13,"巴士站"], [65,-13,"面包店"], [96,-13,"鱼店"],
+    [44,-30,"海边早市"], [63,-40,"木码头"], [86,-30,"灯塔"]
+  ],
+  "hints": [
+    {"center":{"x":15,"y":4,"z":0},"radius":2.6,"prompt":"上坡  /  樱花台 · 山上神社"},
+    {"center":{"x":45,"y":4,"z":0},"radius":2.6,"prompt":"上坡  /  神社前广场"},
+    {"center":{"x":65,"y":4,"z":0},"radius":2.6,"prompt":"上坡  /  果园小道"},
+    {"center":{"x":95,"y":4,"z":0},"radius":2.6,"prompt":"上坡  /  观海台"},
+    {"center":{"x":35,"y":-4,"z":0},"radius":2.6,"prompt":"下坡  /  海边早市"},
+    {"center":{"x":55,"y":-4,"z":0},"radius":2.6,"prompt":"下坡  /  海边早市 · 木桥"},
+    {"center":{"x":85,"y":-4,"z":0},"radius":2.6,"prompt":"下坡  /  防波堤灯塔"},
+    {"center":{"x":45,"y":25,"z":3.6},"radius":3.1,"prompt":"山上神社  /  夏祭前夜"},
+    {"center":{"x":95,"y":21,"z":3.6},"radius":3.2,"prompt":"观海台  /  末班船  18:40"},
+    {"center":{"x":45,"y":-21,"z":-1.65},"radius":3.6,"prompt":"海边早市  /  每天早上六点开市"},
+    {"center":{"x":85,"y":-23,"z":-1.65},"radius":3.1,"prompt":"防波堤  /  港口灯塔"},
+    {
+      "center": {
+        "x": 39,
+        "y": -3.12,
+        "z": 0
+      },
+      "radius": 2,
+      "prompt": "Narusaka Port   /   Next bus  16:20"
+    },
+    {
+      "center": {
+        "x": 2.3,
+        "y": 3.3,
+        "z": 0
+      },
+      "radius": 1.15,
+      "prompt": "Post box   /   Collection  17:00"
+    },
+    {
+      "center": {
+        "x": 99,
+        "y": 0,
+        "z": 0
+      },
+      "radius": 3.7,
+      "prompt": "Ferry landing   /   Narusaka Waterfront"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "gender":"male", "height":174, "build":94, "skinTone":"skin",
+  "face":"oval", "faceWidth":96, "brows":"straight", "eyeColor":"ink", "eyeSize":99, "eyeSpacing":99,
+  "noseSize":98, "mouthWidth":97, "expression":"calm", "cut":"layered", "hair":"hair",
+  "outfit":"uniform", "bottom":"trousers", "shoes":"loafers", "shoeColor":"brownCloth",
+  "coat":"whiteCloth", "pants":"dark", "accent":"blueCloth", "extras":["satchel","watch"],
+  "gait":"student", "action":"default", "tempo":100
+}

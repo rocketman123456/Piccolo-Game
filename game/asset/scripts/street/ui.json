@@ -1,0 +1,15 @@
+{
+  "widths": {"journal":650, "dialogue":720, "shop":480},
+  "colors": {
+    "panel":[15,30,43,244], "paper":[251,245,226,255], "accent":[125,221,201,255],
+    "gold":[255,206,116,255], "muted":[174,190,197,255], "reply":[208,244,233,248]
+  },
+  "journal":["quests","items","relationships","clues"],
+  "text": {
+    "journal":"调查手册    ", "journalHint":"    [J] 手册", "talk":"[T]  交谈    ",
+    "narrator":"旁白", "player":"律", "continue":"[T] 继续", "skip":"[Backspace] 跳过",
+    "choose":"[上下] 选择   [Enter] 确认", "quests":"任务", "clues":"线索", "items":"物品与余额",
+    "unit":" 元", "relationships":"人物关系", "shopHint":"[B] ", "shopKeys":"上下选择  Enter 购买  B 返回",
+    "resume":"找到上次的进度\n\n[Enter] 继续游戏      [N] 重新开始"
+  }
+}

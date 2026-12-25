@@ -1,0 +1,30 @@
+{
+  "gender": "female",
+  "height": 172,
+  "build": 92,
+  "skinTone": "cream",
+  "face": "round",
+  "faceWidth": 102,
+  "brows": "natural",
+  "eyeColor": "pine",
+  "eyeSize": 107,
+  "eyeSpacing": 102,
+  "noseSize": 87,
+  "mouthWidth": 92,
+  "expression": "calm",
+  "cut": "long",
+  "hair": "ink",
+  "outfit": "cardigan",
+  "bottom": "skirt",
+  "shoes": "loafers",
+  "shoeColor": "brownCloth",
+  "coat": "redCloth",
+  "pants": "blueCloth",
+  "accent": "redCloth",
+  "extras": [
+    "satchel"
+  ],
+  "gait": "formal",
+  "action": "nod",
+  "tempo": 93
+}

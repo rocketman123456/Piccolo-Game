@@ -1,0 +1,32 @@
+{
+  "editor": {
+    "commands": {
+      "focus": {"label":"聚焦选中对象", "shortcut":"F"}
+    },
+    "panels": {"Hierarchy":true, "Inspector":true, "Assets":true, "Scene":true, "Scene History":false}
+  },
+  "component_presets": {
+    "PointLightComponent": {
+      "暖色路灯": {"flux":{"x":100,"y":64,"z":24},"cast_shadows":true},
+      "室内补光": {"flux":{"x":25,"y":22,"z":18},"cast_shadows":false}
+    },
+    "CameraComponent": {
+      "第三人称": {"camera_res":{"parameter":{"$typeName":"ThirdPersonCameraParameter","$context":{"fov":70,"horizontal_offset":4.4,"vertical_offset":1.46}}}},
+      "第一人称": {"camera_res":{"parameter":{"$typeName":"FirstPersonCameraParameter","$context":{"fov":70}}}}
+    },
+    "RigidBodyComponent": {
+      "盒形": {"rigidbody_res":{"shapes":[{"geometry":{"$typeName":"Box","$context":{}}}]}},
+      "球形": {"rigidbody_res":{"shapes":[{"geometry":{"$typeName":"Sphere","$context":{}}}]}},
+      "胶囊形": {"rigidbody_res":{"shapes":[{"geometry":{"$typeName":"Capsule","$context":{}}}]}}
+    },
+    "BehaviourComponent": {
+      "首次调查": {"rules":[{"on":{"event":"inspect","id":"bell"},"when":[{"type":"flag","name":"rung","equals":false}],"actions":[{"type":"set_flag","name":"rung","value":true}]}]}
+    }
+  },
+  "rendering_profiles": {
+    "asset/level/narusaka.level.json": "asset/global/narusaka.global.json",
+    "asset/level/narusaka_night.level.json": "asset/global/narusaka_night.global.json",
+    "asset/level/market.level.json": "asset/global/narusaka.global.json",
+    "asset/level/market_night.level.json": "asset/global/narusaka_night.global.json"
+  }
+}

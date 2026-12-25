@@ -1,0 +1,9 @@
+{
+  "greet":"asset/objects/narusaka/gesture_greet.animation_clip.json",
+  "wave":"asset/objects/narusaka/gesture_wave.animation_clip.json",
+  "bow":"asset/objects/narusaka/gesture_bow.animation_clip.json",
+  "nod":"asset/objects/narusaka/gesture_nod.animation_clip.json",
+  "stretch":"asset/objects/narusaka/gesture_stretch.animation_clip.json",
+  "lookAround":"asset/objects/narusaka/gesture_lookAround.animation_clip.json",
+  "cheer":"asset/objects/narusaka/gesture_cheer.animation_clip.json"
+}

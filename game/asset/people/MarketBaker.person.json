@@ -1,0 +1,31 @@
+{
+  "gender": "male",
+  "height": 174,
+  "build": 111,
+  "skinTone": "cedar",
+  "face": "square",
+  "faceWidth": 109,
+  "brows": "thick",
+  "eyeColor": "ink",
+  "eyeSize": 83,
+  "eyeSpacing": 105,
+  "noseSize": 124,
+  "mouthWidth": 116,
+  "expression": "calm",
+  "cut": "sidePart",
+  "hair": "auburn",
+  "outfit": "smock",
+  "bottom": "cargo",
+  "shoes": "boots",
+  "shoeColor": "ink",
+  "coat": "whiteCloth",
+  "pants": "brownCloth",
+  "accent": "mint",
+  "extras": [
+    "moustache",
+    "glasses"
+  ],
+  "gait": "amble",
+  "action": "nod",
+  "tempo": 95
+}

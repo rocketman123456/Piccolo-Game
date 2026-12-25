@@ -1,0 +1,14 @@
+[
+  {
+    "id": "chime",
+    "at": "17:00",
+    "effects": {
+      "clues": [
+        "chime"
+      ],
+      "flags": {
+        "heard_chime": true
+      }
+    }
+  }
+]

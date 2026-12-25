@@ -1,0 +1,8 @@
+{
+  "gender":"female", "height":171, "build":104, "skinTone":"skin",
+  "face":"oval", "faceWidth":105, "brows":"straight", "eyeColor":"wood", "eyeSize":99, "eyeSpacing":100,
+  "noseSize":108, "mouthWidth":112, "expression":"smile", "cut":"curly", "hair":"auburn",
+  "outfit":"smock", "bottom":"cargo", "shoes":"boots", "shoeColor":"dark",
+  "coat":"blueCloth", "pants":"brownCloth", "accent":"ivory", "extras":["straw","watch","freckles"],
+  "gait":"brisk", "action":"default", "tempo":99
+}

@@ -1,0 +1,7 @@
+{
+  "name":"Narusaka Market Day",
+  "default_level_url":"asset/level/market.level.json",
+  "level_urls":[
+    "asset/level/market.level.json"
+  ]
+}

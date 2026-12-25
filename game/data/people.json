@@ -1,0 +1,90 @@
+{
+  "anchors":{"bridge":-0.156,"slope":0.205,"cheek":1.508,"jaw":1.466,"eye":1.549,"spacing":0.055,"mouth":1.484,"brow":1.572,"ear":1.533},
+  "profiles":{
+    "classic":[0.063,0.126,0.139,0.109,1.432],"round":[0.075,0.139,0.144,0.119,1.443],
+    "oval":[0.057,0.117,0.133,0.108,1.421],"square":[0.092,0.142,0.139,0.118,1.429],"heart":[0.042,0.111,0.148,0.122,1.418]
+  },
+  "expressions":{"calm":{"corner":0},"smile":{"corner":0.006},"serious":{"corner":-0.005},"delighted":{"corner":0.009,"eyeHeight":0.72,"browLift":0.004}},
+  "browShapes":{"straight":[0,0.006],"natural":[0.0035,0.006],"thick":[0.004,0.009],"soft":[0.003,0.004]},
+  "exclusive":[["cap","straw"]],
+  "parts":{
+    "outfit":{"festival":{"base":"tee","pieces":[{"joint":"chest","shape":"box","position":[0,-0.161,1.065],"size":[0.24,0.014,0.045],"color":"$accent"}]}},
+    "cut":{"ribbon":{"base":"pony","pieces":[{"joint":"head","shape":"puff","position":[0.055,0.224,1.68],"size":[0.051,0.036,0.039],"mirror":true,"color":"$accent"}]}},
+    "extras":{"pin":{"pieces":[{"joint":"chest","shape":"puff","position":[0.094,-0.149,1.266],"size":[0.021,0.014,0.021],"color":"gold"}]}}
+  },
+  "gestures":{
+    "wave":{"seconds":3.6},"bow":{"seconds":4.4},"nod":{"seconds":3.8},"stretch":{"seconds":5.6},"lookAround":{"seconds":5.2},"cheer":{"seconds":3.2},
+    "greet":{"seconds":2.6,"tracks":{"head":[[0,0,0,0],[0.5,0.18,0,-0.24],[1,0,0,0]],"RArm":[[0,0,0,0],[0.4,-0.28,0.94,0],[0.65,-0.28,0.94,0],[1,0,0,0]],"RElbow":[[0,-0.15,0,0],[0.5,-0.45,1.21,0],[1,-0.15,0,0]]}}
+  },
+  "panels":[
+    {"label":"体型","fields":[["title","性别"],["segments","性别","gender"],["title","身体比例"],["slider","身高","height","cm"],["slider","体格","build"],["color","肤色","skinTone"],["note","左右拖动旋转人物。身高不含发型和帽子，场景中的实例缩放会另外生效。"]]},
+    {"label":"五官","head":true,"fields":[["choice","脸型","face"],["slider","脸宽","faceWidth"],["choice","眉形","brows"],["slider","眼睛大小","eyeSize"],["slider","眼距","eyeSpacing"],["color","眼睛颜色","eyeColor"],["slider","鼻子大小","noseSize"],["slider","嘴宽","mouthWidth"],["choice","表情","expression"]]},
+    {"label":"发型","head":true,"fields":[["choice","发型","cut"],["color","发色","hair"]]},
+    {"label":"衣装","fields":[["sets","整套替换"],["title","单件替换"],["choice","上装","outfit"],["choice","下装","bottom"],["choice","鞋款","shoes"],["title","衣物配色"],["color","上装","coat"],["color","下装","pants"],["color","鞋子","shoeColor"],["color","点缀","accent"]]},
+    {"label":"配饰","fields":[["extras","配饰","extras"],["color","配饰点缀","accent"]]},
+    {"label":"动作","fields":[["choice","动作组","gait"],["choice","待机动作","action"],["slider","动作速度","tempo"],["note","动作组控制待机、行走和跑步。动作速度只影响动画节奏。"],["note","在模型下方切换动作，拖动时间轴可暂停检查姿势。"]]}
+  ],
+  "gaits": {
+    "student":   {"stride":1.00, "swing":1.00, "lean":0.000, "elbow":-0.25, "period":0.88, "idle":3.2, "run":0.64, "turn":0.06},
+    "stroll":    {"stride":0.87, "swing":0.64, "lean":0.015, "elbow":-0.55, "period":1.02, "idle":3.8, "run":0.72, "turn":0.48},
+    "amble":     {"stride":0.71, "swing":0.52, "lean":0.16,  "elbow":-0.28, "period":1.24, "idle":4.6, "run":0.86, "turn":0.28},
+    "brisk":     {"stride":1.18, "swing":1.55, "lean":0.105, "elbow":-0.98, "period":0.78, "idle":2.9, "run":0.58, "turn":0.18},
+    "energetic": {"stride":1.10, "swing":1.32, "lean":0.07,  "elbow":-0.81, "period":0.74, "idle":2.3, "run":0.53, "turn":0.14},
+    "relaxed":   {"stride":0.78, "swing":0.89, "lean":0.03,  "elbow":-0.14, "period":1.12, "idle":4.2, "run":0.79, "turn":0.35},
+    "formal":    {"stride":0.88, "swing":0.38, "lean":-0.02, "elbow":-0.12, "period":0.98, "idle":3.9, "run":0.70, "turn":0.09},
+    "sneak":     {"stride":0.69, "swing":0.42, "lean":0.28,  "elbow":-1.12, "period":1.15, "idle":3.1, "run":0.74, "turn":0.46},
+    "march":     {"stride":1.04, "swing":1.61, "lean":-0.01, "elbow":-0.08, "period":0.86, "idle":3.6, "run":0.62, "turn":0.03}
+  },
+  "options": {
+    "gender": ["neutral","female","male"],
+    "skinTone": ["skin","cream","cedar","wood","beam"],
+    "face": ["classic","round","oval","square","heart"],
+    "eyeColor": ["ink","wood","pine","blue","slate","auburn"],
+    "brows": ["natural","straight","thick","soft"],
+    "expression": ["calm","smile","serious","delighted"],
+    "gait": ["student","stroll","amble","brisk","energetic","relaxed","formal","sneak","march"],
+    "action": ["default","wave","bow","nod","stretch","lookAround","cheer","greet"],
+    "outfit": ["uniform","smock","sailor","track","hoodie","cardigan","jacket","tee","festival"],
+    "bottom": ["auto","trousers","joggers","shorts","skirt","cargo"],
+    "shoes": ["sneakers","boots","loafers","highTops"],
+    "shoeColor": ["ink","brownCloth","whiteCloth","blueCloth","redCloth","greenCloth","dark"],
+    "cut": ["layered","pony","crop","bob","long","twins","bun","sidePart","buzz","curly","ribbon"],
+    "hair": ["hair","auburn","greyHair","ink","wood","beam","cream","gold","ivory","dark","clay","pink"],
+    "coat": ["whiteCloth","blueCloth","greenCloth","redCloth","brownCloth","blackCloth","dark","mint","pink","cream","sky","gold"],
+    "pants": ["dark","brownCloth","blackCloth","whiteCloth","blueCloth","greenCloth","redCloth","mint","pink","cream","sky"],
+    "accent": ["gold","mint","ivory","blueCloth","cream","redCloth","greenCloth","blackCloth","pink","sky"],
+    "extras": ["satchel","scarf","record","glasses","straw","moustache","watch","band","belt","crossbody","earrings","freckles","cap","pin"]
+  },
+  "ranges": {
+    "height":[140,205,180], "build":[80,125,100], "faceWidth":[85,115,100],
+    "eyeSize":[75,130,100], "eyeSpacing":[80,120,100], "mouthWidth":[65,140,100],
+    "noseSize":[65,140,100], "tempo":[60,160,100]
+  },
+  "sets": [
+    {"name":"校园日常","look":{"outfit":"uniform","bottom":"trousers","shoes":"loafers","coat":"whiteCloth","pants":"dark","shoeColor":"brownCloth","accent":"blueCloth"}},
+    {"name":"港口夏日","look":{"outfit":"sailor","bottom":"shorts","shoes":"sneakers","coat":"blueCloth","pants":"cream","shoeColor":"whiteCloth","accent":"ivory"}},
+    {"name":"秋日散步","look":{"outfit":"cardigan","bottom":"skirt","shoes":"boots","coat":"brownCloth","pants":"dark","shoeColor":"brownCloth","accent":"ivory"}},
+    {"name":"田径社","look":{"outfit":"track","bottom":"joggers","shoes":"sneakers","coat":"redCloth","pants":"blackCloth","shoeColor":"whiteCloth","accent":"ivory"}},
+    {"name":"街头休闲","look":{"outfit":"hoodie","bottom":"cargo","shoes":"highTops","coat":"mint","pants":"blackCloth","shoeColor":"dark","accent":"gold"}},
+    {"name":"唱片店","look":{"outfit":"smock","bottom":"trousers","shoes":"loafers","coat":"greenCloth","pants":"brownCloth","shoeColor":"ink","accent":"ivory"}},
+    {"name":"旅行装","look":{"outfit":"jacket","bottom":"cargo","shoes":"boots","coat":"dark","pants":"greenCloth","shoeColor":"brownCloth","accent":"gold"}},
+    {"name":"海边假期","look":{"outfit":"tee","bottom":"shorts","shoes":"highTops","coat":"pink","pants":"blueCloth","shoeColor":"whiteCloth","accent":"mint"}}
+  ],
+  "labels": {
+    "festival":"节日短袖", "ribbon":"蝴蝶结马尾", "pin":"胸针", "delighted":"开心", "greet":"招呼",
+    "neutral":"中性", "female":"女", "male":"男", "skin":"暖杏", "cream":"浅米", "cedar":"浅棕", "wood":"棕色", "beam":"深棕",
+    "classic":"经典", "round":"圆脸", "oval":"长圆脸", "square":"方脸", "heart":"心形脸", "pine":"松绿", "blue":"海蓝", "slate":"灰蓝",
+    "natural":"自然眉", "straight":"平眉", "thick":"浓眉", "soft":"细眉", "calm":"自然", "smile":"微笑", "serious":"严肃",
+    "student":"学生", "stroll":"散步", "amble":"慢行", "brisk":"快步", "energetic":"活力", "relaxed":"悠闲", "formal":"端正", "sneak":"潜行", "march":"行进",
+    "default":"随动作组", "wave":"挥手", "bow":"鞠躬", "nod":"点头", "stretch":"伸展", "lookAround":"张望", "cheer":"欢呼",
+    "uniform":"校服", "smock":"店员围裙", "sailor":"条纹衫", "track":"运动服", "hoodie":"连帽衫", "cardigan":"开衫", "jacket":"夹克", "tee":"短袖衫",
+    "auto":"跟随上装", "trousers":"直筒裤", "joggers":"运动裤", "shorts":"短裤", "skirt":"短裙", "cargo":"工装裤",
+    "sneakers":"运动鞋", "boots":"短靴", "loafers":"皮鞋", "highTops":"高帮鞋",
+    "layered":"碎发", "pony":"马尾", "crop":"短发", "bob":"齐耳短发", "long":"长直发", "twins":"双马尾", "bun":"丸子头", "sidePart":"侧分", "buzz":"寸头", "curly":"卷发",
+    "hair":"黑色", "greyHair":"灰色", "auburn":"红棕", "dark":"藏青", "ink":"墨色", "clay":"砖红",
+    "whiteCloth":"白色", "blackCloth":"墨黑", "blueCloth":"海蓝", "redCloth":"朱红", "greenCloth":"松绿", "brownCloth":"棕色",
+    "ivory":"象牙白", "mint":"薄荷绿", "gold":"金黄", "pink":"粉红", "sky":"天蓝",
+    "satchel":"书包", "scarf":"围巾", "record":"唱片胸针", "glasses":"眼镜", "straw":"草帽", "moustache":"胡子", "watch":"手表", "band":"发带",
+    "belt":"腰带", "crossbody":"斜挎包", "earrings":"耳饰", "freckles":"雀斑", "cap":"棒球帽"
+  }
+}

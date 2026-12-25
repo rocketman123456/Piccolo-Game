@@ -1,0 +1,196 @@
+{
+  "Nao": {
+    "label": "奈绪 · 唱片店",
+    "speed": 1.07,
+    "range": 4.5,
+    "wait": 3.0,
+    "center_y": 0,
+    "routine": [
+      {
+        "id": "wait_for_ritsu",
+        "label": "回店等律",
+        "place": "唱片店",
+        "start": "00:00",
+        "end": "00:00",
+        "when": {
+          "quests": {
+            "piano": "active"
+          }
+        },
+        "behavior": "home"
+      },
+      {"id":"opening", "label":"早班迎客", "start":"08:00", "end":"11:30",
+       "behavior":"sequence", "location":"record_door", "sequence":"open_shop"},
+      {"id":"lunch", "label":"午间取货", "start":"11:30", "end":"12:00",
+       "behavior":"sequence", "location":"shop_inside", "sequence":"errand"},
+      {"id":"afternoon", "label":"午后散步", "start":"12:00", "end":"17:00", "behavior":"wander"},
+      {
+        "id": "shop",
+        "label": "门口整理唱片",
+        "place": "唱片店门口",
+        "start": "17:00",
+        "end": "19:00",
+        "behavior": "goto",
+        "points": [
+          {
+            "x": 3.8,
+            "y": 1.9
+          }
+        ]
+      },
+      {
+        "id": "after_hours",
+        "label": "关门后回店",
+        "place": "唱片店",
+        "start": "19:00",
+        "end": "08:00",
+        "behavior": "home"
+      }
+    ]
+  },
+  "Gen": {
+    "label": "源叔 · 邻居",
+    "speed": 0.86,
+    "range": 8,
+    "wait": 0.7,
+    "center_y": 0,
+    "routine": [
+      {
+        "id": "walk",
+        "label": "沿街散步",
+        "place": "商店街",
+        "start": "08:00",
+        "end": "17:00",
+        "behavior": "wander",
+        "dialogue": {
+          "text": "你看见街头那架琴了吗？每天五点，我都要停下来听一听。"
+        }
+      },
+      {
+        "id": "rest",
+        "label": "听报时",
+        "place": "商店街",
+        "start": "17:00",
+        "end": "17:05",
+        "behavior": "stay",
+        "dialogue": {
+          "text": "等一等，让我把最后一声听完。"
+        },
+        "special": {
+          "from": "start",
+          "when": {
+            "clues": [
+              "chime"
+            ]
+          },
+          "text": "听，报时停了，街头的琴还多响了一声。奈绪昨天也听到了，你去问问她吧。",
+          "next": "extra_note"
+        }
+      },
+      {
+        "id": "evening",
+        "label": "回家休息",
+        "place": "源叔家门口",
+        "start": "19:00",
+        "end": "08:00",
+        "behavior": "home"
+      }
+    ]
+  },
+  "Aki": {
+    "label": "秋 · 田径队",
+    "speed": 1.94,
+    "range": 14,
+    "wait": 0.1,
+    "center_y": 0,
+    "routine": [
+      {
+        "id": "testimony",
+        "label": "停下等律",
+        "place": "商店街",
+        "start": "00:00",
+        "end": "00:00",
+        "behavior": "stay",
+        "when": {
+          "quests": {
+            "testimony": "active"
+          }
+        }
+      },
+      {
+        "id": "training",
+        "label": "沿街折返训练",
+        "place": "刨冰店前直道",
+        "start": "16:30",
+        "end": "18:00",
+        "weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "behavior": "patrol",
+        "pause": 1.5,
+        "points": [
+          {
+            "x": 18,
+            "y": 0.3
+          },
+          {
+            "x": 8,
+            "y": 0.3
+          }
+        ]
+      }
+    ]
+  },
+  "Mio": {
+    "label": "美绪 · 学生",
+    "speed": 1.02,
+    "range": 11,
+    "wait": 1.4,
+    "width": 1.4,
+    "routine": [
+      {"id":"rain_shelter", "label":"下雨时到商店避雨", "start":"08:00", "end":"18:00",
+       "behavior":"sequence", "location":"shop_inside", "sequence":"visit", "when":{"weather":"rain"}},
+      {"id":"visit_store", "label":"下山看唱片", "start":"17:10", "end":"18:00",
+       "weekdays":[7], "behavior":"sequence", "location":"record_door", "sequence":"visit"},
+      {"id":"return_hill", "label":"回樱花步道", "start":"18:00", "end":"19:00",
+       "weekdays":[7], "behavior":"sequence", "location":"mio_home", "sequence":"return"},
+      {
+        "id": "blossoms",
+        "label": "看樱花",
+        "place": "樱花步道",
+        "start": "16:00",
+        "end": "18:00",
+        "date": "1996-04-06",
+        "behavior": "wander",
+        "dialogue": {
+          "text": "今天风大，樱花都吹到观海台去了。从神社往东走就能看见。"
+        }
+      }
+    ]
+  },
+  "Ren": {
+    "label": "阿莲 · 鱼店",
+    "speed": 1.56,
+    "range": 10,
+    "wait": 2,
+    "width": 1.3,
+    "routine": [
+      {
+        "id": "market",
+        "label": "整理货架",
+        "place": "鱼店",
+        "start": "17:00",
+        "end": "06:00",
+        "behavior": "home",
+        "dialogue": {
+          "text": "明早六点第一条船进港。你想看船，就沿着木桥往灯塔走。"
+        }
+      }
+    ]
+  }
+}

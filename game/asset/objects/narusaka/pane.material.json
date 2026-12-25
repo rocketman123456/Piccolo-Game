@@ -1,0 +1,7 @@
+{
+  "base_colour_texture_file":"asset/objects/narusaka/pane.png",
+  "metallic_roughness_texture_file":"asset/objects/narusaka/orm.png",
+  "normal_texture_file":"asset/objects/narusaka/normal.png",
+  "occlusion_texture_file":"asset/objects/narusaka/orm.png",
+  "unlit_blend":true
+}

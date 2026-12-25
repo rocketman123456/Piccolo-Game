@@ -1,0 +1,8 @@
+{
+  "Ritsu":{"label":"律","appearance":"Ritsu","occupation":"学生","affection":0},
+  "Nao":{"label":"奈绪","appearance":"Nao","occupation":"唱片店店员","home":"nao_home","affection":45},
+  "Gen":{"label":"源叔","appearance":"Gen","occupation":"邻居","home":"gen_home","affection":30},
+  "Aki":{"label":"秋","appearance":"Aki","occupation":"田径队","home":"aki_home","affection":25},
+  "Mio":{"label":"美绪","appearance":"Mio","occupation":"学生","home":"mio_home","affection":20},
+  "Ren":{"label":"阿莲","appearance":"Ren","occupation":"鱼店店员","home":"ren_home","affection":15}
+}

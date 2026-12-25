@@ -1,0 +1,31 @@
+{
+  "gender": "female",
+  "height": 162,
+  "build": 98,
+  "skinTone": "skin",
+  "face": "heart",
+  "faceWidth": 101,
+  "brows": "soft",
+  "eyeColor": "wood",
+  "eyeSize": 111,
+  "eyeSpacing": 103,
+  "noseSize": 91,
+  "mouthWidth": 108,
+  "expression": "smile",
+  "cut": "bun",
+  "hair": "wood",
+  "outfit": "tee",
+  "bottom": "trousers",
+  "shoes": "boots",
+  "shoeColor": "brownCloth",
+  "coat": "mint",
+  "pants": "blackCloth",
+  "accent": "gold",
+  "extras": [
+    "glasses",
+    "watch"
+  ],
+  "gait": "stroll",
+  "action": "default",
+  "tempo": 100
+}

@@ -1,0 +1,17 @@
+{
+  "open_shop":{"label":"开店迎客","repeat":true,"steps":[
+    {"op":"move","target":"$location"}, {"op":"face","target":"crossing"},
+    {"op":"action","clip":"greet","seconds":2.6}, {"op":"say","text":"早上好，今天有新的唱片。","seconds":2.5},
+    {"op":"wait","seconds":18}
+  ]},
+  "errand":{"label":"去商店取货","repeat":false,"steps":[
+    {"op":"move","target":"$location"}, {"op":"action","clip":"lookAround","seconds":5.2},
+    {"op":"say","text":"找到了，就在最里面。","seconds":2.5}, {"op":"wait","seconds":3},
+    {"op":"move","target":"record_door"}, {"op":"face","target":"crossing"}
+  ]},
+  "visit":{"label":"赴约等人","repeat":false,"steps":[
+    {"op":"move","target":"$location"}, {"op":"action","clip":"lookAround","seconds":5.2},
+    {"op":"wait","seconds":4}, {"op":"say","text":"在这里等一下吧。","seconds":3}
+  ]},
+  "return":{"label":"回到指定地点","repeat":false,"steps":[{"op":"move","target":"$location"}]}
+}

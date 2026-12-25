@@ -1,0 +1,28 @@
+{
+  "initial":"start",
+  "clock":{"start":"1996-04-06 16:50","seconds_per_minute":6,"night_hour":20},
+  "minimap":"asset/maps/narusaka.minimap.json",
+  "world":{"weather":"clear","sunrise":6,"sunset":18.5,"money":100},
+  "sections":{
+    "schema":"street/schema.json",
+    "profiles":"street/profiles.json",
+    "locations":"street/locations.json",
+    "behaviors":"street/behaviors.json",
+    "gestures":"street/gestures.json",
+    "residents":"street/residents.json",
+    "chatter":"street/chatter.json",
+    "climate":"street/climate.json",
+    "ui":"street/ui.json",
+    "states":"street/states.json",
+    "quests":"street/quests.json",
+    "clues":"street/clues.json",
+    "items":"street/items.json",
+    "goods":"street/goods.json",
+    "shops":"street/shops.json",
+    "schedules":"street/schedules.json",
+    "conditions":"street/conditions.json",
+    "effects":"street/effects.json",
+    "rules":"street/rules.json",
+    "timelines":"street/timelines.json"
+  }
+}

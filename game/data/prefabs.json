@@ -1,0 +1,18 @@
+{
+  "buildings":{
+    "cottage":{"height":3.14,"wall":"cream","roof":"tile","sign":""},
+    "townhouse":{"height":5.15,"wall":"cream","roof":"tile","sign":""},
+    "market":{"height":5.15,"wall":"cream","roof":"tile","sign":"鳴坂商店"},
+    "cafe":{"height":3.14,"wall":"mint","roof":"clay","sign":"喫茶"}
+  },
+  "groups":{
+    "street_piano":[
+      {"asset":"Piano","trigger":{"id":"$id.play","radius":2.1,"prompt":"Play  /  Street piano"}},
+      {"asset":"Lamp","suffix":".light","offset":[0.0771539031,0.6136344802,1.578],"light":[48,26,9],"shadows":true}
+    ],
+    "reading_corner":[
+      {"asset":"Lamp","suffix":".lamp","offset":[0,0,2.4],"light":[90,52,21]},
+      {"asset":"Lamp","suffix":".fill","offset":[1,0,1.2],"light":[25,20,15]}
+    ]
+  }
+}

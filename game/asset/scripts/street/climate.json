@@ -1,0 +1,5 @@
+{
+  "clear":{"label":"晴","sunlight":1,"mist":1},
+  "cloudy":{"label":"多云","sunlight":0.74,"mist":1.4},
+  "rain":{"label":"雨","sunlight":0.45,"mist":2.3}
+}

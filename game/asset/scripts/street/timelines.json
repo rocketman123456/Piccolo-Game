@@ -1,0 +1,112 @@
+{
+  "tape_return": {
+    "duration": 3.8,
+    "cues": [
+      {
+        "at": 0,
+        "type": "fade",
+        "opacity": 1,
+        "duration": 0.35
+      },
+      {
+        "at": 0.35,
+        "type": "camera",
+        "eye": [
+          1,
+          -2,
+          1.7
+        ],
+        "target": [
+          3.4,
+          1.1,
+          1.25
+        ],
+        "fov": 52
+      },
+      {
+        "at": 0.35,
+        "type": "fade",
+        "opacity": 0,
+        "duration": 0.45
+      },
+      {
+        "at": 0.4,
+        "type": "move",
+        "actor": "Nao",
+        "to": [
+          3.6,
+          1.1,
+          0
+        ],
+        "duration": 1.1
+      },
+      {
+        "at": 0.4,
+        "type": "action",
+        "actor": "Nao",
+        "layer": 1,
+        "duration": 1.1
+      },
+      {
+        "at": 0.55,
+        "type": "sound",
+        "actor": "Nao",
+        "clip": "asset/audio/footsteps/Fantozzi-StoneL1.flac",
+        "volume": 0.7
+      },
+      {
+        "at": 0.95,
+        "type": "sound",
+        "actor": "Nao",
+        "clip": "asset/audio/footsteps/Fantozzi-StoneR2.flac",
+        "volume": 0.7
+      },
+      {
+        "at": 1.0,
+        "type": "camera",
+        "eye": [
+          2.2,
+          -1.5,
+          1.45
+        ],
+        "target": [
+          3.6,
+          1.1,
+          1.25
+        ],
+        "duration": 1.2,
+        "fov": 45
+      },
+      {
+        "at": 1.5,
+        "type": "action",
+        "actor": "Nao",
+        "layer": 0,
+        "duration": 1.5
+      },
+      {
+        "at": 2.2,
+        "type": "dialogue",
+        "speaker": "Nao",
+        "text": "我把这盘磁带留给你。别把零点前面的声音洗掉。"
+      },
+      {
+        "at": 2.6,
+        "type": "fade",
+        "opacity": 1,
+        "duration": 0.45
+      },
+      {
+        "at": 3.1,
+        "type": "dialogue",
+        "text": "两串脚步声，在同一个地方停了下来。"
+      },
+      {
+        "at": 3.2,
+        "type": "fade",
+        "opacity": 0,
+        "duration": 0.6
+      }
+    ]
+  }
+}

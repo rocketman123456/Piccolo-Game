@@ -1,0 +1,30 @@
+{
+  "gender": "female",
+  "height": 153,
+  "build": 92,
+  "skinTone": "cream",
+  "face": "round",
+  "faceWidth": 102,
+  "brows": "natural",
+  "eyeColor": "pine",
+  "eyeSize": 107,
+  "eyeSpacing": 102,
+  "noseSize": 87,
+  "mouthWidth": 92,
+  "expression": "calm",
+  "cut": "twins",
+  "hair": "auburn",
+  "outfit": "hoodie",
+  "bottom": "skirt",
+  "shoes": "loafers",
+  "shoeColor": "brownCloth",
+  "coat": "pink",
+  "pants": "blueCloth",
+  "accent": "redCloth",
+  "extras": [
+    "crossbody"
+  ],
+  "gait": "formal",
+  "action": "lookAround",
+  "tempo": 91
+}

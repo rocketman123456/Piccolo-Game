@@ -1,0 +1,30 @@
+{
+  "gender": "male",
+  "height": 168,
+  "build": 99,
+  "skinTone": "skin",
+  "face": "classic",
+  "faceWidth": 98,
+  "brows": "thick",
+  "eyeColor": "wood",
+  "eyeSize": 98,
+  "eyeSpacing": 98,
+  "noseSize": 107,
+  "mouthWidth": 106,
+  "expression": "serious",
+  "cut": "layered",
+  "hair": "hair",
+  "outfit": "jacket",
+  "bottom": "joggers",
+  "shoes": "highTops",
+  "shoeColor": "whiteCloth",
+  "coat": "gold",
+  "pants": "dark",
+  "accent": "ivory",
+  "extras": [
+    "crossbody"
+  ],
+  "gait": "brisk",
+  "action": "default",
+  "tempo": 106
+}

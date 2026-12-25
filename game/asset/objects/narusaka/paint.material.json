@@ -1,0 +1,7 @@
+{
+  "base_colour_texture_file":"asset/objects/narusaka/paint.png",
+  "normal_texture_file":"asset/objects/narusaka/normal.png",
+  "metallic_roughness_texture_file":"asset/objects/narusaka/orm.png",
+  "emissive_texture_file":"asset/objects/narusaka/black.png",
+  "occlusion_texture_file":"asset/objects/narusaka/orm.png"
+}
