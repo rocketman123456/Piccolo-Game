@@ -1,6 +1,7 @@
 #include "runtime/function/animation/animation_system.h"
 
 #include "runtime/function/animation/animation_loader.h"
+#include "runtime/resource/asset_manager/asset_manager.h"
 
 #include <cmath>
 #include <filesystem>
@@ -35,6 +36,14 @@ namespace Piccolo
         m_animation_data_cache.clear();
         m_animation_skeleton_map_cache.clear();
         m_skeleton_mask_cache.clear();
+    }
+
+    void AnimationManager::invalidateLayerAsset(const std::string& path)
+    {
+        // Existing players keep shared ownership until a validated replacement is ready.
+        m_animation_data_cache.erase(path);
+        m_animation_skeleton_map_cache.erase(path);
+        m_skeleton_mask_cache.erase(path);
     }
 
     std::shared_ptr<SkeletonData> AnimationManager::tryLoadSkeleton(const std::string& path)
@@ -92,10 +101,13 @@ namespace Piccolo
             layer.mask = tryLoadSkeletonMask(state.blend_mask_file_path[i]);
             if (!layer.clip || !layer.map || !layer.mask)
                 return reject("Cannot load clip, map or mask: " + path);
-            if (layer.mask->skeleton_file_path != skeleton_path &&
-                std::filesystem::path(layer.mask->skeleton_file_path).lexically_normal() !=
-                    std::filesystem::path(skeleton_path).lexically_normal())
-                return reject("Mask belongs to a different skeleton: " + state.blend_mask_file_path[i]);
+            if (layer.mask->skeleton_file_path != skeleton_path)
+            {
+                const auto& assets = *g_runtime_global_context.m_asset_manager;
+                const auto owner = assets.getFullPath(layer.mask->skeleton_file_path);
+                if (owner.empty() || owner.lexically_normal() != assets.getFullPath(skeleton_path).lexically_normal())
+                    return reject("Mask belongs to a different skeleton: " + state.blend_mask_file_path[i]);
+            }
             if (layer.mask->enabled.size() < skeleton->bones_map.size())
                 return reject("Incomplete bone mask: " + state.blend_mask_file_path[i]);
             if (layer.clip->node_channels.size() != layer.map->convert.size())

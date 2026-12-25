@@ -12,6 +12,10 @@ namespace Piccolo
 
     void WindowSystem::initialize(WindowCreateInfo create_info)
     {
+        m_hidden = create_info.hidden;
+#ifdef __APPLE__
+        glfwInitHint(GLFW_COCOA_MENUBAR, !m_hidden);
+#endif
         if (!glfwInit())
         {
             LOG_FATAL(__FUNCTION__, "failed to initialize GLFW");
@@ -22,13 +26,19 @@ namespace Piccolo
         m_height = create_info.height;
 
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+        if (m_hidden)
+        {
+            glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+            glfwWindowHint(GLFW_FOCUSED, GLFW_FALSE);
+            glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
+        }
 #ifdef __APPLE__
         // Let the Metal surface receive its first complete scene before it becomes visible.
         glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
 #endif
         m_window = glfwCreateWindow(create_info.width, create_info.height, create_info.title, nullptr, nullptr);
 #ifdef __APPLE__
-        glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE);
+        if (!m_hidden) glfwWindowHint(GLFW_VISIBLE, GLFW_TRUE);
 #endif
         if (!m_window)
         {
@@ -76,7 +86,8 @@ namespace Piccolo
         if (m_is_focus_mode == mode)
             return;
         m_is_focus_mode = mode;
-        glfwSetInputMode(m_window, GLFW_CURSOR, m_is_focus_mode ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+        if (!m_hidden)
+            glfwSetInputMode(m_window, GLFW_CURSOR, m_is_focus_mode ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
         onReset();
     }
 } // namespace Piccolo

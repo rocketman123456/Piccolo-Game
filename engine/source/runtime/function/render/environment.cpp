@@ -30,7 +30,7 @@ namespace Piccolo
         return true;
     }
 
-    void EnvironmentState::sample(float hour, PDirectionalLight& light, AmbientLight& ambient)
+    void EnvironmentState::sample(float hour, PDirectionalLight& light, AmbientLight& ambient, float sunlight, float mist)
     {
         if (m_keys.empty() || !std::isfinite(hour)) return;
         hour -= 24.f * std::floor(hour / 24.f);
@@ -50,14 +50,14 @@ namespace Piccolo
             direction += a.m_direction.crossProduct(axis).normalisedCopy() * (4.f*w*(1.f-w));
         }
         light.m_direction = direction.normalisedCopy();
-        light.m_color = mix(a.m_direct, b.m_direct);
+        light.m_color = mix(a.m_direct, b.m_direct) * sunlight;
         ambient.m_irradiance = mix(a.m_ambient, b.m_ambient);
-        fog_color = {mix(a.m_fog_color,b.m_fog_color),mix(a.m_density,b.m_density)};
+        fog_color = {mix(a.m_fog_color,b.m_fog_color),mix(a.m_density,b.m_density) * mist};
         sky_tint = {mix(a.m_sky_tint,b.m_sky_tint),0};
         const float blend = mix(a.m_blend,b.m_blend);
         lighting.x = m_reverse ? 1.f-blend : blend;
         lighting.y = mix(a.m_lamps,b.m_lamps);
-        lighting.w = mix(a.m_sun_disk,b.m_sun_disk);
+        lighting.w = mix(a.m_sun_disk,b.m_sun_disk) * sunlight;
     }
 
     void EnvironmentState::advanceWind(float seconds)

@@ -69,9 +69,10 @@ namespace Piccolo
         }
     }
 
-    void DebugDrawManager::drawCollisions(const DebugDrawPipelineBase& lines, const DebugDrawPipelineBase& faces)
+    void DebugDrawManager::drawCollisions(const DebugDrawPipelineBase& depth, const DebugDrawPipelineBase& faces,
+                                          const DebugDrawPipelineBase& edges)
     {
-        if (!m_collision_end_offset) return;
+        if (!m_collision_end_offset && !m_physics_only) return;
         const auto target = m_rhi->getSwapchainInfo();
         const auto scissor = collisionScissor(*target.viewport, target.extent);
         if (!scissor.extent.width || !scissor.extent.height) return;
@@ -79,6 +80,14 @@ namespace Piccolo
         auto* command = m_rhi->getCurrentCommandBuffer();
         m_rhi->cmdSetViewportPFN(command, 0, 1, target.viewport);
         m_rhi->cmdSetScissorPFN(command, 0, 1, &scissor);
+        if (m_physics_only)
+        {
+            RHIClearAttachment background {RHI_IMAGE_ASPECT_COLOR_BIT, 0, {}};
+            background.clearValue.color = {{.055f, .078f, .105f, 1.f}};
+            const RHIClearRect rect {scissor, 0, 1};
+            m_rhi->cmdClearAttachmentsPFN(command, 1, &background, 1, &rect);
+            if (!m_collision_end_offset) return;
+        }
         RHIBuffer* buffer = m_buffer_allocator->getVertexBuffer();
         const RHIDeviceSize offset = 0;
         m_rhi->cmdBindVertexBuffersPFN(command, 0, 1, &buffer, &offset);
@@ -90,8 +99,10 @@ namespace Piccolo
                                              &m_buffer_allocator->getDescriptorSet(), 1, &dynamic_offset);
             m_rhi->cmdDraw(command, end - begin, 1, begin, 0);
         };
-        draw(lines, 0, m_collision_faces_offset);
+        // Wireframe submits no faces, leaving the private depth clear for x-ray lines.
+        draw(depth, m_collision_faces_offset, m_collision_end_offset);
         draw(faces, m_collision_faces_offset, m_collision_end_offset);
+        draw(edges, 0, m_collision_faces_offset);
     }
 
     void DebugDrawManager::draw(uint32_t current_swapchain_image_index)

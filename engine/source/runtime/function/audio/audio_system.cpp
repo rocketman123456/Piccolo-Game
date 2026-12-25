@@ -2,6 +2,7 @@
 
 #include "runtime/core/base/macro.h"
 #include "runtime/resource/config_manager/config_manager.h"
+#include "runtime/resource/asset_manager/asset_manager.h"
 
 #include <miniaudio.h>
 
@@ -67,6 +68,9 @@ namespace Piccolo
                     LOG_WARN("Audio output unavailable ({})", ma_result_description(result));
                 return false;
             }
+            // Stereo panning alone cannot distinguish front from back.
+            constexpr float pi = 3.14159265f;
+            ma_engine_listener_set_cone(mixer.get(), 0, pi, 2.f * pi, .68f);
             engine = std::move(mixer);
             return true;
         }
@@ -84,17 +88,27 @@ namespace Piccolo
     AudioSystem::~AudioSystem() { clear(); }
 
     AudioSystem::SoundID AudioSystem::play(const std::string& asset_url, bool loop, float volume,
-                                           std::optional<Vector3> position)
+                                           std::optional<Vector3> position, float pitch)
     {
         if (asset_url.empty() || asset_url.find('\0') != std::string::npos ||
-            (position && !std::isfinite(position->squaredLength())))
+            !(pitch > 0.f) || !std::isfinite(pitch) || (position && !std::isfinite(position->squaredLength())))
             return 0;
         std::filesystem::path path;
         try
         {
-            path = std::filesystem::u8path(asset_url);
-            if (const auto& config = g_runtime_global_context.m_config_manager; config && path.is_relative())
-                path = config->getRootFolder() / path;
+            if (asset_url.compare(0, 8, "asset://") == 0)
+            {
+                const auto& assets = g_runtime_global_context.m_asset_manager;
+                if (!assets)
+                    return 0;
+                path = assets->getFullPath(asset_url);
+            }
+            else
+            {
+                path = std::filesystem::u8path(asset_url);
+                if (const auto& config = g_runtime_global_context.m_config_manager; config && path.is_relative())
+                    path = config->getRootFolder() / path;
+            }
         }
         catch (const std::filesystem::filesystem_error&)
         {
@@ -123,6 +137,10 @@ namespace Piccolo
         ma_sound_set_looping(&voice.sound, loop);
         ma_sound_set_volume(&voice.sound, gain(volume));
         ma_sound_set_positioning(&voice.sound, ma_positioning_relative);
+        ma_sound_set_pitch(&voice.sound, pitch);
+        ma_sound_set_attenuation_model(&voice.sound, ma_attenuation_model_exponential);
+        ma_sound_set_min_distance(&voice.sound, 1.5f);
+        ma_sound_set_rolloff(&voice.sound, 1.6f);
         ma_sound_set_spatialization_enabled(&voice.sound, position.has_value());
         if (position)
         {
@@ -196,6 +214,14 @@ namespace Piccolo
     {
         const auto it = m_impl->voices.find(id);
         return it != m_impl->voices.end() && ma_sound_is_playing(&it->second.sound) && !ma_sound_at_end(&it->second.sound);
+    }
+
+    void AudioSystem::visitActiveSources(const std::function<void(const Vector3&)>& visit) const
+    {
+        for (const auto& [id, voice] : m_impl->voices)
+            if (voice.position && ma_sound_is_playing(&voice.sound) && !ma_sound_at_end(&voice.sound) &&
+                ma_sound_get_volume(&voice.sound) > 0.f)
+                visit(*voice.position);
     }
 
     bool AudioSystem::isInitialized() const { return m_impl->engine != nullptr; }

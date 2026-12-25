@@ -75,6 +75,7 @@ namespace Piccolo
         bool                         stored(uint32_t slot) const { return m_stored.at(slot); }
 
         const std::vector<Pass>&                 passes() const { return m_passes; }
+        const std::vector<uint32_t>&             pruned() const { return m_pruned; }
         bool                                     contains(uint32_t id) const;
         uint32_t                                 subpass(uint32_t id) const;
         uint32_t                                 input(uint32_t id, size_t slot = 0) const;
@@ -99,6 +100,7 @@ namespace Piccolo
         std::vector<bool>                 m_stored;
         std::vector<uint32_t>             m_attachments;
         std::vector<Pass>                 m_passes;
+        std::vector<uint32_t>             m_pruned;
         std::vector<Bindings>             m_bindings;
         std::vector<RHISubpassDependency> m_dependencies;
     };

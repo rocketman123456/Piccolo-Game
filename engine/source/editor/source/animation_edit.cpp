@@ -9,6 +9,11 @@ namespace Piccolo
     {
         if (change.index() != next.change.index())
             return false;
+        if (auto* machine = std::get_if<Machine>(&change))
+        {
+            machine->after = std::get<Machine>(next.change).after;
+            return true;
+        }
         if (auto* start = std::get_if<Start>(&change))
         {
             start->after = std::get<Start>(next.change).after;
@@ -27,6 +32,7 @@ namespace Piccolo
 
     bool AnimationEdit::empty() const
     {
+        if (const auto* machine = std::get_if<Machine>(&change)) return machine->before == machine->after;
         if (const auto* start = std::get_if<Start>(&change))
             return start->before == start->after;
         if (const auto* timing = std::get_if<Timing>(&change))
@@ -44,6 +50,8 @@ namespace Piccolo
     bool AnimationEdit::apply(AnimationComponent& animation, bool redo, std::string& error) const
     {
         error.clear();
+        if (const auto* machine = std::get_if<Machine>(&change))
+            return animation.setMachine(redo ? machine->after : machine->before, error);
         if (const auto* start = std::get_if<Start>(&change))
         {
             const float position = redo ? start->after : start->before;

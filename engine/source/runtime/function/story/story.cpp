@@ -33,6 +33,7 @@ namespace Piccolo
         }
         StoryRuntime fresh;
         fresh.m_definition = std::move(definition);
+        fresh.restoreWorld({});
         fresh.m_secondsPerMinute = fresh.m_definition["clock"]["seconds_per_minute"].number_value();
         fresh.m_state = fresh.m_definition["initial"].string_value();
         Json::object fallback;
@@ -59,11 +60,18 @@ namespace Piccolo
             const bool daily = at.size() == 5;
             (daily ? fresh.m_daily : fresh.m_once).push_back({parseTime(at, daily), i});
         }
-        const auto earlier = [](Appointment a, Appointment b) { return a.minute < b.minute; };
+        for (const auto& [id,event] : fresh.m_definition["rules"].object_items())
+        {
+            if (event["trigger"]!="time") continue;
+            const auto& at=event["target"].string_value();
+            const bool daily=at.size()==5;
+            (daily ? fresh.m_daily : fresh.m_once).push_back({parseTime(at,daily),schedules.size(),id});
+        }
+        const auto earlier = [](const Appointment& a, const Appointment& b) { return a.minute < b.minute; };
         std::stable_sort(fresh.m_daily.begin(), fresh.m_daily.end(), earlier);
         std::stable_sort(fresh.m_once.begin(), fresh.m_once.end(), earlier);
 
-        const auto& entry = fresh.current()["effects"];
+        const auto& entry = fresh.effect(fresh.current()["effects"]);
         fresh.apply(entry);
         fresh.enterTimeline();
         const auto start = startTime(fresh.m_definition);
@@ -113,9 +121,12 @@ namespace Piccolo
     {
         if (m_timeline.active() || !m_speaker.empty() || !has(m_definition["residents"], speaker))
             return false;
+        if (!canTalk(speaker)) return false;
+        const bool triggered = signal("talk",speaker);
+        if (m_timeline.active()) return true;
         const auto& slot = routine(speaker);
         const auto [speech, source] = interaction(slot, speaker, m_minute);
-        if (!speech.is_object()) return false;
+        if (!speech.is_object()) return triggered;
         if (source != Interaction::Script)
             m_spokenSlot = {slot["id"], speech, source};
         m_speaker = speaker;
@@ -133,10 +144,20 @@ namespace Piccolo
         }
     }
 
-    bool StoryRuntime::matches(const Json& when) const
+    bool StoryRuntime::matchesAt(const Json& when,std::int64_t minute) const
     {
-        if (when.is_null())
-            return true;
+        if (when.is_null()) return true;
+        for (const auto& term : when["all"].array_items()) if (!matchesAt(term,minute)) return false;
+        if (has(when,"any") && std::none_of(when["any"].array_items().begin(),when["any"].array_items().end(),
+            [&](const auto& term){return matchesAt(term,minute);})) return false;
+        if (has(when,"not") && matchesAt(when["not"],minute)) return false;
+        if (has(when,"use") && !matchesAt(m_definition["conditions"][when["use"].string_value()],minute)) return false;
+        if (has(when,"weather") && when["weather"]!=weather()) return false;
+        if (has(when,"state") && when["state"]!=m_state) return false;
+        if (has(when,"time") && !RoutineTime(when["time"]).contains(int(minute/day),int(minute%day))) return false;
+        if (money()<when["money"].int_value()) return false;
+        for (const auto& [actor,minimum] : when["affection"].object_items())
+            if (affection(actor)<minimum.int_value()) return false;
         for (const auto& [id, value] : when["flags"].object_items())
             if (lookup(m_flags, id).bool_value() != value.bool_value())
                 return false;
@@ -154,14 +175,17 @@ namespace Piccolo
 
     bool StoryRuntime::canAct(const Json& line, const Json& action, const std::string& next, std::int64_t minute) const
     {
-        if (!matches(action["when"]))
+        if (!matchesAt(action["when"],minute))
             return false;
         // Verify every intermediate balance, including entry costs, before mutating anything.
-        const Json* stages[] = {&line["effects"], &action["effects"], &m_definition["states"][next]["effects"]};
+        const Json* stages[] = {&effect(line["effects"]), &effect(action["effects"]), &effect(m_definition["states"][next]["effects"])};
         auto end = minute;
+        std::int64_t balance=money();
         for (int i = 0; i < 3; ++i)
         {
             end += (*stages[i])["minutes"].int_value();
+            balance += (*stages[i])["money"].int_value();
+            if (balance<0 || balance>std::numeric_limits<int>::max()) return false;
             for (const auto& [id, delta] : (*stages[i])["items"].object_items())
             {
                 std::int64_t count = lookup(m_items, id).int_value();
@@ -177,6 +201,10 @@ namespace Piccolo
 
     void StoryRuntime::apply(const Json& effects)
     {
+        if (effects["weather"].is_string()) m_world.weather=effects["weather"].string_value();
+        m_world.money+=effects["money"].int_value();
+        for (const auto& [id,delta] : effects["affection"].object_items())
+            m_world.affection[id]=std::clamp(affection(id)+delta.int_value(),0,100);
         for (const auto& [id, value] : effects["flags"].object_items())
             m_flags[id] = value;
         for (const auto& [id, value] : effects["quests"].object_items())
@@ -195,9 +223,11 @@ namespace Piccolo
 
     void StoryRuntime::act(const Json& line, const Json& action, const std::string& next)
     {
-        apply(line["effects"]);
-        apply(action["effects"]);
-        const auto& entry = m_definition["states"][next]["effects"];
+        const auto& initial=effect(line["effects"]);
+        const auto& changes=effect(action["effects"]);
+        apply(initial);
+        apply(changes);
+        const auto& entry = effect(m_definition["states"][next]["effects"]);
         if (!next.empty())
         {
             m_state = next;
@@ -206,7 +236,7 @@ namespace Piccolo
             enterTimeline();
         }
         ++m_revision;
-        const auto end = m_minute + line["effects"]["minutes"].int_value() + action["effects"]["minutes"].int_value() +
+        const auto end = m_minute + initial["minutes"].int_value() + changes["minutes"].int_value() +
                          entry["minutes"].int_value();
         // Schedules cannot consume time, even indirectly via their destination's entry effects.
         if (end > m_minute)
@@ -256,9 +286,12 @@ namespace Piccolo
 
     bool StoryRuntime::inspect(const std::string& event)
     {
+        if (m_timeline.active() || !m_speaker.empty()) return false;
+        const auto before=m_state;
+        const bool triggered=signal("inspect",event);
+        if (before!=m_state || m_timeline.active()) return true;
         const auto& next = current()["events"][event].string_value();
-        if (m_timeline.active() || !m_speaker.empty() || next.empty() || !canAct({}, {}, next, m_minute))
-            return false;
+        if (next.empty() || !canAct({}, {}, next, m_minute)) return triggered;
         act({}, {}, next);
         return true;
     }
@@ -267,7 +300,7 @@ namespace Piccolo
     {
         // Merge absolute and daily appointments in (now, end], retaining author order on ties.
         // The clock itself is the save cursor: restore never replays an appointment at 'now'.
-        const auto before = [](std::int64_t time, Appointment a) { return time < a.minute; };
+        const auto before = [](std::int64_t time, const Appointment& a) { return time < a.minute; };
         auto once = std::upper_bound(m_once.begin(), m_once.end(), m_minute, before);
         auto midnight = (m_minute + 1) / day * day;
         auto daily = std::upper_bound(m_daily.begin(), m_daily.end(), m_minute - midnight, before);
@@ -285,7 +318,9 @@ namespace Piccolo
                 break;
             m_minute = std::min(a, b);
             const bool takeOnce = a < b || (a == b && once->index < daily->index);
-            const auto& event = schedules[takeOnce ? once++->index : daily++->index];
+            const auto& appointment = takeOnce ? *once++ : *daily++;
+            if (!appointment.rule.empty()) {fire(appointment.rule); continue;}
+            const auto& event = schedules[appointment.index];
             const auto& next = event["next"].string_value();
             if (canAct({}, event, next, m_minute))
                 act({}, event, next);
@@ -344,13 +379,15 @@ namespace Piccolo
         Json::object data {{"version", 1}, {"state", m_state}, {"speaker", m_speaker}, {"time", dateTime()},
                            {"elapsed", m_elapsed}, {"quests", m_quests}, {"items", m_items},
                            {"flags", m_flags}, {"clues", m_clues}};
+        data["world"] = Json::object {{"weather",weather()},{"money",money()},{"affection",m_world.affection},
+                                      {"stock",m_world.inventory},{"fired",m_world.fired}};
         if (m_spokenSlot.source != Interaction::Script)
             data["routine_dialogue"] = Json::object {{"id", m_spokenSlot.id}, {"special", m_spokenSlot.source == Interaction::Special}};
         Json::object routines;
         for (const auto& [actor, progress] : m_progress)
             if (!progress.id.empty())
                 routines[actor] = Json::object {{"id", progress.id}, {"next_point", progress.nextPoint},
-                                                {"wait_seconds", progress.wait}};
+                                                {"wait_seconds", progress.wait},{"step",progress.step}};
         data["routines"] = std::move(routines);
         if (m_timeline.active())
             data["timeline"] = Json::object {{"id", current()["timeline"]}, {"playback", m_timeline.snapshot()},
@@ -401,6 +438,7 @@ namespace Piccolo
 
         StoryRuntime restored;
         restored.m_definition = m_definition;
+        if (!restored.restoreWorld(saved["world"])) return reject("world");
         restored.m_state = state;
         restored.m_minute = time;
         restored.m_flags = saved["flags"].object_items();
@@ -422,6 +460,7 @@ namespace Piccolo
         else if (!speaker.empty() && !line(state, speaker).is_object())
             return reject("speaker 无对应对话 " + speaker);
         if (!restorePerformance(saved, error)) return false;
+        m_world=std::move(restored.m_world);
         m_state = state;
         m_speaker = speaker;
         m_minute = time;

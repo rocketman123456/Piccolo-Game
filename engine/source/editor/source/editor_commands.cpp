@@ -35,7 +35,7 @@ namespace Piccolo
             notify("剧情草稿尚未保存，请先保存或放弃修改。", true);
             return false;
         }
-        if (assetTool && assetTool->dirty())
+        if (auto* assetTool = registry.dirty())
         {
             if (!g_is_editor_mode)
                 togglePlay();
@@ -206,36 +206,26 @@ namespace Piccolo
         const auto& io = ImGui::GetIO();
         if (io.WantTextInput || ImGui::IsAnyItemActive() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
             return;
-        if (ImGui::IsKeyPressed(ImGuiKey_F5, false) ||
+        using Key = EditorRegistry;
+        if (registry.pressed(Key::Play) ||
             (!g_is_editor_mode && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
         {
             togglePlay();
             return;
         }
-        if (!g_is_editor_mode || m_story_editor.focused() || (assetTool && assetTool->focused()) || m_load_pending)
+        if (!g_is_editor_mode || m_story_editor.focused() || registry.focused() || m_graph_viewer.focused() || m_load_pending)
             return;
-        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_O))
-            m_open_picker = true;
-        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S))
-            save(false);
-        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z))
-            replay(false);
-        if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z))
-            replay(true);
-        if (io.KeyMods != 0)
-            return;
-        if (ImGui::IsKeyPressed(ImGuiKey_T, false))
-            scene()->setEditorAxisMode(EditorAxisMode::TranslateMode);
-        if (ImGui::IsKeyPressed(ImGuiKey_R, false))
-            scene()->setEditorAxisMode(EditorAxisMode::RotateMode);
-        if (ImGui::IsKeyPressed(ImGuiKey_C, false))
-            scene()->setEditorAxisMode(EditorAxisMode::ScaleMode);
-        if (ImGui::IsKeyPressed(ImGuiKey_F, false))
-            scene()->focusSelection();
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
-            scene()->onGObjectSelected(k_invalid_gobject_id);
-        if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) || ImGui::IsKeyPressed(ImGuiKey_Backspace, false))
+        if (registry.pressed(Key::Open)) m_open_picker = true;
+        else if (registry.pressed(Key::Save)) save(false);
+        else if (registry.pressed(Key::Undo)) replay(false);
+        else if (registry.pressed(Key::Redo)) replay(true);
+        else if (registry.pressed(Key::Translate)) scene()->setEditorAxisMode(EditorAxisMode::TranslateMode);
+        else if (registry.pressed(Key::Rotate)) scene()->setEditorAxisMode(EditorAxisMode::RotateMode);
+        else if (registry.pressed(Key::Scale)) scene()->setEditorAxisMode(EditorAxisMode::ScaleMode);
+        else if (registry.pressed(Key::Focus)) scene()->focusSelection();
+        else if (registry.pressed(Key::Delete) || (!io.KeyMods && ImGui::IsKeyPressed(ImGuiKey_Backspace, false)))
             requestDelete();
+        else if (!io.KeyMods && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) scene()->onGObjectSelected(k_invalid_gobject_id);
     }
 
     void EditorUI::drawConfirmation()

@@ -1,10 +1,12 @@
 #include "editor/include/scene_history.h"
+#include "editor/include/asset_reload.h"
 #include "runtime/core/base/macro.h"
 #include "runtime/core/meta/reflection/reflection_register.h"
 #include "runtime/engine.h"
 #include "runtime/function/framework/component/component_meta.h"
 #include "runtime/function/framework/component/door/door_component.h"
 #include "runtime/function/framework/component/light/point_light_component.h"
+#include "runtime/function/framework/component/mesh/mesh_component.h"
 #include "runtime/function/framework/component/rigidbody/rigidbody_component.h"
 #include "runtime/function/framework/component/transform/transform_component.h"
 #include "runtime/function/framework/level/level.h"
@@ -82,6 +84,19 @@ static void checkIndexedMesh(const AssetManager& assets)
             return true;
         }
     };
+    RenderSystem renderer(g_runtime_global_context.m_asset_manager);
+    const MeshSourceDesc source {"test.mesh.json"};
+    renderer.prepareMesh(source);
+    mesh.vertex_buffer[0].px=4;
+    load();
+    renderer.refreshSkinnedMesh(source,5);
+    check(renderer.prepareMesh(source).getMaxCorner().x==4,"Published skinned mesh retained stale bounds");
+    mesh.vertex_buffer[0].px=9;
+    load();
+    bool incompatible=false;
+    try { renderer.refreshSkinnedMesh(source,4); }
+    catch (const std::runtime_error&) { incompatible=true; }
+    check(incompatible && renderer.prepareMesh(source).getMaxCorner().x==4,"Invalid skin replaced a usable mesh");
     mesh.bind.front().index0 = s_mesh_vertex_blending_max_joint_count;
     check(rejected(), "Accepted a joint index outside the shader array");
     mesh.bind.front().index0 = 1;
@@ -130,6 +145,105 @@ static void checkMotorOwnership()
         copied.m_controller_config = PICCOLO_REFLECTION_NEW(TrackedConfig, destroyed);
     }
     check(destroyed == 2, "Motor resource did not release its controller configuration");
+}
+
+static void checkPrefabEdits(Level& level, const fs::path& root)
+{
+    using Action = ComponentEdit::Action;
+    ObjectInstanceRes lamp;
+    lamp.m_name = "Prefab probe";
+    lamp.m_definition = "prefab.object.json";
+    auto definition = [&](int green) {
+        std::ofstream(root / lamp.m_definition) << R"({"components":[
+            {"$typeName":"TransformComponent","$context":{}},
+            {"$typeName":"PointLightComponent","$context":{"flux":{"x":10,"y":)" << green << "}}}]}";
+    };
+    definition(20);
+    auto id = level.createObject(lamp);
+    auto object = level.getGObjectByID(id).lock();
+    check(!!object, "Cannot create prefab probe");
+    auto* light = object->tryGetComponent(PointLightComponent);
+    light->m_flux.x = 45;
+    light->m_cast_shadows = false;
+    object->save(lamp);
+    check(lamp.m_instanced_components.size() == 1 && lamp.m_instanced_components[0]["$edit"].array_items().size() == 2,
+          "Changing two inherited fields flattened the prefab");
+    check(level.deleteGObjectByID(id), "Cannot retire prefab probe");
+    definition(70);
+    id = level.createObject(lamp);
+    object = level.getGObjectByID(id).lock();
+    check(object && object->tryGetComponent(PointLightComponent)->m_flux == Vector3(45,70,100) &&
+              !object->tryGetComponent(PointLightComponent)->m_cast_shadows, "Patched light lost new definition fields");
+    SceneHistory history;
+    std::string error;
+    definition(72);
+    check(reloadSceneAssets(level, {lamp.m_definition}).empty() &&
+              object->tryGetComponent(PointLightComponent)->m_flux == Vector3(45,72,100),
+          "Refreshing a live definition discarded overrides or retained a stale inherited value");
+    const auto* prior = object->tryGetComponent(PointLightComponent);
+    check(!level.refreshObjectDefinition(id, Json::object {{"components", Json::array {}}}, error) &&
+              object->tryGetComponent(PointLightComponent) == prior && prior->m_flux.x == 45,
+          "An orphaned prefab field override partially replaced live components");
+    auto command = [&](const char* type, Action action, const Json& path = Json()) {
+        return ComponentEdit::execute(level, *object, history, type, action, error, path);
+    };
+    check(command("PointLightComponent", Action::Revert, Json::array {"flux", "x"}) &&
+              object->tryGetComponent(PointLightComponent)->m_flux.x == 10 && !object->tryGetComponent(PointLightComponent)->m_cast_shadows,
+          "Reverting one prefab field discarded a sibling override");
+    check(history.replay(level, false, id, error) && object->tryGetComponent(PointLightComponent)->m_flux.x == 45,
+          "Undo failed to restore inherited field override");
+    check(!command("TransformComponent", Action::Remove) && object->hasComponent("TransformComponent"),
+          "Removing a required transform broke live composition");
+    check(command("PointLightComponent", Action::Remove) && !object->hasComponent("PointLightComponent"), "Cannot suppress inherited light");
+    object->save(lamp);
+    const auto suppressed = level.createObject(lamp);
+    auto copy = level.getGObjectByID(suppressed).lock();
+    check(copy && !copy->hasComponent("PointLightComponent") && level.deleteGObjectByID(suppressed), "Reload resurrected a suppressed component");
+    check(history.replay(level, false, id, error) && object->tryGetComponent(PointLightComponent)->m_flux.x == 45,
+          "Undo failed to restore the suppressed light's override");
+    check(command("WorldLayerComponent", Action::Add) && !command("WorldLayerComponent", Action::Add) &&
+              history.replay(level, false, id, error) && !object->hasComponent("WorldLayerComponent") &&
+              history.replay(level, true, id, error) && object->hasComponent("WorldLayerComponent"), "Instance component history lost its target");
+    check(level.deleteGObjectByID(id), "Cannot retire edited prefab");
+    lamp.m_instanced_components = {Json::object {{"$typeName","PointLightComponent"}, {"$edit",Json::array {
+        Json::object {{"path",Json::array {"unknown"}}, {"value",1}}}}}};
+    check(level.createObject(lamp) == k_invalid_gobject_id, "Malformed field path reached a live prefab");
+    lamp.m_instanced_components = {Json::object {{"$typeName","PointLightComponent"}, {"$context",Json::object {}}}};
+    id = level.createObject(lamp);
+    object = level.getGObjectByID(id).lock();
+    check(object && object->tryGetComponent(PointLightComponent)->m_flux.x == 100 && level.deleteGObjectByID(id),
+          "Legacy whole override incorrectly inherited the definition's flux");
+
+    for (const char* file : {"a.obj", "b.obj", "c.obj"})
+        std::ofstream(root / file) << "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+    auto parts = [](std::initializer_list<const char*> files) {
+        Json::array result;
+        for (auto file : files) result.emplace_back(Json::object {{"obj_file_ref", file}});
+        return Json(std::move(result));
+    };
+    ObjectInstanceRes mesh;
+    mesh.m_definition = "prefab-mesh.object.json";
+    std::ofstream(root / mesh.m_definition) << R"({"components":[
+        {"$typeName":"TransformComponent","$context":{}},
+        {"$typeName":"MeshComponent","$context":{"mesh_res":{"sub_meshes":[{"obj_file_ref":"a.obj"},{"obj_file_ref":"b.obj"}]}}}
+    ]})";
+    const Json path = Json::array {"mesh_res", "sub_meshes"};
+    mesh.m_instanced_components = {Json::object {{"$typeName","MeshComponent"}, {"$edit",Json::array {
+        Json::object {{"path",path},{"value",parts({"c.obj","b.obj","a.obj"})}}}}}};
+    id = level.createObject(mesh);
+    object = level.getGObjectByID(id).lock();
+    check(object && object->tryGetComponent(MeshComponent)->resource().m_sub_meshes.front().m_obj_file_ref == "c.obj",
+          "Prefab arrays did not preserve inserted/reordered mesh parts");
+    object->save(mesh);
+    const auto& override = mesh.m_instanced_components.front()["$edit"][0];
+    check(override["path"] == path && override["value"][2]["obj_file_ref"].string_value() == "a.obj",
+          "Array override saved indices instead of the full ordered field");
+    auto shrink = Json::object {{"$typeName","MeshComponent"},{"$edit",Json::array {
+        Json::object {{"path",path},{"value",parts({"b.obj"})}}}}};
+    check(level.setComponentOverride(id, "MeshComponent", shrink, error) &&
+              object->tryGetComponent(MeshComponent)->resource().m_sub_meshes.size() == 1 &&
+              object->tryGetComponent(MeshComponent)->resource().m_sub_meshes.front().m_obj_file_ref == "b.obj" &&
+              level.deleteGObjectByID(id), "Array override resurrected removed mesh parts");
 }
 
 static void checkObjectEdits(Level& level, const fs::path& root)
@@ -362,8 +476,8 @@ int main()
               saved["objects"][1]["name"].string_value() == "Door" &&
               saved["objects"][1]["instanced_components"].array_items().empty() &&
               saved["objects"][2]["name"].string_value() == "New" &&
-              saved["objects"][2]["instanced_components"][0]["$context"]["transform"]["position"]["z"].number_value() ==
-                  9,
+              saved["objects"][2]["instanced_components"][0]["$edit"][0]["path"] == Json(Json::array {"transform", "position", "z"}) &&
+              saved["objects"][2]["instanced_components"][0]["$edit"][0]["value"].number_value() == 9,
           "Unexpected saved order or component overrides");
 
     auto       original_scene = level->getPhysicsScene();
@@ -373,6 +487,14 @@ int main()
         return scene && scene->raycast({x, 0, 3}, {0, 0, -1}, 5, hits);
     };
     check(hitsDoor(), "Door missing from original physics scene");
+    {
+        PropertyEdit widen {"RigidBodyComponent", {{"m_rigidbody_res"}, {"m_shapes", 0}, {"m_geometry", -1, "Box"}, {"m_half_extents"}},
+                            Vector3(.5f,.5f,.5f), Vector3(1.5f,.5f,.5f)};
+        auto target = door->getID();
+        std::string error;
+        check(!hitsDoor(5.f) && widen.apply(*level, target, true, error) && hitsDoor(5.f), "Editing box dimensions did not rebuild collision");
+        check(widen.apply(*level, target, false, error) && !hitsDoor(5.f) && hitsDoor(), "Undo did not restore box collision");
+    }
     std::ofstream(root / "broken.obj") << "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 4\n";
     std::ofstream(root / "broken.mesh_bind.json") << R"({"vertex_buffer":[{}, {}, {}],"index_buffer":[0,1,2],"bind":[{}]})";
     std::ofstream(root / "broken.mesh.json") << R"({"vertex_buffer":[{}, {}, {}],"index_buffer":[0,1,3]})";
@@ -529,6 +651,7 @@ int main()
         Json::object {{"$typeName", "ParticleComponent"}, {"$context", Json::object {}}});
     const auto active = world->getCurrentActiveLevel().lock();
     checkObjectEdits(*active, root);
+    checkPrefabEdits(*active, root);
     const auto entity = active->createObject(emitter);
     check(entity != k_invalid_gobject_id && pending.m_particle_submit_request &&
               pending.m_particle_submit_request->m_emitter_descs.size() == 1, "Emitter was not submitted");

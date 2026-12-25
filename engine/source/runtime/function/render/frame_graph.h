@@ -50,9 +50,19 @@ namespace Piccolo
         void                     resize() const;
         const std::vector<Pass>& passes() const { return m_passes; }
         const std::vector<FrameResource>& outputs() const { return m_outputs; }
+        const std::vector<std::string>& pruned() const { return m_pruned; }
+        void setProfiling(bool enabled)
+        {
+            m_profiling = enabled;
+            if (!enabled) m_last_ms.clear();
+        }
+        const std::vector<double>& lastCpuMs() const { return m_last_ms; }
 
     private:
         std::vector<Pass> m_passes;
         std::vector<FrameResource> m_outputs;
+        std::vector<std::string> m_pruned;
+        bool m_profiling {};
+        mutable std::vector<double> m_last_ms, m_recording_ms;
     };
 } // namespace Piccolo

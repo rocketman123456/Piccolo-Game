@@ -2,6 +2,9 @@
 
 #include "generator/generator.h"
 #include "language_types/class.h"
+#include <cmath>
+#include <iomanip>
+#include <limits>
 
 namespace Generator
 {
@@ -54,8 +57,68 @@ namespace Generator
             filed_define.set("class_field_display_name", field.m_display_name);
             bool is_vector = field.m_type.find(vector_prefix) == 0;
             filed_define.set("class_field_is_vector", is_vector);
+            genFieldDescriptorRenderData(field, filed_define);
             feild_defs.push_back(filed_define);
         }
+    }
+
+    void GeneratorInterface::genFieldDescriptorRenderData(const Field& field, Mustache::data& filed_define)
+    {
+        // C-string literals live inside the generated header; escape values that
+        // already contain quote or backslash characters. The templates render these
+        // unescaped (triple braces), so no HTML entity can leak into the code.
+        const auto c_string = [](const std::string& value) {
+            std::string escaped;
+            escaped.reserve(value.size());
+            for (const char c : value)
+            {
+                if (c == '"' || c == '\\')
+                    escaped.push_back('\\');
+                escaped.push_back(c);
+            }
+            return escaped;
+        };
+        filed_define.set("class_field_label", c_string(field.m_label));
+        filed_define.set("class_field_category", c_string(field.m_category));
+        filed_define.set("class_field_unit", c_string(field.m_unit));
+        filed_define.set("class_field_widget", c_string(field.m_widget));
+        filed_define.set("class_field_asset_type", c_string(field.m_asset_type));
+        filed_define.set("class_field_apply", c_string(field.m_apply));
+        std::string options;
+        if (!field.m_options.empty())
+        {
+            if (field.m_options.front() == '|' || field.m_options.back() == '|' || field.m_options.find("||") != std::string::npos)
+                throw std::runtime_error(field.m_name + ": empty option label");
+            for (const auto& option : Utils::split(field.m_options, "|"))
+                options += c_string(option) + "\\000";
+        }
+        filed_define.set("class_field_options", options);
+
+        const auto number = [&](const std::string& text) {
+            if (text.empty()) return 0.f;
+            size_t end = 0;
+            const float value = std::stof(text, &end);
+            if (end != text.size() || !std::isfinite(value))
+                throw std::runtime_error(field.m_name + ": invalid numeric annotation " + text);
+            return value;
+        };
+        const float low = number(field.m_min), high = number(field.m_max), step = number(field.m_step);
+        if ((!field.m_min.empty() && !field.m_max.empty() && high < low) || step < 0)
+            throw std::runtime_error(field.m_name + ": invalid field range or step");
+        const auto literal = [](float value) {
+            std::ostringstream out;
+            out << std::showpoint << std::setprecision(std::numeric_limits<float>::max_digits10) << value << 'f';
+            return out.str();
+        };
+        filed_define.set("class_field_min", literal(low));
+        filed_define.set("class_field_max", literal(high));
+        filed_define.set("class_field_step", literal(step));
+        filed_define.set("class_field_bounded", (!field.m_min.empty() || !field.m_max.empty()) &&
+                          (field.m_type == "float" || field.m_type == "int" || field.m_type == "double"));
+        filed_define.set("class_field_has_min", !field.m_min.empty());
+        filed_define.set("class_field_has_max", !field.m_max.empty());
+        filed_define.set("class_field_read_only", field.m_read_only);
+        filed_define.set("class_field_exclusive", field.m_exclusive);
     }
 
     void GeneratorInterface::genClassMethodRenderData(std::shared_ptr<Class> class_temp, Mustache::data& method_defs)

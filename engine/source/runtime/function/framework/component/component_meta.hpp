@@ -45,7 +45,14 @@ namespace Piccolo
                         T::tickScheduled(registry, dt);
                     else if constexpr (!std::is_same_v<decltype(&T::tick), decltype(&Component::tick)>)
                         registry.view<T>().each([dt](T& component) { component.tick(dt); });
-                }};
+                },
+                [](const Json& context, bool validate) -> Json {
+                    T candidate {};
+                    Serializer::read(context, candidate);
+                    if (validate && !candidate.validateResource()) throw SerializationError(candidate.resourceConstraint());
+                    return Serializer::write(candidate);
+                },
+                [](entt::registry& registry, entt::entity entity) { registry.remove<T>(entity); }};
             entt::meta_factory<T>()
                 .type(entt::hashed_string::value(name))
                 .template base<Component>()

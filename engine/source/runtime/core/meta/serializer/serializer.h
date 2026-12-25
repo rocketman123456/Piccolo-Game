@@ -51,6 +51,10 @@ namespace Piccolo
         }
 
     public:
+        // Generated specializations use immutable descriptors, even before registry startup.
+        template<typename T>
+        static bool validFields(const T& instance);
+
         template<typename T>
         static Json writePointer(T* instance)
         {
@@ -145,6 +149,43 @@ namespace Piccolo
             }
         }
     };
+
+    // Decode a complete candidate before swapping: copying or reallocating owning shape records
+    // can invalidate their reflection pointers. Pointer-only arrays cannot own an edit snapshot.
+    template<typename T>
+    struct ArrayEdits
+    {
+        static Json snapshot(const void* storage)
+        {
+            const auto& values = *static_cast<const std::vector<T>*>(storage);
+            Json::array result;
+            result.reserve(values.size());
+            for (const auto& value : values)
+                result.push_back(Serializer::write(value));
+            return result;
+        }
+        static bool replace(void* storage, const Json& next, const std::function<bool()>& apply)
+        {
+            std::vector<T> candidate;
+            Serializer::read(next, candidate);
+            auto& values = *static_cast<std::vector<T>*>(storage);
+            values.swap(candidate);
+            if (apply())
+                return true;
+            values.swap(candidate);
+            return false;
+        }
+    };
+
+    template<typename T>
+    struct ArrayEdits<T*>
+    {
+        static constexpr SnapshotArray snapshot = nullptr;
+        static constexpr ReplaceArray replace = nullptr;
+    };
+
+    template<typename T>
+    struct ArrayEdits<Reflection::ReflectionPtr<T>> : ArrayEdits<T*> {};
 
     // Preserve type-tagged payloads in resource records. The ECS decodes them in place.
     template<>

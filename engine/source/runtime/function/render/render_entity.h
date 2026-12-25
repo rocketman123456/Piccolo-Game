@@ -32,12 +32,6 @@ namespace Piccolo
         bool    m_blend {false};
         bool    m_double_sided {false};
         bool    m_self_lit {false};
-        Vector4 m_base_color_factor {1.0f, 1.0f, 1.0f, 1.0f};
-        float   m_metallic_factor {1.0f};
-        float   m_roughness_factor {1.0f};
-        float   m_normal_scale {1.0f};
-        float   m_occlusion_strength {1.0f};
-        Vector3 m_emissive_factor {1.0f, 1.0f, 1.0f};
 
     private:
         Matrix4x4 m_model_matrix {Matrix4x4::IDENTITY};

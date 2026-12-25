@@ -13,8 +13,9 @@ namespace Piccolo
         const GObject* selected {};
         const RenderCamera* camera {};
 
-    private:
         void select(const std::string& id);
+
+    private:
         void seek(const Json& timeline, float time);
         void transport(const Json& timeline, const Json::object& residents, float duration);
         bool lanes(const Json::array& cues, float duration, Json& edited);

@@ -13,9 +13,9 @@ namespace Piccolo
         static constexpr bool requires_transform = true;
 
         // RGB radiant flux in watts. Zero disables the light without removing it.
-        META(Enable)
+        META(Enable, Label="Flux", Category="Light", Unit="W", Widget="RadiantFlux")
         Vector3 m_flux {100.f, 100.f, 100.f};
-        META(Enable)
+        META(Enable, Label="Cast Shadows", Category="Light")
         bool m_cast_shadows {true};
 
         bool validateResource() const override { return PointLight::isValidFlux(m_flux); }

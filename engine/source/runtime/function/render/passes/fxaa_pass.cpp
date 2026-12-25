@@ -155,8 +155,8 @@ namespace Piccolo
 
         RHIPipelineDepthStencilStateCreateInfo depth_stencil_create_info {};
         depth_stencil_create_info.sType                 = RHI_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
-        depth_stencil_create_info.depthTestEnable       = RHI_TRUE;
-        depth_stencil_create_info.depthWriteEnable      = RHI_TRUE;
+        depth_stencil_create_info.depthTestEnable       = RHI_FALSE;
+        depth_stencil_create_info.depthWriteEnable      = RHI_FALSE;
         depth_stencil_create_info.depthCompareOp        = RHI_COMPARE_OP_LESS;
         depth_stencil_create_info.depthBoundsTestEnable = RHI_FALSE;
         depth_stencil_create_info.stencilTestEnable     = RHI_FALSE;

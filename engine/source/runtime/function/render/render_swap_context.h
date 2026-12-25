@@ -100,6 +100,7 @@ namespace Piccolo
 
         void addDirtyGameObject(GameObjectDesc desc);
         void addDeleteGameObject(GameObjectDesc desc);
+        void cancelGameObjectDeletion(GObjectID id);
 
         void addNewParticleEmitter(ParticleEmitterID id, const ParticleEmitterDesc& desc);
         void removeParticleEmitter(ParticleEmitterID id);

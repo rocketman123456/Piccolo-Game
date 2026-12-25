@@ -115,10 +115,11 @@ namespace Piccolo
         m_render_pipeline->initialize(std::move(pipeline));
     }
 
-    void RenderSystem::setEnvironmentHour(float hour)
+    void RenderSystem::setEnvironmentHour(float hour, float sunlight, float mist)
     {
         if (m_render_scene)
-            m_render_scene->m_environment.sample(hour, m_render_scene->m_directional_light, m_render_scene->m_ambient_light);
+            m_render_scene->m_environment.sample(hour, m_render_scene->m_directional_light, m_render_scene->m_ambient_light,
+                                                  sunlight, mist);
     }
 
     void RenderSystem::resetEnvironmentHour()
@@ -170,12 +171,20 @@ namespace Piccolo
         m_render_scene->m_point_light_list.m_shadows_enabled = enabled;
     }
 
+    Json RenderSystem::graphSnapshot() const
+    {
+        if (!m_render_pipeline) return {};
+        return m_render_pipeline->graphSnapshot(m_render_pipeline_type, directionalShadowsEnabled(), pointShadowsEnabled());
+    }
+
+    void RenderSystem::setGraphProfiling(bool enabled)
+    {
+        if (m_render_pipeline) m_render_pipeline->setGraphProfiling(enabled);
+    }
+
     bool RenderSystem::exportRenderGraph(const std::filesystem::path& path) const
     {
-        if (!m_render_pipeline)
-            return false;
-        return AssetManager::writeJson(path, m_render_pipeline->graphSnapshot(m_render_pipeline_type,
-                                                                  directionalShadowsEnabled(), pointShadowsEnabled()));
+        return m_render_pipeline && AssetManager::writeJson(path, graphSnapshot().dump());
     }
 
     PointLightStats RenderSystem::pointLightStats() const

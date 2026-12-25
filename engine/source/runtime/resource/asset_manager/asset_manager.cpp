@@ -3,6 +3,7 @@
 #include "runtime/resource/config_manager/config_manager.h"
 
 #include "runtime/function/global/global_context.h"
+#include "runtime/platform/file_service/file_service.h"
 
 #include <filesystem>
 
@@ -37,6 +38,7 @@ namespace Piccolo
 
     bool AssetManager::writeJson(const std::filesystem::path& path, const std::string& contents)
     {
+        if (path.empty()) return false;
         auto staging = path;
         staging += ".saving";
         std::ofstream file(staging, std::ios::binary | std::ios::trunc);
@@ -55,8 +57,22 @@ namespace Piccolo
         return false;
     }
 
+    void AssetManager::refreshRegistry() const
+    {
+        const auto& config = *g_runtime_global_context.m_config_manager;
+        if (!config.getAssetFolder().empty())
+            m_registry.refresh(config.getRootFolder(), config.getAssetFolder(), FileSystem{}.getFiles(config.getAssetFolder()));
+    }
+
     std::filesystem::path AssetManager::getFullPath(const std::string& relative_path) const
     {
-        return std::filesystem::absolute(g_runtime_global_context.m_config_manager->getRootFolder() / relative_path);
+        const auto& root = g_runtime_global_context.m_config_manager->getRootFolder();
+        if (relative_path.compare(0, 8, "asset://") == 0)
+        {
+            if (!m_registry.scanned()) refreshRegistry();
+            const auto* asset = m_registry.resolve(relative_path);
+            return asset ? std::filesystem::absolute(root / asset->path) : std::filesystem::path{};
+        }
+        return std::filesystem::absolute(root / relative_path);
     }
 } // namespace Piccolo

@@ -4,6 +4,7 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace Piccolo
 {
@@ -11,6 +12,9 @@ namespace Piccolo
     class StoryDocument
     {
     public:
+        enum class Kind { Story, Table, Prefab, Material };
+        StoryDocument() = default;
+        explicit StoryDocument(Kind kind) : m_kind(kind) {}
         bool load(const std::string& url, Json& draft, std::string& message);
         bool publish(const Json& draft, std::string& message);
 
@@ -23,7 +27,15 @@ namespace Piccolo
             bool read(std::string& contents, bool& present) const;
             bool unchanged() const;
         };
-        Asset source, deployed;
+        struct Part
+        {
+            std::string key;
+            Asset source, deployed;
+            Json value;
+        };
+        std::vector<Part> parts;
+        Json sections;
         bool separate {};
+        Kind m_kind {Kind::Story};
     };
 } // namespace Piccolo

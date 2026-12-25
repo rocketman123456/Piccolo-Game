@@ -7,6 +7,8 @@
 
 namespace Piccolo
 {
+    class MotorComponent;
+
     REFLECTION_TYPE(AnimationComponent)
     CLASS(AnimationComponent : public Component, WhiteListFields)
     {
@@ -25,6 +27,14 @@ namespace Piccolo
         // Lua can toggle reflected fields at runtime without rebuilding the layer array.
         bool locomotionEnabled() const { return m_animation_res.locomotion && m_layers.size() == 3; }
         bool setBlend(BlendState state, bool locomotion, std::string& error);
+        bool setMachine(AnimationMachine machine, std::string& error);
+        bool setParameter(const std::string& name, float value);
+        float parameter(const std::string& name) const;
+        const auto& parameters() const { return m_parameters; }
+        int currentState() const { return m_current; }
+        int previousState() const { return m_previous; }
+        float transitionProgress() const { return m_progress; }
+        bool machineEnabled() const { return !m_animation_res.state_machine.states.empty(); }
         bool setLayerTiming(int index, float duration, float weight, float start);
         void setStartPosition(float phase);
         void setLocomotionRatio(float ratio);
@@ -34,6 +44,7 @@ namespace Piccolo
         void setPlaybackSpeed(float speed);
         float playbackSpeed() const { return m_speed; }
         void seek(float phase);
+        void poseGesture(const std::shared_ptr<const AnimationClip>& clip, float phase);
         void soloLayer(int index);
         int soloLayer() const { return m_solo; }
         void previewGait(float gait);
@@ -49,6 +60,12 @@ namespace Piccolo
 
     private:
         void samplePose();
+        void resetMachine();
+        void advanceMachine(float dt, const MotorComponent* motor);
+        int m_current {-1}, m_previous {-1};
+        float m_progress {1.f}, m_duration {}, m_state_time {};
+        bool m_grounded {true};
+        std::map<std::string, float> m_parameters;
         void resetPhases();
 
         AnimationResult m_result;

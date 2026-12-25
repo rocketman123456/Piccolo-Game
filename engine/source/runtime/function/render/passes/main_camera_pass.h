@@ -38,6 +38,7 @@ namespace Piccolo
             _render_pipeline_type_mesh_gbuffer = 0,
             _render_pipeline_type_deferred_lighting,
             _render_pipeline_type_mesh_lighting,
+            _render_pipeline_type_mesh_blend,
             _render_pipeline_type_skybox,
             _render_pipeline_type_axis,
             _render_pipeline_type_count
@@ -98,8 +99,9 @@ namespace Piccolo
         uint32_t                      m_perframe_dynamic_offset {0};
         const RenderGraph             m_graph;
         const uint32_t                m_scene_color_subpass {sceneColorSubpass(m_graph)};
-        DebugDrawPipeline             m_collision_lines {_debug_draw_pipeline_type_line_no_depth_test};
-        DebugDrawPipeline             m_collision_faces {_debug_draw_pipeline_type_triangle_no_depth_test};
+        DebugDrawPipeline             m_collision_depth {_debug_draw_collision_depth};
+        DebugDrawPipeline             m_collision_faces {_debug_draw_collision_faces};
+        DebugDrawPipeline             m_collision_edges {_debug_draw_collision_edges};
         std::vector<RHIClearValue>    m_clear_values;
         std::vector<RHIFramebuffer*>  m_swapchain_framebuffers;
         std::shared_ptr<ParticlePass> m_particle_pass;

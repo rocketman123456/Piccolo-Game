@@ -17,13 +17,25 @@ namespace Piccolo
 
     void InputSystem::onKey(int key, int scancode, int action, int mods)
     {
+        if (key == GLFW_KEY_F10)
+        {
+            if (auto& debug = g_runtime_global_context.m_render_debug_config; debug && action == GLFW_PRESS)
+                debug->sound_sources = !debug->sound_sources;
+            return;
+        }
         if (key == GLFW_KEY_F7)
         {
             if (action == GLFW_PRESS && g_runtime_global_context.m_render_debug_config)
             {
                 using Mode = RenderDebugConfig::Collisions;
                 auto& mode = g_runtime_global_context.m_render_debug_config->collisions;
-                mode = mode == Mode::Off ? Mode::Wireframe : mode == Mode::Wireframe ? Mode::Solid : Mode::Off;
+                switch (mode)
+                {
+                    case Mode::Off:         mode = Mode::Wireframe; break;
+                    case Mode::Wireframe:   mode = Mode::Solid; break;
+                    case Mode::Solid:       mode = Mode::PhysicsOnly; break;
+                    case Mode::PhysicsOnly: mode = Mode::Off; break;
+                }
             }
             return;
         }

@@ -1,3 +1,8 @@
+#include "editor/include/render_graph_viewer.h"
+#include "runtime/function/render/render_system.h"
+#include <chrono>
+#include <fstream>
+#include <imgui_internal.h>
 #include "runtime/function/render/frame_graph.h"
 #include "runtime/function/render/debugdraw/debug_draw_pipeline.h"
 #include "runtime/function/render/graph_snapshot.h"
@@ -56,8 +61,11 @@ static void checkCamera(bool fxaa)
               "Pixel-local intermediate attachments should be transient");
     const auto overlays = sceneColorSubpass(graph);
     check(overlays < graph.subpass(_main_camera_subpass_ui) &&
-              graph.passes()[overlays].colors.at(0) == scene && !desc[overlays].pDepthStencilAttachment,
-          "Collision rendering must blend into exported scene color before UI, without writing depth");
+              graph.passes()[overlays].colors.at(0) == scene && desc[overlays].pDepthStencilAttachment &&
+              desc[overlays].pDepthStencilAttachment->attachment == _main_camera_pass_collision_depth &&
+              !graph.stored(_main_camera_pass_collision_depth) &&
+              (graph.usage(_main_camera_pass_collision_depth) & RHI_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT),
+          "Collision rendering needs private depth without overwriting the particle depth image");
     const auto& ui = desc.at(graph.subpass(_main_camera_subpass_ui));
     check(ui.preserveAttachmentCount == 1 && ui.pPreserveAttachments && ui.pPreserveAttachments[0] == scene,
           "UI pass did not preserve the final scene");
@@ -142,6 +150,57 @@ static void rejectFrame(std::vector<FrameGraph::Pass> passes, const char* messag
     throw std::runtime_error(message);
 }
 
+static void checkViewer(const Json& snapshot)
+{
+    namespace fs = std::filesystem;
+    const auto folder = fs::temp_directory_path() /
+        ("piccolo-render-graph-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(folder);
+    const auto path = folder / "render-graph.json";
+    std::ofstream(path) << snapshot.dump();
+    RenderGraphViewer viewer;
+    viewer.visible = true;
+    check(viewer.load(path), "Cannot inspect an exported render graph");
+    auto invalid = snapshot.object_items();
+    auto graphs = snapshot["renderGraphs"].object_items();
+    auto camera = graphs["camera"].object_items();
+    camera["edges"] = Json::array {Json::object {{"from", 0}, {"to", 900}, {"slot", 1}}};
+    graphs["camera"] = camera;
+    invalid["renderGraphs"] = graphs;
+    std::ofstream(path) << Json(invalid).dump();
+    check(!viewer.load(path), "Accepted an edge with an invalid subpass endpoint");
+    ImGui::CreateContext();
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    io.DisplaySize = {1200, 800};
+    io.Fonts->AddFontDefault();
+    RenderSystem render(nullptr);
+    auto frame = [&] {
+        ImGui::NewFrame();
+        ImGui::LogToBuffer();
+        viewer.draw(render, 0, folder);
+        const std::string text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+        ImGui::LogFinish();
+        ImGui::Render();
+        return text;
+    };
+    frame();
+    const auto text = frame();
+    check(text.find("Base pass") != std::string::npos && text.find("GBuffer A") != std::string::npos &&
+              text.find("Pruned: FXAA") != std::string::npos && !viewer.profiling(),
+          "A bad import displaced the previous plan or resumed live capture");
+    ImGui::ActivateItemByID(ImGui::FindWindowByName("Render Graph Viewer")->GetID("Export"));
+    frame();
+    std::ifstream input(path);
+    std::string error;
+    const auto restored = Json::parse(std::string(std::istreambuf_iterator<char>(input), {}), error);
+    check(error.empty() && restored == snapshot, "Export did not preserve the frozen graph");
+    ImGui::DestroyContext();
+    input.close();
+    fs::remove_all(folder);
+}
+
 static void checkFrame()
 {
     using R     = FrameResource;
@@ -176,13 +235,16 @@ static void checkFrame()
         pass("cull", {R::Viewport}, {R::VisibleScene}),
         pass("acquire", {}, {R::AcquiredImage})};
 
-    const FrameGraph frame(passes, {R::PlatformWindows, R::NextParticles});
+    FrameGraph frame(passes, {R::PlatformWindows, R::NextParticles});
+    check(frame.pruned() == Trace {"readback", "pick"}, "Display graph omitted or misidentified pruned picking work");
+    frame.setProfiling(true);
     check(executed.empty() && resized.empty(), "Compiling a frame executed callbacks");
     frame.resize();
     check(executed.empty() && resized == Trace {"ui", "camera", "debug", "particles"},
           "Resize must visit only reachable callbacks in dependency order");
     fail = "acquire";
     check(!frame.execute() && executed == Trace {"acquire"}, "Failed acquisition did not skip the frame");
+    check(frame.lastCpuMs().empty(), "Acquisition failure published partial frame measurements");
     executed.clear();
     fail = "present";
     Trace expected {"acquire", "ui", "cull", "directional", "point", "camera", "composite", "debug", "present"};
@@ -191,6 +253,11 @@ static void checkFrame()
     fail.clear();
     expected.insert(expected.end(), {"windows", "copy", "particles"});
     check(frame.execute() && executed == expected, "Frame did not execute each reachable pass exactly once in order");
+    const auto last = frame.lastCpuMs();
+    check(last.size() == expected.size(), "Incomplete CPU measurements for the last successful frame");
+    fail = "present";
+    check(!frame.execute() && frame.lastCpuMs() == last, "Skipped frame replaced the last complete timing sample");
+    fail.clear();
 
     executed.clear();
     resized.clear();
@@ -213,6 +280,10 @@ static void checkFrame()
                       picking["edges"][0]["to"] == 1 && picking["edges"][0]["resource"] == "PickIds",
                   "Snapshot lost frame ordering or mixed picking with presentation");
             const auto& graph = snapshot["renderGraphs"]["camera"];
+            check(display["passes"][0]["cpuMs"].is_number() && picking["passes"][0]["cpuMs"].is_null() &&
+                      (compiled ? graph["pruned"].array_items().empty() : graph["pruned"][0] == "FXAA"),
+                  "Confused a bypassed subpass with a culled one, or invented pick timings");
+            if (!compiled && !enabled) checkViewer(snapshot);
             check(snapshot["settings"]["fxaa"] == (!compiled ? "pruned" : enabled ? "enabled" : "bypass") &&
                       graph["exports"]["SceneColor"] == (compiled ? 3 : 5) &&
                       graph["passes"][compiled ? 6 : 5]["name"] == "UI" &&

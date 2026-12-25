@@ -7,7 +7,25 @@ namespace Piccolo{
     {{#class_defines}}class {{class_name}};
     {{/class_defines}}
 namespace Reflection{
-{{#class_defines}}namespace TypeFieldReflectionOparator{
+{{#class_defines}}namespace TypeFieldDescriptorStorage_{{class_name}}
+{
+    {{#class_field_defines}}const Reflection::FieldDescriptor descriptor_{{class_field_name}} {
+        "{{{class_field_label}}}",
+        "{{{class_field_category}}}",
+        "{{{class_field_unit}}}",
+        "{{{class_field_widget}}}",
+        "{{{class_field_asset_type}}}",
+        "{{{class_field_apply}}}",
+        "{{{class_field_options}}}",
+        {{{class_field_step}}},
+        {{#class_field_has_min}}std::optional<float>({{{class_field_min}}}){{/class_field_has_min}}{{^class_field_has_min}}std::optional<float>(){{/class_field_has_min}},
+        {{#class_field_has_max}}std::optional<float>({{{class_field_max}}}){{/class_field_has_max}}{{^class_field_has_max}}std::optional<float>(){{/class_field_has_max}},
+        {{#class_field_read_only}}true{{/class_field_read_only}}{{^class_field_read_only}}false{{/class_field_read_only}},
+        {{#class_field_exclusive}}true{{/class_field_exclusive}}{{^class_field_exclusive}}false{{/class_field_exclusive}}
+    };
+    {{/class_field_defines}}
+}
+namespace TypeFieldReflectionOparator{
     class Type{{class_name}}Operator{
     public:
         static const char* getClassName(){ return "{{class_name}}";}
@@ -35,6 +53,7 @@ namespace Reflection{
         static void set_{{class_field_name}}(void* instance, void* field_value){ static_cast<{{class_name}}*>(instance)->{{class_field_name}} = *static_cast<{{{class_field_type}}}*>(field_value);}
         static void* get_{{class_field_name}}(void* instance){ return static_cast<void*>(&(static_cast<{{class_name}}*>(instance)->{{class_field_name}}));}
         static bool isArray_{{class_field_name}}(){ {{#class_field_is_vector}}return true;{{/class_field_is_vector}}{{^class_field_is_vector}}return false;{{/class_field_is_vector}} }
+        static const Reflection::FieldDescriptor* getDescriptor_{{class_field_name}}(){ return &TypeFieldDescriptorStorage_{{class_name}}::descriptor_{{class_field_name}}; }
         {{/class_field_defines}}
 
         // methods
@@ -76,7 +95,8 @@ namespace Reflection{
             &TypeFieldReflectionOparator::Type{{class_name}}Operator::getFieldName_{{class_field_name}},
             &TypeFieldReflectionOparator::Type{{class_name}}Operator::getFieldTypeName_{{class_field_name}},
             &TypeFieldReflectionOparator::Type{{class_name}}Operator::isArray_{{class_field_name}},
-            PointeeAccessor<{{{class_field_type}}}>::get);
+            PointeeAccessor<{{{class_field_type}}}>::get,
+            &TypeFieldReflectionOparator::Type{{class_name}}Operator::getDescriptor_{{class_field_name}});
         REGISTER_FIELD_TO_MAP("{{class_name}}", field_function_tuple_{{class_field_name}});
         {{/class_field_defines}}
 
@@ -92,7 +112,9 @@ namespace Reflection{
             &ArrayReflectionOperator::Array{{vector_useful_name}}Operator::get,
             &ArrayReflectionOperator::Array{{vector_useful_name}}Operator::getSize,
             &ArrayReflectionOperator::Array{{vector_useful_name}}Operator::getArrayTypeName,
-            &ArrayReflectionOperator::Array{{vector_useful_name}}Operator::getElementTypeName);
+            &ArrayReflectionOperator::Array{{vector_useful_name}}Operator::getElementTypeName,
+            ArrayEdits<{{{vector_element_type_name}}}>::snapshot,
+            ArrayEdits<{{{vector_element_type_name}}}>::replace);
         REGISTER_ARRAY_TO_MAP("{{{vector_type_name}}}", array_tuple_{{vector_useful_name}});
         {{/vector_defines}}{{/vector_exist}}
         {{#class_need_register}}ClassFunctionTuple* class_function_tuple_{{class_name}}=new ClassFunctionTuple(

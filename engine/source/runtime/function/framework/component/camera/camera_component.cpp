@@ -1,4 +1,5 @@
 #include "runtime/function/framework/component/camera/camera_component.h"
+#include "_generated/serializer/all_serializer.h"
 
 #include "runtime/core/base/macro.h"
 #include "runtime/core/math/math_headers.h"
@@ -26,7 +27,7 @@ namespace Piccolo
     {
         const auto& parameter = m_camera_res.m_parameter;
         const auto type = parameter.getTypeName();
-        return parameter && parameter->m_fov > 0.f && parameter->m_fov < 180.f &&
+        return parameter && Serializer::validFields(*parameter) &&
                (type == "FirstPersonCameraParameter" || type == "ThirdPersonCameraParameter" ||
                 type == "FreeCameraParameter");
     }

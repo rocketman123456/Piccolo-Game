@@ -37,23 +37,17 @@ namespace Piccolo
             ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(accent), "PICCOLO");
             ImGui::Dummy({7, 1});
         }
-#ifdef __APPLE__
-        constexpr const char* open_key = "Cmd+O";
-        constexpr const char* save_key = "Cmd+S";
-        constexpr const char* undo_key = "Cmd+Z";
-        constexpr const char* redo_key = "Cmd+Shift+Z";
-#else
-        constexpr const char* open_key = "Ctrl+O";
-        constexpr const char* save_key = "Ctrl+S";
-        constexpr const char* undo_key = "Ctrl+Z";
-        constexpr const char* redo_key = "Ctrl+Shift+Z";
-#endif
+        using Key = EditorRegistry;
+        const auto menu = [&](Key::Command command, bool enabled) {
+            const auto& binding = registry[command];
+            return ImGui::MenuItem(binding.label.c_str(), ImGui::GetKeyChordName(binding.key), false, enabled);
+        };
         if (ImGui::BeginMenu("File"))
         {
-            if (ImGui::MenuItem("Open Level...", open_key, false, g_is_editor_mode))
+            if (menu(Key::Open, g_is_editor_mode))
                 m_open_picker = true;
             ImGui::Separator();
-            if (ImGui::MenuItem("Save Current Level", save_key, false, editing))
+            if (menu(Key::Save, editing))
                 save(false);
 #ifdef PICCOLO_GAME_SOURCE
             if (ImGui::MenuItem("Save Level to Project and Publish", nullptr, false, editing))
@@ -81,36 +75,47 @@ namespace Piccolo
             for (bool redo : {false, true})
             {
                 const auto* edit = m_history.next(redo);
-                std::string label = redo ? "Redo" : "Undo";
+                const auto& binding = registry[redo ? Key::Redo : Key::Undo];
+                std::string label = binding.label;
                 if (edit)
                     label += " " + edit->label;
-                if (ImGui::MenuItem(label.c_str(), redo ? redo_key : undo_key, false, editing && edit))
+                if (ImGui::MenuItem(label.c_str(), ImGui::GetKeyChordName(binding.key), false, editing && edit))
                     replay(redo);
             }
             ImGui::Separator();
             const bool selected = editing && !scene()->getSelectedGObject().expired();
-            if (ImGui::MenuItem("Frame selection", "F", false, selected))
+            if (menu(Key::Focus, selected))
                 scene()->focusSelection();
-            if (ImGui::MenuItem("Delete object", "Del", false, selected))
+            if (menu(Key::Delete, selected))
                 requestDelete();
             ImGui::EndMenu();
         }
         if (ImGui::BeginMenu("Window"))
         {
-            ImGui::MenuItem("Hierarchy", nullptr, &m_show_hierarchy);
-            ImGui::MenuItem("Scene History", nullptr, &m_show_history);
-            ImGui::MenuItem("Scene", nullptr, &m_show_scene, g_is_editor_mode);
-            ImGui::MenuItem("Inspector", nullptr, &m_show_inspector);
-            ImGui::MenuItem("Assets", nullptr, &m_show_assets);
-            if (ImGui::MenuItem("Story Studio  剧情工作台", nullptr, false, editing && !active->getStoryUrl().empty()))
-                m_story_editor.open(active->getStoryUrl());
-            if (editing && active->getStoryUrl().empty())
-                ImGui::SetItemTooltip("当前关卡未设置 story_url");
-            if (assetTool && ImGui::MenuItem(assetTool->title(), nullptr, false, g_is_editor_mode))
+            for (const auto& panel : registry.panels)
+                ImGui::MenuItem(panel.title, nullptr, panel.visible, panel.visible != &m_show_scene || g_is_editor_mode);
+            for (auto workspace : {StoryEditor::Workspace::Story, StoryEditor::Workspace::Resources})
             {
-                const auto object = scene()->getSelectedGObject().lock();
-                assetTool->openAsset(object ? object->getDefinition() : "");
+                const bool open = m_story_editor.visible(workspace);
+                const bool available = editing && !active->getStoryUrl().empty();
+                if (ImGui::MenuItem(StoryEditor::title(workspace), nullptr, open, g_is_editor_mode && (open || available)))
+                {
+                    if (open) m_story_editor.requestClose(workspace);
+                    else m_story_editor.open(active->getStoryUrl(), workspace);
+                }
+                if (editing && !available && !open) ImGui::SetItemTooltip("当前关卡未设置 story_url");
             }
+            for (const auto& editor : registry.tools())
+                if (ImGui::MenuItem(editor->title(), nullptr, editor->visible(), g_is_editor_mode))
+                {
+                    if (editor->visible())
+                    {
+                        editor->requestClose();
+                        continue;
+                    }
+                    const auto object = scene()->getSelectedGObject().lock();
+                    editor->openAsset(object && editor->supports(*object) ? object->getDefinition() : "");
+                }
             ImGui::Separator();
             if (ImGui::MenuItem("Wide viewport"))
                 m_layout = Layout::Wide;
@@ -126,6 +131,7 @@ namespace Piccolo
         if (ImGui::BeginMenu("Debug"))
         {
             auto* render = g_editor_global_context.m_render_system;
+            ImGui::MenuItem("Render Graph Viewer", nullptr, &m_graph_viewer.visible);
             if (ImGui::MenuItem("Export render graph (JSON)"))
             {
                 const auto path = g_runtime_global_context.m_config_manager->getRootFolder() / "render-graph.json";
@@ -152,9 +158,18 @@ namespace Piccolo
                 if (ImGui::MenuItem("Off", nullptr, debug.collisions == Mode::Off)) debug.collisions = Mode::Off;
                 if (ImGui::MenuItem("Wireframe", nullptr, debug.collisions == Mode::Wireframe)) debug.collisions = Mode::Wireframe;
                 if (ImGui::MenuItem("Solid", nullptr, debug.collisions == Mode::Solid)) debug.collisions = Mode::Solid;
+                if (ImGui::MenuItem("Physics only", nullptr, debug.collisions == Mode::PhysicsOnly))
+                    debug.collisions = Mode::PhysicsOnly;
+                ImGui::SetItemTooltip("Hide the scene and show opaque collision shapes only");
                 ImGui::EndMenu();
             }
+            if (ImGui::MenuItem("Navigation areas", nullptr, &m_show_navigation,
+                                editing && !active->getStoryUrl().empty()))
+                m_navigation = {};
+            ImGui::SetItemTooltip("Show walkable surfaces and obstacles. Select a resident to isolate its roaming area.");
             ImGui::TextDisabled("During play");
+            ImGui::MenuItem("Sound sources", "F10", &debug.sound_sources);
+            ImGui::SetItemTooltip("Mark playing spatial sounds at their world positions");
             ImGui::MenuItem("Skeleton", nullptr, &debug.animation.show_skeleton);
             ImGui::MenuItem("Bone names", nullptr, &debug.animation.show_bone_name);
             ImGui::MenuItem("Bounding boxes", nullptr, &debug.gameObject.show_bounding_box);
@@ -163,8 +178,9 @@ namespace Piccolo
         }
         ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), width * .5f - 42));
         ImGui::BeginDisabled(!active);
-        if (g_is_editor_mode ? tool(Icon::Play, "Play", "Play level  (F5)") :
-                               tool(Icon::Stop, "Stop", "Stop  (Esc / F5)"))
+        const auto& play = registry[Key::Play];
+        if (g_is_editor_mode ? tool(Icon::Play, play.label.c_str(), ImGui::GetKeyChordName(play.key)) :
+                               tool(Icon::Stop, "Stop", "Stop  (Esc)"))
             togglePlay();
         ImGui::EndDisabled();
         if (width > 690)
@@ -223,8 +239,9 @@ namespace Piccolo
         if (m_layout != Layout::Saved || !ImGui::DockBuilderGetNode(dock))
         {
             const bool wide = m_layout == Layout::Wide;
-            m_layout        = Layout::Saved;
-            m_show_assets = m_show_scene = m_show_inspector = m_show_hierarchy = true;
+            if (m_layout != Layout::Saved)
+                for (const auto& panel : registry.panels) *panel.visible = panel.initial;
+            m_layout = Layout::Saved;
             ImGui::DockBuilderRemoveNode(dock);
             ImGui::DockBuilderAddNode(dock, ImGuiDockNodeFlags_DockSpace);
             ImGui::DockBuilderSetNodePos(dock, ImGui::GetCursorScreenPos());
@@ -239,16 +256,14 @@ namespace Piccolo
             ImGui::DockBuilderDockWindow("Inspector", right);
             ImGui::DockBuilderDockWindow("Assets", bottom);
             ImGui::DockBuilderDockWindow("Scene", center);
-            if (assetTool)
-                ImGui::DockBuilderDockWindow(assetTool->title(), center);
+            ImGui::DockBuilderDockWindow("Render Graph Viewer", center);
+            for (const auto& editor : registry.tools())
+                ImGui::DockBuilderDockWindow(editor->title(), center);
             ImGui::DockBuilderFinish(dock);
         }
         ImGui::DockSpace(dock, area);
-        if (assetTool)
-        {
-            const auto* central = ImGui::DockBuilderGetCentralNode(dock);
-            m_tool_dock = central ? central->ID : dock;
-        }
+        const auto* central = ImGui::DockBuilderGetCentralNode(dock);
+        m_tool_dock = central ? central->ID : dock;
         auto*        draw = ImGui::GetWindowDrawList();
         const ImVec2 p(vp->WorkPos.x, vp->WorkPos.y + vp->WorkSize.y - footer);
         const float  y = p.y + footer * .5f;

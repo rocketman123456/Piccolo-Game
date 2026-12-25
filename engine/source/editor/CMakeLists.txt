@@ -27,6 +27,8 @@ if(PICCOLO_GAME_DIR)
   set(config_root "${PICCOLO_GAME_DIR}")
 endif()
 
+target_compile_definitions(${TARGET_NAME} PRIVATE PICCOLO_AUTHORING_ROOT="${config_root}" PICCOLO_ENGINE_ASSETS="${ENGINE_ROOT_DIR}/asset")
+
 # Run even when only content changed. Publish game files after shared resources.
 add_custom_target(PiccoloAssets
   COMMAND ${CMAKE_COMMAND} -E make_directory "${BINARY_ROOT_DIR}"
@@ -54,6 +56,8 @@ else()
     VERBATIM)
 endif()
 add_custom_command(TARGET PiccoloAssets POST_BUILD
+  COMMAND ${CMAKE_COMMAND} "-DSOURCE=${config_root}" "-DOUTPUT=${BINARY_ROOT_DIR}"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/seed_asset_catalog.cmake"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${config_root}/${DEPLOY_CONFIG_DIR}/${TARGET_NAME}.ini" "${BINARY_ROOT_DIR}"
   COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${TARGET_NAME}>"
   COMMAND ${CMAKE_COMMAND} "-DINPUT=${config_root}/${DEVELOP_CONFIG_DIR}/${TARGET_NAME}.ini"

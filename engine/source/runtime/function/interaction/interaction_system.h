@@ -3,6 +3,7 @@
 #include "runtime/core/meta/json.h"
 #include "runtime/resource/res_type/common/level.h"
 #include <memory>
+#include <cstdint>
 
 namespace Piccolo
 {
@@ -26,6 +27,8 @@ namespace Piccolo
     public:
         void                add(const ProximityRes& config, std::shared_ptr<GObject> target);
         void                resetDoors();
+        std::uint64_t        session() const { return m_session; }
+        void requestPassage(const Vector3& foot);
         Json                snapshotDoors() const;
         bool                validateDoors(const Json& doors, std::string& error) const
         {
@@ -58,10 +61,12 @@ namespace Piccolo
         {
             std::vector<size_t> triggers;
             size_t              driver;
+            bool requested {};
         };
         std::vector<Trigger>          m_triggers;
         std::vector<DoorBinding>      m_doors;
         std::vector<InteractionEvent> m_events;
         std::string                   m_prompt;
+        std::uint64_t                 m_session {0};
     };
 } // namespace Piccolo

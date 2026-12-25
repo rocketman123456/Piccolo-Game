@@ -9,6 +9,7 @@
 namespace Piccolo
 {
     class EditorAssetTool;
+    class PropertyWidgets;
     class EditorUI;
     class PiccoloEngine;
 
@@ -18,7 +19,8 @@ namespace Piccolo
 
     public:
         void setGameOverlay(std::function<bool(float,float,float,float)> draw);
-        void setAssetTool(std::unique_ptr<EditorAssetTool> tool);
+        bool registerAssetTool(std::unique_ptr<EditorAssetTool> tool);
+        PropertyWidgets& propertyWidgets();
         PiccoloEditor();
         virtual ~PiccoloEditor();
 

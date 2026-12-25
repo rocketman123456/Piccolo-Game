@@ -1,10 +1,13 @@
 #include "editor/include/editor_file_service.h"
+#include "editor/include/asset_browser.h"
 #include "runtime/core/log/log_system.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/platform/file_service/file_service.h"
 #include "runtime/resource/asset_manager/asset_manager.h"
 #include "runtime/resource/config_manager/config_manager.h"
+#include "runtime/function/story/story_asset.h"
 
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <stdexcept>
@@ -119,7 +122,155 @@ int main()
               service.renderingProfileForLevel("asset/level/unknown.level.json") == day &&
               context.m_config_manager->getGlobalRenderingResUrl() == day,
           "Editor world priority or unknown level fallback changed");
+    std::ofstream(assets / "test.project.json") << R"({"component_presets":{"PointLightComponent":{"lamp":{"cast_shadows":false}}},"rendering_profiles":{
+        "asset/level/day.level.json":"asset/global/night.global.json",
+        "asset/level/night.level.json":"asset/../outside.json"}})";
+    std::ofstream(ini) << "AssetFolder=asset/\r\nProjectSettings=asset/test.project.json\r\nBinaryRootFolder=.\r\n"
+                       << "DefaultWorld=asset/world/day.world.json\r\nGlobalRenderingRes=" << day << "\r\n";
+    context.m_config_manager->initialize(ini);
+    service.buildEngineFileTree();
+    check(service.componentPresets()["PointLightComponent"]["lamp"]["cast_shadows"] == false,
+          "Missing project component preset");
+    check(service.renderingProfileForLevel("asset/level/day.level.json") == night &&
+              service.renderingProfileForLevel(night_level) == night,
+          "Project profile did not override the INI or followed an out-of-project resource");
     fs::remove(fixture.root / night);
     check(service.renderingProfileForLevel(night_level) == day, "Selected a missing rendering resource");
+    // Changes accumulate across scans; the consumer does not trigger a scan itself.
+    service.buildEngineFileTree();
+    service.takeChangedAssets();
+    const std::string mesh = "asset/north/model.mesh_bind.json", material = "asset/north/model.material.json";
+    const std::string texture = "asset/north/base.png", missing = "asset/north/missing.png";
+    std::ofstream(fixture.root / mesh) << "{\"vertices\":[]}";
+    std::ofstream(fixture.root / texture) << "test-image-content";
+    std::ofstream(fixture.root / material) << Json(Json::object{{"maps", Json::array{texture, missing, texture}}}).dump();
+    service.buildEngineFileTree();
+    const auto& index = service.registry();
+    const auto has = [](const auto& paths, const std::string& path) {
+        return std::find(paths.begin(), paths.end(), path) != paths.end();
+    };
+    check(index.find(material) && index.find(material)->dependencies == AssetRegistry::Paths{texture, missing} &&
+              index.find(material)->missing == AssetRegistry::Paths{missing} && index.users(texture) == AssetRegistry::Paths{material},
+          "Nested asset links were duplicated, dropped, or not diagnosed");
+    check(has(index.assetsOfType("Mesh"), mesh) && has(index.assetsOfType("Material"), material),
+          "Picker categories did not include registered assets");
+    std::string templateError;
+    const auto templates = Json::parse(R"({"schema":{"skins":{"fields":[{"key":"appearance","required":true,
+        "assets":["asset/north/{value}.material.json"]}]}}, "skins":{"hero":{"appearance":"model"}}})", templateError);
+    std::vector<std::string> issues;
+    checkStoryFiles(templates, issues);
+    check(templateError.empty() && issues.empty(), "Project-defined resource template was not resolved");
+    auto bad = templates.object_items();
+    bad["skins"] = Json::object{{"hero", Json::object{{"appearance", "missing"}}}};
+    checkStoryFiles(bad, issues);
+    check(issues.size() == 1 && issues.front().find("skins/hero.appearance") != std::string::npos,
+          "Missing resource did not identify its source row and field");
+    check(has(index.assetsOfType("Texture"), texture), "Texture type filter missed a PNG");
+    const auto table = Json::parse(R"({"schema":{"goods":{"fields":[{"type":"asset","asset_type":"Texture",
+        "key":"icon"}]}},"goods":{"a":{"icon":"asset/north/base.png"},"b":{"icon":"asset/north/model.material.json"}}})", templateError);
+    issues.clear();
+    checkStoryFiles(table, issues);
+    check(templateError.empty() && issues.size() == 1 && issues.front().find("goods/b.icon") != std::string::npos,
+          "Table accepted the wrong asset type or rejected the valid texture");
+    const auto id = index.find(texture)->id;
+    const auto owner = "asset/by-id.json";
+    std::ofstream(fixture.root / owner) << Json(Json::object{{"map", "asset://" + id}}).dump();
+    service.buildEngineFileTree();
+    service.takeChangedAssets();
+    const std::string moved = "asset/south/renamed.png";
+    fs::rename(fixture.root / texture, fixture.root / moved);
+    service.buildEngineFileTree();
+    check(!index.find(texture) && index.findById(id) && index.findById(id)->path == moved &&
+              index.find(owner)->dependencies == AssetRegistry::Paths{moved} && index.find(owner)->missing.empty() &&
+              has(index.find(material)->missing, texture) && has(index.users(texture), material),
+          "Rename lost identity, unresolved path users, or stable-ID references");
+    std::ofstream(fixture.root / moved, std::ios::app) << "-modified";
+    service.buildEngineFileTree();
+    const auto changed = service.takeChangedAssets();
+    check(has(changed, texture) && has(changed, moved) && service.takeChangedAssets().empty(),
+          "Multiple rescans lost changes or replayed consumed events");
+    fs::remove(fixture.root / moved);
+    service.buildEngineFileTree();
+    check(!index.findById(id) && has(index.find(owner)->missing, "asset://" + id) && has(service.takeChangedAssets(), moved),
+          "Deletion left a resolved reference or did not notify consumers");
+    std::ofstream(fixture.root / moved) << "restored";
+    service.buildEngineFileTree();
+    check(index.findById(id) && index.findById(id)->path == moved && index.find(owner)->missing.empty() &&
+              has(service.takeChangedAssets(), moved), "Restoration lost the asset ID or failed to heal missing references");
+    const std::string duplicate = "asset/south/copy.png", relocated = "asset/north/relocated.png";
+    fs::copy_file(fixture.root / moved, fixture.root / duplicate);
+    service.buildEngineFileTree();
+    const auto copy_id = index.find(duplicate)->id;
+    std::string move_error;
+    check(copy_id != id && !context.m_asset_manager->moveAsset(duplicate, moved, move_error) &&
+              !context.m_asset_manager->moveAsset(duplicate, "asset/../escape.png", move_error) &&
+              context.m_asset_manager->moveAsset(duplicate, relocated, move_error) &&
+              index.findById(copy_id) && index.findById(copy_id)->path == relocated && index.findById(id)->path == moved,
+          "Explicit move overwrote another asset, escaped the project, or confused equal-content copies");
+    // Both kinds of edges are visible, but only an authored path should veto a move.
+    const std::string moveOwner = "asset/move-owner.json";
+    const std::string stable = "asset://" + copy_id;
+    const std::string destination = "asset/south/final.png";
+    Fixture project;
+    auto& manager = *context.m_asset_manager;
+    for (const auto& path : {fs::path("asset/north"), fs::path("asset/south")}) fs::create_directories(project.root / path);
+    fs::copy_file(fixture.root / relocated, project.root / relocated);
+    // Seed the project's identities just as a fresh deployment would be seeded from the project.
+    for (const auto& file : fs::directory_iterator(fixture.root))
+        if (file.path().filename().string().find(".asset-registry-") == 0) fs::copy_file(file.path(), project.root / file.path().filename());
+    auto move = [&] { return manager.moveAsset(relocated, destination, move_error, project.root); };
+    for (const auto& base : {fixture.root, project.root})
+        std::ofstream(base / moveOwner) << Json(Json::object{{"legacy", relocated}, {"stable", stable}}).dump();
+    service.buildEngineFileTree();
+    check(index.pathUser(relocated) && *index.pathUser(relocated) == moveOwner && !move() &&
+          fs::exists(project.root / relocated) && !fs::exists(fixture.root / destination), "Mixed ID/path links allowed a destructive move");
+    std::ofstream(fixture.root / moveOwner) << Json(Json::object{{"stable", stable}}).dump();
+    check(!move() && !fs::exists(project.root / destination), "Unpublished path reference in the project was ignored");
+    std::ofstream(project.root / moveOwner) << Json(Json::object{{"stable", stable}}).dump();
+    std::ofstream(project.root / destination) << "never overwrite";
+    check(!move(), "Moved onto an occupied project destination");
+    std::string untouched;
+    std::getline(std::ifstream(project.root / destination), untouched);
+    check(untouched == "never overwrite" && fs::exists(fixture.root / relocated), "Project destination was overwritten");
+    fs::remove(project.root / destination);
+    std::ofstream(project.root / relocated, std::ios::app) << "external";
+    check(!move() && !fs::exists(fixture.root / destination), "Divergent project/deployed files were moved");
+    fs::copy_file(fixture.root / relocated, project.root / relocated, fs::copy_options::overwrite_existing);
+    check(!manager.moveAsset(relocated, destination, move_error, project.root, copy_id, "stale-fingerprint"),
+          "An externally modified selection was moved");
+    std::ofstream(project.root / "boot.ini") << "DefaultWorld=" << relocated << '\n';
+    check(!move() && fs::exists(project.root / relocated), "Move broke a configuration reference");
+    fs::remove(project.root / "boot.ini");
+    check(move() && !fs::exists(project.root / relocated) && !fs::exists(fixture.root / relocated) &&
+          fs::exists(project.root / destination) && fs::exists(fixture.root / destination) &&
+          index.resolve(stable) && index.resolve(stable)->path == destination && index.find(moveOwner)->missing.empty(),
+          "Mirrored move did not preserve both files and stable references");
+    check(index.resolveTyped(stable, "Texture") == index.find(destination) && index.resolveTyped(stable, "png") &&
+          !index.resolveTyped(stable, "Material") && !index.resolveTyped(relocated, "Texture"),
+          "Typed drop did not follow a moved identity or accepted a stale or incompatible selection");
+    AssetRegistry projectIndex;
+    projectIndex.refresh(project.root, project.root / "asset", FileSystem{}.getFiles(project.root / "asset"));
+    check(projectIndex.resolve(stable) && projectIndex.resolve(stable)->path == destination && projectIndex.find(moveOwner)->missing.empty(),
+          "Project catalog did not persist the move independently of the deployment");
+
+    // Use a real, uncompressed 2x1 TGA; red and blue must survive decoding, not just produce an icon.
+    const unsigned char tga[] = {0,0,2,0,0,0,0,0,0,0,0,0,2,0,1,0,24,32, 0,0,255, 255,0,0};
+    const std::string photo = "asset/photo.tga";
+    std::ofstream(fixture.root / photo, std::ios::binary).write(reinterpret_cast<const char*>(tga), sizeof(tga));
+    service.buildEngineFileTree();
+    AssetBrowserState browser;
+    const auto* preview = browser.thumbnail(*index.find(photo), fixture.root / photo, 1);
+    check(preview && preview->width == 2 && preview->height == 1 && preview->rgba[0] == 255 &&
+          preview->rgba[2] == 0 && preview->rgba[4] == 0 && preview->rgba[6] == 255, "Preview did not decode distinct source pixels");
+    std::ofstream(fixture.root / photo) << "not an image";
+    service.buildEngineFileTree();
+    check(!browser.thumbnail(*index.find(photo), fixture.root / photo, 2), "Preview retained stale pixels after a broken replacement");
+    AssetManager restarted;
+    check(fs::equivalent(restarted.getFullPath("asset://" + id), fixture.root / moved) &&
+              restarted.registry().takeChangedAssets().empty(), "Fresh runtime could not resolve persisted ID without editor scan");
+    std::ofstream(fixture.root / material) << "{invalid json";
+    service.buildEngineFileTree();
+    check(!index.find(material)->error.empty() && index.find(material)->dependencies.empty() && index.users(texture).empty(),
+          "Malformed replacement retained stale dependencies");
     context.shutdownSystems();
 }

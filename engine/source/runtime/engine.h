@@ -19,7 +19,7 @@ namespace Piccolo
         static const float s_fps_alpha;
 
     public:
-        void startEngine(const std::string& config_file_path);
+        void startEngine(const std::string& config_file_path, bool hidden = false);
         void shutdownEngine();
 
         void initialize();

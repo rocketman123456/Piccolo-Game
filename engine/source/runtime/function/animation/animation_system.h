@@ -32,6 +32,7 @@ namespace Piccolo
 
     public:
         static void                           clearCache();
+        static void                           invalidateLayerAsset(const std::string& path);
         static std::shared_ptr<SkeletonData>  tryLoadSkeleton(const std::string& file_path);
         static std::shared_ptr<AnimationClip> tryLoadAnimation(const std::string& file_path);
         static std::shared_ptr<AnimSkelMap>   tryLoadAnimationSkeletonMap(const std::string& file_path);

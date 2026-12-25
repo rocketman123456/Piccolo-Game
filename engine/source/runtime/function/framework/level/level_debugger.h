@@ -2,6 +2,7 @@
 
 #include "runtime/function/framework/object/object_id_allocator.h"
 #include "runtime/function/physics/collision_debug_shape.h"
+#include "runtime/function/render/render_debug_config.h"
 
 #include <memory>
 #include <vector>
@@ -15,7 +16,7 @@ namespace Piccolo
     {
     public:
         void tick(const std::shared_ptr<Level>& level);
-        void drawCollisions(const Level& level, DebugDrawGroup& group, bool solid);
+        void drawCollisions(const Level& level, DebugDrawGroup& group, RenderDebugConfig::Collisions mode);
 
         void showAllBones(std::shared_ptr<Level> level) const;
         void showBones(std::shared_ptr<Level> level, GObjectID go_id) const;

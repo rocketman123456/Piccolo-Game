@@ -85,16 +85,21 @@ namespace Piccolo::StoryWidgets
     // One visual line per clipper item, even for multiline objectives.
     bool listed(const String& id, const Json& value, bool selected)
     {
-        const bool clicked = Selectable(id.c_str(), selected);
         const auto& label = description(value);
-        if (IsItemHovered() && !label.empty())
-            SetTooltip("%s  %s", id.c_str(), label.c_str());
-        if (!label.empty())
-        {
-            SameLine();
-            const auto length = label.find_first_of("\r\n");
-            TextDisabled("%.*s", int(std::min(length, label.size())), label.c_str());
-        }
+        const auto pos = GetCursorScreenPos();
+        const float width = GetContentRegionAvail().x;
+        const bool clicked = Selectable("##entry", selected, 0, {0, GetTextLineHeight()});
+        if (IsItemHovered()) SetTooltip("%s  %s", id.c_str(), label.c_str());
+        const bool named = !label.empty() && label != id;
+        const auto& title = named ? label : id;
+        const float idWidth = named ? CalcTextSize(id.c_str()).x : 0;
+        const float right = pos.x + width;
+        const bool showId = named && idWidth < width * .48f;
+        auto* draw = GetWindowDrawList();
+        draw->PushClipRect(pos, {right - (showId ? idWidth + 8 : 0), pos.y + GetTextLineHeight()}, true);
+        draw->AddText(pos, GetColorU32(ImGuiCol_Text), title.data(), title.data() + std::min(title.size(), title.find_first_of("\r\n")));
+        draw->PopClipRect();
+        if (showId) draw->AddText({right - idWidth, pos.y}, GetColorU32(ImGuiCol_TextDisabled), id.c_str());
         return clicked;
     }
 

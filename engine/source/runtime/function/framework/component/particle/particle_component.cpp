@@ -24,6 +24,16 @@ namespace Piccolo
         particle_manager->createParticleEmitter(m_particle_res, m_transform_desc);
     }
 
+    bool ParticleComponent::applyResourceEdit(const Reflection::FieldDescriptor&, std::string&)
+    {
+        if (m_transform_desc.m_id != k_invalid_particke_emmiter_id)
+        {
+            removeEmitter();
+            postLoadResource(m_parent_object);
+        }
+        return true;
+    }
+
     void ParticleComponent::computeGlobalTransform()
     {
         TransformComponent* transform_component =

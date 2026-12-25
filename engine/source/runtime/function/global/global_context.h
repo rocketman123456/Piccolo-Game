@@ -26,7 +26,7 @@ namespace Piccolo
     {
     public:
         // create all global systems and initialize these systems
-        void startSystems(const std::string& config_file_path);
+        void startSystems(const std::string& config_file_path, bool hidden);
         // destroy all global systems
         void shutdownSystems();
 

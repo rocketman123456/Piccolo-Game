@@ -2,6 +2,7 @@
 
 #include "runtime/core/base/macro.h"
 #include "runtime/core/meta/serializer/serializer.h"
+#include "runtime/resource/asset_registry/asset_registry.h"
 
 #include <filesystem>
 #include <fstream>
@@ -42,8 +43,18 @@ namespace Piccolo
             return writeJson(getFullPath(asset_url), Serializer::write(out_asset).dump());
         }
 
+        AssetRegistry& registry() { return m_registry; }
+        const AssetRegistry& registry() const { return m_registry; }
+        void refreshRegistry() const;
+        // No overwrite or reference rewriting. A separate authoring tree must agree with the deployment.
+        bool moveAsset(const std::string& from, const std::string& to, std::string& error,
+                       const std::filesystem::path& authoringRoot = {}, const std::string& expectedId = {},
+                       const std::string& expectedFingerprint = {});
+
         static bool writeJson(const std::filesystem::path& path, const std::string& contents);
         std::filesystem::path getFullPath(const std::string& relative_path) const;
+    private:
+        mutable AssetRegistry m_registry;
 
     };
 } // namespace Piccolo

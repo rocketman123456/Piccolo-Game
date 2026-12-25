@@ -108,6 +108,8 @@ namespace Piccolo
 
         void clear() override final;
         void clearLevelAssets(const std::array<size_t, 3>& axis_mesh_ids);
+        void replaceMesh(RHI& rhi, size_t id, const RenderMeshData& data);
+        void refreshTexture(RHI& rhi, const std::string& path, const GuidAllocator<MaterialSourceDesc>& materials);
 
         virtual void uploadGlobalRenderResource(std::shared_ptr<RHI> rhi,
                                                 LevelResourceDesc    level_resource_desc) override final;

@@ -2,6 +2,7 @@
 
 #include "runtime/core/math/matrix4.h"
 #include "runtime/function/framework/object/object_id_allocator.h"
+#include "runtime/resource/res_type/data/material.h"
 
 #include <memory>
 #include <string>
@@ -48,7 +49,7 @@ namespace Piccolo
     };
 
     REFLECTION_TYPE(GameObjectMaterialDesc)
-    STRUCT(GameObjectMaterialDesc, Fields)
+    STRUCT(GameObjectMaterialDesc : public MaterialFactors, Fields)
     {
         REFLECTION_BODY(GameObjectMaterialDesc)
         std::string m_base_color_texture_file;
@@ -57,6 +58,7 @@ namespace Piccolo
         std::string m_occlusion_texture_file;
         std::string m_emissive_texture_file;
         bool        m_with_texture {false};
+        bool        m_unlit_blend {false};
     };
 
     REFLECTION_TYPE(GameObjectTransformDesc)

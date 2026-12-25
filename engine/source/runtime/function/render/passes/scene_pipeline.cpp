@@ -73,9 +73,9 @@ namespace Piccolo
         {
             color.colorWriteMask = RHI_COLOR_COMPONENT_R_BIT | RHI_COLOR_COMPONENT_G_BIT |
                                    RHI_COLOR_COMPONENT_B_BIT | RHI_COLOR_COMPONENT_A_BIT;
-            color.blendEnable         = billboard;
+            color.blendEnable         = billboard || state.premultiplied_alpha;
             color.srcColorBlendFactor = RHI_BLEND_FACTOR_ONE;
-            color.dstColorBlendFactor = billboard ? RHI_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : RHI_BLEND_FACTOR_ZERO;
+            color.dstColorBlendFactor = color.blendEnable ? RHI_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA : RHI_BLEND_FACTOR_ZERO;
             color.colorBlendOp        = RHI_BLEND_OP_ADD;
             color.srcAlphaBlendFactor = RHI_BLEND_FACTOR_ONE;
             color.dstAlphaBlendFactor = RHI_BLEND_FACTOR_ZERO;

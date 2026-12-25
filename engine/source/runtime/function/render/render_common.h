@@ -201,6 +201,7 @@ namespace Piccolo
         VulkanPBRMaterial* ref_material {nullptr};
         uint32_t           node_id;
         bool               enable_vertex_blending {false};
+        bool               blend {false};
         float              occlusion_distance {0.f};
         float              occlusion_radius {0.f};
         Vector3            world_min {};

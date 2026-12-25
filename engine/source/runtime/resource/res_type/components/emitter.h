@@ -17,8 +17,10 @@ namespace Piccolo
         Vector4    m_velocity;          // velocity base & variance
         Vector4    m_acceleration;      // acceleration base & variance
         Vector3    m_size;              // size base & variance
-        int        m_emitter_type;
+        META(Min=0, Max=1, Options="Point|Mesh")
+        int        m_emitter_type {0};
         Vector2    m_life;  // life base & variance
+        META(Widget=Color)
         Vector4    m_color; // color rgba
     };
 } // namespace Piccolo

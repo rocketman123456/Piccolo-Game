@@ -1,6 +1,7 @@
 #include "runtime/function/render/frame_graph.h"
 #include "runtime/function/render/graph_order.hpp"
 
+#include <chrono>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -34,13 +35,34 @@ namespace Piccolo
         });
         for (auto index : order)
             m_passes.push_back(std::move(passes[index]));
+        // A moved std::function need not be empty. Use the actual reachability set.
+        if (order.size() != passes.size())
+        {
+            std::vector<bool> live(passes.size());
+            for (auto index : order) live[index] = true;
+            for (size_t i = 0; i < passes.size(); ++i)
+                if (!live[i]) m_pruned.push_back(std::move(passes[i].name));
+        }
     }
 
     bool FrameGraph::execute() const
     {
-        for (const auto& pass : m_passes)
-            if (!pass.execute())
-                return false;
+        if (!m_profiling)
+        {
+            for (const auto& pass : m_passes)
+                if (!pass.execute()) return false;
+            return true;
+        }
+        // Layout itself can read the snapshot. Only publish timings after the whole frame succeeds.
+        using Clock = std::chrono::steady_clock;
+        m_recording_ms.resize(m_passes.size());
+        for (size_t i = 0; i < m_passes.size(); ++i)
+        {
+            const auto begin = Clock::now();
+            if (!m_passes[i].execute()) return false;
+            m_recording_ms[i] = std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
+        }
+        if (m_profiling) m_last_ms.swap(m_recording_ms);
         return true;
     }
 

@@ -653,13 +653,27 @@ namespace Piccolo
     {
         size_t count = 0;
         for (const auto& collision : m_collisions)
-            if (collision.solid == solid)
+            if (!solid || collision.solid)
                 count += collisionPrimitiveCount(collision.shape, solid);
         vertices.resize(count * (solid ? 3 : 2));
         size_t index = 0;
         for (const auto& collision : m_collisions)
-            if (collision.solid == solid)
-                writeCollision(collision.shape, collision.color, solid, vertices, index);
+            if (!solid || collision.solid)
+            {
+                const auto color = !solid && collision.solid ? Vector4(.035f, .12f, .18f, .82f) : collision.color;
+                writeCollision(collision.shape, color, solid, vertices, index);
+            }
+        // The primitives have outward winding. Flat lighting exposes the orientation of each face.
+        if (solid)
+            for (size_t i = 0; i < vertices.size(); i += 3)
+            {
+                const auto a = vertices[i + 1].pos - vertices[i].pos;
+                const auto b = vertices[i + 2].pos - vertices[i].pos;
+                const auto normal = a.crossProduct(b).normalisedCopy();
+                const float light = .65f + normal.dotProduct(Vector3(-.18f, -.12f, .26f));
+                const auto color = vertices[i].color * Vector4(light, light, light, 1.f);
+                vertices[i].color = vertices[i + 1].color = vertices[i + 2].color = color;
+            }
     }
 
     void DebugDrawGroup::writeTextData(std::vector<DebugDrawVertex>& vertexs, const DebugDrawFont& font,

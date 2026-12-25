@@ -31,7 +31,7 @@ namespace Piccolo
 
         void postLoadResource(std::weak_ptr<GObject> parent_object) override;
 
-        ~MotorComponent() override;
+        bool applyResourceEdit(const Reflection::FieldDescriptor&, std::string& error) override;
 
         void tick(float delta_time) override;
         void tickPlayerMotor(float delta_time);
@@ -72,7 +72,7 @@ namespace Piccolo
         bool       m_just_landed {false};
 
         ControllerType m_controller_type {ControllerType::none};
-        CharacterController* m_controller {nullptr};
+        std::unique_ptr<CharacterController> m_controller;
 
         META(Enable)
         bool m_is_moving {false};

@@ -1,6 +1,7 @@
 #include "runtime/function/render/render_resource.h"
 #include "runtime/function/render/render_asset_image.h"
 #include "runtime/function/render/render_mesh.h"
+#include "runtime/function/render/render_guid_allocator.h"
 
 #include <algorithm>
 #include <cstring>
@@ -115,6 +116,19 @@ namespace Piccolo
         uploadMesh(*rhi, render_entity.m_mesh_asset_id, mesh_data);
     }
 
+
+    void RenderResource::replaceMesh(RHI& rhi, size_t id, const RenderMeshData& data)
+    {
+        // ID zero is never allocated to a scene object. Stage first: uploadMesh waits for
+        // the graphics queue and cleans up its own failed upload, leaving the old mesh live.
+        auto& mesh = m_vulkan_meshes.at(id);
+        uploadMesh(rhi, s_invalid_guid, data);
+        auto incoming = m_vulkan_meshes.extract(s_invalid_guid);
+        m_free_mesh_sets.push_back(mesh.mesh_vertex_blending_descriptor_set);
+        mesh.mesh_vertex_blending_descriptor_set = nullptr;
+        destroyMesh(static_cast<VulkanRHI&>(rhi), mesh);
+        mesh = incoming.mapped();
+    }
 
     void RenderResource::uploadMesh(RHI& rhi, size_t asset_id, const RenderMeshData& data)
     {
@@ -299,6 +313,58 @@ namespace Piccolo
         return &texture;
     }
 
+    void RenderResource::refreshTexture(RHI& rhi, const std::string& path,
+                                        const GuidAllocator<MaterialSourceDesc>& materials)
+    {
+        // Only touch resident textures. Both color spaces may be used by the same material.
+        auto& vk = static_cast<VulkanRHI&>(rhi);
+        for (const bool srgb : {false, true})
+        {
+            auto& cache = m_textures[srgb];
+            auto previous = cache.extract(path);
+            if (previous.empty())
+                continue;
+            const MaterialTexture* replacement = nullptr;
+            try
+            {
+                replacement = materialTexture(rhi, path, srgb);
+                if (!replacement)
+                    throw std::runtime_error("Cannot reload texture: " + path);
+            }
+            catch (...)
+            {
+                cache.insert(std::move(previous));
+                throw;
+            }
+            // Image upload has completed on the graphics queue. Include cached, currently hidden materials.
+            auto binding = replacement->binding;
+            MaterialSourceDesc source;
+            for (const auto& [id, material] : m_vulkan_pbr_materials)
+            {
+                if (!materials.getGuidRelatedElement(id, source))
+                    continue;
+                const auto [base, mr, normal, ao, emissive] = resolveMaterialTextures(
+                    source, [&](const std::string& file, bool color) { return file == path && color == srgb; });
+                uint32_t slot = 0;
+                for (bool use : {base, mr, normal, ao, emissive})
+                {
+                    ++slot;
+                    if (!use)
+                        continue;
+                    RHIWriteDescriptorSet write {RHI_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+                    write.dstSet = material.material_descriptor_set;
+                    write.dstBinding = slot;
+                    write.descriptorCount = 1;
+                    write.descriptorType = RHI_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+                    write.pImageInfo = &binding;
+                    rhi.updateDescriptorSets(1, &write, 0, nullptr);
+                }
+            }
+            auto& old = previous.mapped();
+            destroyAssetImage(vk, old.image, old.binding.imageView, old.allocation);
+        }
+    }
+
     RHIDescriptorImageInfo RenderResource::neutralTexture(RHI& rhi, std::array<uint8_t, 4> pixel)
     {
         auto [it, inserted] = m_neutral_textures.try_emplace(pixel);
@@ -351,13 +417,13 @@ namespace Piccolo
             MeshPerMaterialUniformBufferObject uniform {};
             uniform.is_blend          = entity.m_blend;
             uniform.is_double_sided   = entity.m_double_sided;
-            uniform.baseColorFactor   = entity.m_base_color_factor;
-            uniform.metallicFactor    = entity.m_metallic_factor;
-            uniform.roughnessFactor   = entity.m_roughness_factor;
-            uniform.normalScale       = entity.m_normal_scale;
-            uniform.occlusionStrength = entity.m_occlusion_strength;
+            uniform.baseColorFactor   = source.m_factors.m_base_color_factor;
+            uniform.metallicFactor    = source.m_factors.m_metallic_factor;
+            uniform.roughnessFactor   = source.m_factors.m_roughness_factor;
+            uniform.normalScale       = source.m_factors.m_normal_scale;
+            uniform.occlusionStrength = source.m_factors.m_occlusion_strength;
             uniform.packedORM         = packed;
-            uniform.emissiveFactor    = emission ? entity.m_emissive_factor : Vector3::ZERO;
+            uniform.emissiveFactor    = emission ? source.m_factors.m_emissive_factor : Vector3::ZERO;
 
             RHIBufferCreateInfo info {RHI_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
             info.size  = sizeof(uniform);
@@ -390,7 +456,7 @@ namespace Piccolo
             buffer.range = sizeof(uniform);
             RHIDescriptorImageInfo images[] = {
                 base ? base->binding : neutralTexture(rhi, {255, 255, 255, 255}),
-                mr ? mr->binding : neutralTexture(rhi, {255, 255, 0, 255}),
+                mr ? mr->binding : neutralTexture(rhi, {255, 255, 255, 255}),
                 normal ? normal->binding : neutralTexture(rhi, {128, 128, 255, 255}),
                 ao ? ao->binding : neutralTexture(rhi, {255, 255, 255, 255}),
                 emission ? emission->binding : neutralTexture(rhi, {0, 0, 0, 255})};

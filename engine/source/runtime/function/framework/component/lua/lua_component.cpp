@@ -3,8 +3,10 @@
 #include "runtime/core/base/macro.h"
 #include "runtime/function/framework/object/object.h"
 
+#include "runtime/function/framework/component/animation/animation_component.h"
 #include "runtime/function/framework/component/audio/audio_source_component.h"
 #include "runtime/resource/asset_manager/asset_manager.h"
+#include <cmath>
 #include <string_view>
 
 namespace Piccolo
@@ -65,7 +67,7 @@ namespace Piccolo
         }
 
         template<typename T>
-        T* resolveField(const std::shared_ptr<GObject>& object, const char* path)
+        T* resolveField(const std::shared_ptr<GObject>& object, const char* path, const T* candidate = nullptr)
         {
             static_assert(std::is_same_v<T, float> || std::is_same_v<T, bool>);
             constexpr std::string_view expected = std::is_same_v<T, float> ? "float" : "bool";
@@ -73,13 +75,16 @@ namespace Piccolo
             const auto field = member.owner_type.getFieldByName(member.name.c_str());
             if (expected != field.getFieldTypeName())
                 return nullptr;
+            if (candidate && (!std::isfinite(*candidate) || field.descriptor().readOnly ||
+                              !field.descriptor().accepts(static_cast<float>(*candidate))))
+                return nullptr;
             return static_cast<T*>(field.get(member.owner));
         }
 
         void reportInvalidMember(const char* path)
         {
             if (g_runtime_global_context.m_logger_system)
-                LOG_WARN("Unknown or incompatible Lua member '{}'", path ? path : "");
+                LOG_WARN("Unknown Lua member, incompatible type or rejected value: '{}'", path ? path : "");
         }
     } // namespace
 
@@ -87,7 +92,7 @@ namespace Piccolo
     void LuaComponent::set(std::weak_ptr<GObject> game_object, const char* name, T value)
     {
         auto object = game_object.lock();
-        if (auto* target = resolveField<T>(object, name))
+        if (auto* target = resolveField<T>(object, name, &value))
             object->setScriptField(*target, value);
         else
             reportInvalidMember(name);
@@ -124,6 +129,11 @@ namespace Piccolo
         m_lua_state.set_function("get_bool", &LuaComponent::get<bool>);
         m_lua_state.set_function("invoke", &LuaComponent::invoke);
         m_lua_state["GameObject"] = m_parent_object;
+        m_lua_state.set_function("set_animation_parameter", [parent_object](const std::string& name, float value) {
+            const auto object = parent_object.lock();
+            auto* player = object ? object->tryGetComponent(AnimationComponent) : nullptr;
+            return player && player->setParameter(name, value);
+        });
         if (m_script_file.empty())
             return;
         m_lua_state.open_libraries(sol::lib::math);
@@ -177,6 +187,13 @@ namespace Piccolo
     void LuaComponent::tick(float)
     {
         if (!m_lua_script.empty())
-            m_lua_state.script(m_lua_script);
+        {
+            auto result = m_lua_state.safe_script(m_lua_script, sol::script_pass_on_error);
+            if (!result.valid())
+            {
+                sol::error error = result;
+                LOG_ERROR("Inline Lua failed: {}", error.what());
+            }
+        }
     }
 } // namespace Piccolo

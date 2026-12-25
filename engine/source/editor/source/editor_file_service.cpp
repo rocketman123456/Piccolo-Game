@@ -2,7 +2,6 @@
 
 #include "runtime/function/global/global_context.h"
 #include "runtime/platform/file_service/file_service.h"
-#include "runtime/platform/path/path.h"
 #include "runtime/resource/asset_manager/asset_manager.h"
 #include "runtime/resource/config_manager/config_manager.h"
 #include "runtime/resource/res_type/common/world.h"
@@ -32,18 +31,6 @@ namespace Piccolo
             }
             std::sort(paths.begin(), paths.end());
             return paths;
-        }
-
-        std::string fileType(const std::filesystem::path& path)
-        {
-            auto [extension, subtype, component] = Path::getFileExtensions(path);
-            if (extension == ".json" && subtype.size() > 1)
-            {
-                extension = subtype;
-                if (subtype == ".component" && component.size() > 1)
-                    extension = component + subtype;
-            }
-            return extension.empty() ? "" : extension.substr(1);
         }
 
         void sortAndCollect(EditorFileNode& folder, EditorFileNodeArray& files)
@@ -89,10 +76,21 @@ namespace Piccolo
             return fallback;
 
         const auto level         = fs::path(level_url).lexically_normal();
+        const auto& settings = config.getProjectSettingsUrl();
+        if (!settings.empty() && projectAsset(settings))
+        {
+            Json project;
+            if (g_runtime_global_context.m_asset_manager->loadJson(settings, project))
+            {
+                const auto& url = project["rendering_profiles"][level.generic_string()].string_value();
+                if (projectAsset(url))
+                    return url;
+            }
+        }
         const auto matches       = [&](const std::string& url) { return fs::path(url).lexically_normal() == level; };
         const auto containsLevel = [&](const std::string& url) {
             WorldRes world;
-            return fileType(url) == "world" && fs::path(url).extension() == ".json" && projectAsset(url) &&
+            return AssetRegistry::fileType(url) == "world" && fs::path(url).extension() == ".json" && projectAsset(url) &&
                    g_runtime_global_context.m_asset_manager->loadAsset(url, world) &&
                    (matches(world.m_default_level_url) ||
                     std::any_of(world.m_level_urls.begin(), world.m_level_urls.end(), matches));
@@ -116,6 +114,19 @@ namespace Piccolo
         return fallback;
     }
 
+    const AssetRegistry& EditorFileService::registry() const
+    {
+        static const AssetRegistry empty;
+        const auto& manager = g_runtime_global_context.m_asset_manager;
+        return manager ? manager->registry() : empty;
+    }
+
+    std::vector<std::string> EditorFileService::takeChangedAssets()
+    {
+        const auto& manager = g_runtime_global_context.m_asset_manager;
+        return manager ? manager->registry().takeChangedAssets() : std::vector<std::string>{};
+    }
+
     void EditorFileService::buildEngineFileTree()
     {
         const auto& config = *g_runtime_global_context.m_config_manager;
@@ -129,9 +140,21 @@ namespace Piccolo
 
         // Two identically named folders at the same depth can have different parents.
         std::unordered_map<std::string, EditorFileNode*> folders;
-        for (const auto& path : g_runtime_global_context.m_file_system->getFiles(assets))
+        const auto listing = g_runtime_global_context.m_file_system->getFiles(assets);
+        const auto& manager = g_runtime_global_context.m_asset_manager;
+        if (manager) manager->registry().refresh(config.getRootFolder(), assets, listing);
+        const auto& settings = config.getProjectSettingsUrl();
+        if (manager && !settings.empty())
         {
-            const std::string type = fileType(path);
+            Json project;
+            if (manager->loadJson(settings, project))
+                m_presets = project["component_presets"];
+        }
+        for (const auto& path : listing)
+        {
+            const auto* record = manager ? registry().find(path.lexically_relative(config.getRootFolder()).generic_string()) : nullptr;
+            if (manager && !record) continue;
+            const std::string type = record ? record->type : AssetRegistry::fileType(path);
             if (type.empty())
                 continue;
 

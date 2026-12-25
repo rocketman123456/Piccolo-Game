@@ -56,8 +56,14 @@ namespace Piccolo
     {
         Scope scope(label);
         bool changed = false;
-        if (!BeginCombo(label, value.empty() ? "请选择" : value.c_str(), ImGuiComboFlags_HeightLarge))
-            return false;
+        const auto current = options.find(value);
+        const char* preview = value.empty() ? (clear ? "（无）" : "请选择") : value.c_str();
+        if (current != options.end() && !description(current->second).empty())
+            preview = description(current->second).c_str();
+        const bool opened = BeginCombo(label, preview, ImGuiComboFlags_HeightLarge);
+        if (!value.empty()) SetItemTooltip("%s  ·  %s", preview, value.c_str());
+        if (!opened) return false;
+        TextDisabled("按名称或 ID 搜索");
         if (IsWindowAppearing())
         {
             picker.clear();
@@ -70,10 +76,12 @@ namespace Piccolo
             value.clear();
             changed = true;
         }
+        bool found = false;
         for (const auto& [id, option] : options)
         {
             if ((exclude && has(*exclude, id)) || (!matches(id, picker.c_str()) && !matches(description(option), picker.c_str())))
                 continue;
+            found = true;
             Scope item(id.c_str());
             if (listed(id, option, value == id))
             {
@@ -81,6 +89,7 @@ namespace Piccolo
                 changed = true;
             }
         }
+        if (!found) TextDisabled("%s", picker.empty() ? "暂无可选内容" : "没有匹配项，请换个关键词");
         EndCombo();
         return changed;
     }
@@ -110,6 +119,25 @@ namespace Piccolo
         if (!TreeNode(title))
             return;
         TextDisabled("%s", guard ? "全部满足才可用 · 物品为最低数量" : "物品填正数增加，负数扣除");
+        String use=group["use"].string_value();
+        if (select(guard ? "条件模板" : "效果模板",use,root[guard?"conditions":"effects"].object_items()))
+            put(group,"use",use.empty()?Json():Json(use));
+        String weather=group["weather"].string_value();
+        if (select("天气",weather,root["climate"].object_items())) put(group,"weather",weather.empty()?Json():Json(weather));
+        int money=group["money"].int_value();
+        if (InputInt(guard?"最低余额":"余额变化",&money)) put(group,"money",money ? Json(money) : Json());
+        if (TreeNode("好感"))
+        {
+            Json values=group["affection"];
+            for (const auto& [id,profile]:root["profiles"].object_items())
+            {
+                Scope item(id.c_str());
+                int amount=values[id].int_value();
+                if (SliderInt(description(profile).c_str(),&amount,guard?0:-100,100)) put(values,id,amount?Json(amount):Json());
+            }
+            if (values!=group["affection"]) put(group,"affection",values.object_items().empty()?Json():values);
+            TreePop();
+        }
         for (const auto* kind : {"flags", "quests", "items", "clues"})
         {
             Scope section(kind);
@@ -257,22 +285,25 @@ namespace Piccolo
     void StoryEditor::Studio::statePanel()
     {
         if (!states.count(selected))
+        {
+            TextWrapped("先填写状态 ID（例如 intro），点「新建状态」，再设置起点和人物台词。");
             return;
+        }
         Scope scope(selected.c_str());
         Json state = states.at(selected);
         if (reveal)
             SetScrollY(0);
-        if (SmallButton("返回上一个状态"))
+        while (!back.empty() && !states.count(back.back())) back.pop_back();
+        if (!back.empty())
         {
-            while (!back.empty() && !states.count(back.back())) back.pop_back();
-            if (!back.empty())
+            if (SmallButton("返回上一个状态"))
             {
                 jump = back.back();
                 back.pop_back();
                 selectedBack = true;
             }
+            SameLine();
         }
-        SameLine();
         TextUnformatted(selected.c_str());
         SameLine();
         if (root["initial"].string_value() == selected)
@@ -284,9 +315,18 @@ namespace Piccolo
             change({}, result);
         }
         field(state, "objective", "当前目标");
-        String timeline = state["timeline"].string_value();
-        if (select("进入时演出", timeline, root["timelines"].object_items()))
-            put(state, "timeline", timeline.empty() ? Json() : Json(timeline));
+        SetItemTooltip("显示给玩家的行动提示，例如：去唱片店找奈绪。");
+        link(state, "target", "目标人物", true);
+        if (TreeNode("进入设置"))
+        {
+            String timeline = state["timeline"].string_value();
+            if (select("进入时演出", timeline, root["timelines"].object_items()))
+                put(state, "timeline", timeline.empty() ? Json() : Json(timeline));
+            bool wait = state["wait_nearby"].bool_value();
+            if (Checkbox("附近等候", &wait)) put(state, "wait_nearby", wait);
+            rules(state, "进入状态时");
+            TreePop();
+        }
         if (TreeNode("分支速览"))
         {
             int index = 0;
@@ -302,12 +342,6 @@ namespace Piccolo
                 TextDisabled("暂无后续状态。");
             TreePop();
         }
-        link(state, "target", "目标人物", true);
-        bool wait = state["wait_nearby"].bool_value();
-        SameLine();
-        if (Checkbox("附近等候", &wait))
-            put(state, "wait_nearby", wait);
-        rules(state, "进入状态时");
         if (TreeNode("地图与事件"))
         {
             field(state, "map_trigger", "地图触发点");
@@ -333,9 +367,14 @@ namespace Piccolo
         }
         SeparatorText("人物对话");
         String speaker;
-        if (select("添加说话人", speaker, residents(), false, &state))
+        if (residents().empty())
+        {
+            TextWrapped("请先在 Window > Story Resources > 人物与图鉴 登记人物。");
+        }
+        else if (select("添加说话人", speaker, residents(), false, &state))
             put(state, speaker, Object {{"text", ""}});
-        TextDisabled("未写台词的人物沿用起点正文，不继承选项和效果。");
+        if (selected != root["initial"].string_value())
+            TextWrapped("未写台词的人物沿用起点正文，不继承选项和效果。");
         const Json beforeLines = state;
         for (const auto& [id, speech] : beforeLines.object_items())
         {
@@ -343,11 +382,14 @@ namespace Piccolo
                 (!residents().count(id) && !has(speech, "text") && !has(speech, "choices") && !has(speech, "next")))
                 continue;
             Scope row(id.c_str());
-            SetNextItemOpen(id == state["target"].string_value(), ImGuiCond_Once);
-            const bool expanded = TreeNodeEx("##speaker", ImGuiTreeNodeFlags_SpanAvailWidth, "%s  %s", id.c_str(),
-                                             root["residents"][id]["label"].string_value().c_str());
+            const bool locateLine = id == revealSpeaker || id == speaker;
+            if (locateLine) SetNextItemOpen(true);
+            else SetNextItemOpen(id == state["target"].string_value(), ImGuiCond_Once);
+            const bool expanded = TreeNodeEx("##speaker", ImGuiTreeNodeFlags_SpanAvailWidth, "%s  %s",
+                                             description(root["residents"][id]).c_str(), id.c_str());
             if (expanded)
             {
+                if (locateLine) SetScrollHereY(.12f);
                 Json line = speech;
                 dialogue(line);
                 SameLine();
@@ -358,14 +400,17 @@ namespace Piccolo
                 TreePop();
             }
         }
+        revealSpeaker.clear();
         if (state != states.at(selected))
             change(selected, state);
     }
 
     void StoryEditor::Studio::script()
     {
+        const bool stacked = GetContentRegionAvail().x < 42 * GetFontSize();
         const float width = std::clamp(GetContentRegionAvail().x * .29f, 224.f, 360.f);
-        BeginChild("状态导航", {width, 0}, ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeX);
+        BeginChild("状态导航", stacked ? ImVec2(0, GetFrameHeightWithSpacing() * 10) : ImVec2(width, 0),
+                   ImGuiChildFlags_Borders | (stacked ? 0 : ImGuiChildFlags_ResizeX));
         PushItemWidth(-1);
         TextDisabled("搜索 ID、目标、台词或选项");
         if (input("##全文搜索", filter))
@@ -383,7 +428,13 @@ namespace Piccolo
             rebuild = false;
         }
         TextDisabled("状态  %zu / %zu", matchesList.size(), states.size());
+        if (!filter.empty() || incoming)
+        {
+            SameLine();
+            if (SmallButton("清除筛选")) { filter.clear(); incoming = false; rebuild = true; }
+        }
         BeginChild("状态列表", {0, -3 * GetFrameHeightWithSpacing() - GetTextLineHeightWithSpacing()});
+        if (matchesList.empty()) TextWrapped("%s", states.empty() ? "创建第一个状态" : "没有匹配的状态，请清除筛选。");
         ImGuiListClipper clipper;
         clipper.Begin(int(matchesList.size()));
         if (reveal)
@@ -405,6 +456,7 @@ namespace Piccolo
         EndChild();
         SetNextItemWidth(-85);
         input("状态 ID", newState);
+        SetItemTooltip("填写新 ID 后，可以新建空白状态或复制当前状态。已有 ID 不能重复使用。");
         const bool valid = unused(newState, states);
         const bool add = enabledButton("新建状态", valid);
         SameLine();
@@ -416,12 +468,23 @@ namespace Piccolo
             incoming = false;
             newState.clear();
         }
-        if (enabledButton("删除状态", states.count(selected)))
-            change(selected, std::nullopt);
+        if (enabledButton("删除状态", states.count(selected))) OpenPopup("删除状态确认");
+        if (BeginPopup("删除状态确认"))
+        {
+            TextWrapped("删除状态 %s 和其中的对话？", selected.c_str());
+            if (Button("取消")) CloseCurrentPopup();
+            SameLine();
+            if (Button("确认删除"))
+            {
+                change(selected, std::nullopt);
+                CloseCurrentPopup();
+            }
+            EndPopup();
+        }
         PopItemWidth();
         EndChild();
-        SameLine();
-        BeginChild("剧情详情", {}, ImGuiChildFlags_Borders);
+        if (!stacked) SameLine();
+        BeginChild("剧情详情", stacked ? ImVec2(0, std::max(390.f, GetContentRegionAvail().y)) : ImVec2(), ImGuiChildFlags_Borders);
         PushItemWidth(GetContentRegionAvail().x * .55f);
         statePanel();
         PopItemWidth();

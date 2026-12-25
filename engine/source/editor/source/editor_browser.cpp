@@ -1,4 +1,8 @@
 #include "editor/include/editor_ui.h"
+#include "editor/include/asset_browser.h"
+#include "editor/include/asset_picker.h"
+#include "runtime/resource/asset_manager/asset_manager.h"
+#include "runtime/resource/config_manager/config_manager.h"
 
 #include "editor/include/editor_global_context.h"
 #include "editor/include/editor_scene_manager.h"
@@ -13,7 +17,9 @@
 #include "runtime/function/global/global_context.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
+#include <imgui_internal.h>
 
 namespace Piccolo
 {
@@ -26,6 +32,24 @@ namespace Piccolo
             draw->PushClipRect(p, {p.x + std::max(1.f, width), p.y + ImGui::GetTextLineHeight() + 2}, true);
             draw->AddText(p, color, text.c_str());
             draw->PopClipRect();
+        }
+
+        void drawThumbnail(const AssetBrowserState::Thumbnail& image, ImVec2 top, float side)
+        {
+            auto* draw = ImGui::GetWindowDrawList();
+            const float scale = side / std::max(image.width, image.height);
+            top.x += (side - image.width * scale) * .5f;
+            top.y += (side - image.height * scale) * .5f;
+            for (int y = 0; y < image.height; ++y)
+                for (int x = 0; x < image.width; )
+                {
+                    const auto* p = image.rgba.data() + 4 * (y * image.width + x);
+                    int end = x + 1;
+                    while (end < image.width && std::equal(p, p + 4, image.rgba.data() + 4 * (y * image.width + end))) ++end;
+                    if (p[3]) draw->AddRectFilled({top.x + x * scale, top.y + y * scale},
+                                                {top.x + end * scale, top.y + (y + 1) * scale}, IM_COL32(p[0], p[1], p[2], p[3]));
+                    x = end;
+                }
         }
 
         bool isLevel(const EditorFileNode& node)
@@ -119,12 +143,15 @@ namespace Piccolo
                     if (ImGui::BeginPopupContextItem())
                     {
                         scene->onGObjectSelected(id);
-                        if (ImGui::MenuItem("Frame selection", "F", false, g_is_editor_mode))
+                        const auto& focus = registry[EditorRegistry::Focus];
+                        const auto& remove = registry[EditorRegistry::Delete];
+                        if (ImGui::MenuItem(focus.label.c_str(), ImGui::GetKeyChordName(focus.key), false, g_is_editor_mode))
                             scene->focusSelection();
-                        if (assetTool && assetTool->supports(*object) &&
-                            ImGui::MenuItem(assetTool->title(), nullptr, false, g_is_editor_mode))
-                            assetTool->openAsset(object->getDefinition());
-                        if (ImGui::MenuItem("Delete", "Del", false, g_is_editor_mode && active->canDeleteGObject(id)))
+                        for (const auto& editor : registry.tools())
+                            if (editor->supports(*object) && ImGui::MenuItem(editor->title(), nullptr, false, g_is_editor_mode))
+                                editor->openAsset(object->getDefinition());
+                        if (ImGui::MenuItem(remove.label.c_str(), ImGui::GetKeyChordName(remove.key), false,
+                                            g_is_editor_mode && active->canDeleteGObject(id)))
                             requestDelete();
                         ImGui::EndPopup();
                     }
@@ -304,19 +331,25 @@ namespace Piccolo
         search("Search assets", m_asset_search, sizeof(m_asset_search), filter_width);
         ImGui::SameLine();
         const bool refresh = tool(Icon::Refresh, "Refresh", "Rescan assets", false, true);
-        if (refresh || ImGui::GetTime() >= m_next_scan)
+        if (refresh)
         {
             m_files.buildEngineFileTree();
             m_next_scan = ImGui::GetTime() + 3;
         }
-        const auto* root   = m_files.getEditorRootNode();
+        const auto& index = m_files.registry();
+        if (!narrow) ImGui::SameLine();
+        ImGui::SetNextItemWidth(std::min(width, 165.f));
+        if (ImGui::BeginCombo("##asset_type", m_browser.type.empty() ? "All asset types" : m_browser.type.c_str()))
+        {
+            if (ImGui::Selectable("All asset types", m_browser.type.empty())) m_browser.type.clear();
+            for (const auto& [type, paths] : index.types())
+                if (!type.empty() && ImGui::Selectable(type.c_str(), m_browser.type == type)) m_browser.type = type;
+            ImGui::EndCombo();
+        }
+        const bool filtered = m_asset_search[0] || !m_browser.type.empty();
+        const auto* root = m_files.getEditorRootNode();
         const auto* folder = findFolder(*root, m_folder);
-        if (!folder)
-            folder = root;
-        if (!narrow)
-            ImGui::SameLine();
-        ImGui::Checkbox("Objects", &m_objects_only);
-        const bool filtered = m_asset_search[0] || m_objects_only;
+        if (!folder) folder = root;
         if (!narrow || width > 180)
             ImGui::SameLine();
         if (!filtered && folder != root)
@@ -328,7 +361,19 @@ namespace Piccolo
         ImGui::AlignTextToFramePadding();
         ImGui::TextDisabled("%s", filtered ? "All folders" : folder->m_file_path.c_str());
         ImGui::Separator();
-        const auto& items = filtered ? m_files.getFiles() : folder->m_child_nodes;
+        if (const auto* next = m_files.drawDependencies(m_selected_path))
+        {
+            m_selected_path = *next;
+            m_folder = std::filesystem::path(*next).parent_path().generic_string();
+            folder = findFolder(*root, m_folder);
+            if (!folder) folder = root;
+            m_asset_search[0] = 0;
+            m_browser.type.clear();
+        }
+        const bool searching = m_asset_search[0] || !m_browser.type.empty();
+        const auto& items = searching ? m_files.getFiles() : folder->m_child_nodes;
+        const auto& typed = index.assetsOfType(m_browser.type);
+        const auto& textures = index.assetsOfType("Texture");
         ImGui::BeginChild("##files");
         int       count = 0;
         const int cols  = std::max(1, static_cast<int>(ImGui::GetContentRegionAvail().x / (filtered ? 205.f : 133.f)));
@@ -340,10 +385,11 @@ namespace Piccolo
                 const bool  directory = node.m_file_type == "Folder";
                 const bool  object    = node.m_file_type == "object";
                 const bool  is_level  = isLevel(node);
-                if ((m_objects_only && !object) || !matches(node.m_file_path, m_asset_search))
+                if ((!m_browser.type.empty() && !std::binary_search(typed.begin(), typed.end(), node.m_file_path)) ||
+                    !matches(node.m_file_path, m_asset_search))
                     continue;
                 ++count;
-                ImGui::TableNextColumn();
+                if (!ImGui::TableNextColumn()) continue;
                 ImGui::PushID(node.m_file_path.c_str());
                 const auto  p        = ImGui::GetCursorScreenPos();
                 const float cell     = ImGui::GetContentRegionAvail().x;
@@ -359,25 +405,50 @@ namespace Piccolo
                         addObject(node);
                     else if (is_level && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
                         requestLevel(node.m_file_path);
-                    else if (g_is_editor_mode && assetTool && node.m_file_type == assetTool->assetType() &&
-                             ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-                        assetTool->openAsset(node.m_file_path);
+                    else if (g_is_editor_mode && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                        if (auto* editor = registry.find(node.m_file_type)) editor->openAsset(node.m_file_path);
+                }
+                const bool visible = ImGui::IsItemVisible();
+                const auto* asset = !visible || directory ? nullptr : index.find(node.m_file_path);
+                if (asset && ImGui::BeginDragDropSource())
+                {
+                    ImGui::SetDragDropPayload(assetDragPayload, asset->reference.c_str(), asset->reference.size() + 1, ImGuiCond_Once);
+                    ImGui::TextUnformatted(node.m_file_name.c_str());
+                    ImGui::EndDragDropSource();
                 }
                 ImGui::SetItemTooltip("%s%s", node.m_file_path.c_str(),
                                       object ? "\nDouble-click to add to scene" :
                                       is_level ? "\nDouble-click to open level" : "");
                 if (ImGui::BeginPopupContextItem())
                 {
+                    m_selected_path = node.m_file_path;
                     if (object && ImGui::MenuItem("Add to scene", nullptr, false, g_is_editor_mode))
                         addObject(node);
                     if (is_level && ImGui::MenuItem("Open Level", nullptr, false, g_is_editor_mode))
                         requestLevel(node.m_file_path);
+                    if (auto* editor = registry.find(node.m_file_type); editor &&
+                        ImGui::MenuItem(editor->title(), nullptr, false, g_is_editor_mode))
+                        editor->openAsset(node.m_file_path);
+                    if (asset && ImGui::MenuItem("Copy stable reference", nullptr, false, index.storageError().empty()))
+                        ImGui::SetClipboardText(asset->reference.c_str());
+                    if (asset && ImGui::MenuItem("Move / rename...", nullptr, false, g_is_editor_mode))
+                    {
+                        m_browser.movePath = asset->path;
+                        m_browser.moveId = asset->id;
+                        m_browser.moveFingerprint = asset->fingerprint;
+                        std::snprintf(m_browser.destination.data(), m_browser.destination.size(), "%s", asset->path.c_str());
+                        m_browser.moveError.clear();
+                    }
                     if (ImGui::MenuItem("Copy path"))
                         ImGui::SetClipboardText(node.m_file_path.c_str());
                     ImGui::EndPopup();
                 }
+                if (!visible) { ImGui::PopID(); continue; }
                 const float x = large ? cell * .5f : 14.f;
-                icon(directory ? Icon::Folder :
+                const bool texture = asset && std::binary_search(textures.begin(), textures.end(), asset->path);
+                const auto* thumbnail = texture ? m_browser.thumbnail(*asset, g_runtime_global_context.m_asset_manager->getFullPath(asset->path), ImGui::GetFrameCount()) : nullptr;
+                if (thumbnail) drawThumbnail(*thumbnail, {p.x, p.y + 4}, 28);
+                else icon(directory ? Icon::Folder :
                      object    ? Icon::Cube :
                                  Icon::Document,
                      {p.x + x, p.y + (large ? 21.f : height * .5f)},
@@ -398,6 +469,60 @@ namespace Piccolo
         if (!count)
             ImGui::TextDisabled("No matching assets");
         ImGui::EndChild();
+        if (!m_browser.movePath.empty())
+        {
+            constexpr const char* title = "Move / rename asset";
+            if (!ImGui::IsPopupOpen(title)) ImGui::OpenPopup(title);
+            if (ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+            {
+                ImGui::Text("From: %s", m_browser.movePath.c_str());
+                ImGui::TextDisabled("Enter a project-relative path in an existing asset folder. Keep the file type.");
+                ImGui::SetNextItemWidth(std::min(width + 80.f, 520.f));
+                ImGui::InputText("Destination", m_browser.destination.data(), m_browser.destination.size());
+                if (!m_browser.moveError.empty()) ImGui::TextWrapped("%s", m_browser.moveError.c_str());
+                if (ImGui::Button("Move"))
+                {
+                    auto& manager = *g_runtime_global_context.m_asset_manager;
+                    const auto target = std::string(m_browser.destination.data());
+                    const auto active = level();
+                    std::filesystem::path project;
+#ifdef PICCOLO_AUTHORING_ROOT
+                    project = PICCOLO_AUTHORING_ROOT;
+#endif
+                    bool shared = false;
+#if defined(PICCOLO_GAME_SOURCE) && defined(PICCOLO_ENGINE_ASSETS)
+                    // Shared engine assets are published before the project overlay; renaming an override would resurrect it.
+                    std::error_code ec;
+                    const auto& config = *g_runtime_global_context.m_config_manager;
+                    const auto relative = [&](const std::string& path) {
+                        return (config.getRootFolder() / path).lexically_normal().lexically_relative(config.getAssetFolder().lexically_normal());
+                    };
+                    for (const auto& path : {relative(m_browser.movePath), relative(target)})
+                        if (!path.empty() && *path.begin() != ".." && *path.begin() != "level" && *path.begin() != "world" &&
+                            std::filesystem::exists(std::filesystem::path(PICCOLO_ENGINE_ASSETS) / path, ec)) shared = true;
+#endif
+                    if (shared) m_browser.moveError = "Path belongs to the shared engine asset layer.";
+                    else if (!g_is_editor_mode || modified() || m_story_editor.modified() || registry.dirty())
+                        m_browser.moveError = "Stop play mode and save pending scene or asset changes before moving.";
+                    else if (active && active->getLevelResUrl() == m_browser.movePath)
+                        m_browser.moveError = "Open another level before moving the current one.";
+                    else if (manager.moveAsset(m_browser.movePath, target, m_browser.moveError, project,
+                                               m_browser.moveId, m_browser.moveFingerprint))
+                    {
+                        m_selected_path = target;
+                        m_folder = std::filesystem::path(target).parent_path().generic_string();
+                        m_browser.type.clear(); m_asset_search[0] = 0;
+                        m_files.buildEngineFileTree();
+                        notify("Moved asset to " + target);
+                        m_browser.movePath.clear(); ImGui::CloseCurrentPopup();
+                    }
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape))
+                { m_browser.movePath.clear(); ImGui::CloseCurrentPopup(); }
+                ImGui::EndPopup();
+            }
+        }
         ImGui::End();
     }
 } // namespace Piccolo

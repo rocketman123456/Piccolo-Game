@@ -1,4 +1,9 @@
 #include "editor/include/animation_edit.h"
+#include "editor/source/animation_machine_panel.h"
+#include "editor/include/scene_history.h"
+#include "runtime/function/behavior/behavior_registry.h"
+#include <imgui_internal.h>
+#include "editor/include/asset_reload.h"
 #include "runtime/core/meta/reflection/reflection_register.h"
 #include "runtime/function/framework/level/level.h"
 #include "runtime/function/animation/animation_system.h"
@@ -104,10 +109,96 @@ static void checkAnimationEdits(const AnimationComponentRes& res, const BoneBlen
     if (!g_runtime_global_context.m_asset_manager->saveAsset(mask, path) || !blend.apply(level, id, true, error) ||
         !error.empty() || !animation->locomotionEnabled() || animation->layers()[1].phase != animation->layers()[2].phase)
         throw std::runtime_error("Animation replay did not recover after restoring the mask");
+    const auto oldMask = animation->layers()[2].mask;
+    std::filesystem::remove(path);
+    if (reloadSceneAssets(level, {path}).empty() || animation->layers()[2].mask != oldMask ||
+        !animation->paused() || animation->playbackSpeed() != -2.f)
+        throw std::runtime_error("Failed reload lost active layers or playback state");
+    auto changedMask = mask;
+    changedMask.enabled[0] = !changedMask.enabled[0];
+    if (!g_runtime_global_context.m_asset_manager->saveAsset(changedMask, path) ||
+        !reloadSceneAssets(level, {path}).empty() || animation->layers()[2].mask->enabled != changedMask.enabled ||
+        animation->layers()[2].mask == oldMask || !animation->paused())
+        throw std::runtime_error("Same-path mask replacement did not reach the live preview");
     std::filesystem::remove(path);
     if (!blend.apply(level, id, false, error) || Serializer::write(*animation) != saved ||
         animation->layers().size() != 2 || !animation->paused() || animation->playbackSpeed() != -2.f)
         throw std::runtime_error("Blend undo lost unused serialized entries or changed preview playback");
+    animation->resetPlayback();
+    ImGui::CreateContext();
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = {800, 700};
+    io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+    io.Fonts->AddFontDefault();
+    auto panel = [&] {
+        ImGui::NewFrame();
+        ImGui::SetNextWindowSize({540, 620});
+        ImGui::Begin("States");
+        auto edit = drawAnimationMachine(*animation);
+        ImGui::End();
+        ImGui::Render();
+        return edit;
+    };
+    panel(); panel();
+    ImGui::ActivateItemByID(ImGui::FindWindowByName("States")->GetID("Create state machine"));
+    const auto create = panel();
+    if (!create) throw std::runtime_error("Could not create a state machine from active layers");
+    AnimationEdit machineEdit {*create};
+    SceneHistory history;
+    if (!machineEdit.apply(level, id, true, error)) throw std::runtime_error(error);
+    history.record(history.target(id), "Machine", 0, machineEdit);
+    panel(); panel();
+    ImGui::DestroyContext();
+    if (!history.replay(level, false, id, error) || animation->machineEnabled() || Serializer::write(*animation) != saved ||
+        !history.replay(level, true, id, error) || animation->currentState() != 0)
+        throw std::runtime_error("Animation graph creation did not round trip through scene history");
+    const auto graph = animation->resource().state_machine;
+    const auto authored = Serializer::write(*animation);
+    if (graph.states.size() != 2 || graph.transitions.size() != 2 || animation->setParameter("unknown", 1.f) ||
+        animation->setParameter("active", std::numeric_limits<float>::infinity()))
+        throw std::runtime_error("Invalid state parameter changed playback");
+    const auto& behavior = BehaviorRegistry::instance();
+    const auto* action = behavior.action("set_animation_parameter");
+    Json::object flags;
+    if (!action || !action->run(behavior.presets()["actions"]["set_animation_parameter"], {level, *object, BehaviorEvent{}}, flags))
+        throw std::runtime_error("Behavior did not set the animation parameter");
+    animation->tick(.075f);
+    const auto& layers = animation->layers();
+    const auto x = Matrix4x4(animation->getResult().node[0].transform).m_mat[0][3];
+    if (animation->currentState() != 1 || animation->previousState() != 0 || std::abs(layers[1].gain - .5f) > .0001f ||
+        std::abs(x - (layers[0].phase + layers[1].phase)) > .0001f)
+        throw std::runtime_error("State transition did not crossfade both sampled joint positions");
+    animation->setPaused(true);
+    animation->tick(1.f);
+    if (animation->transitionProgress() != .5f) throw std::runtime_error("Paused transition advanced");
+    animation->setPaused(false);
+    animation->tick(.075f);
+    if (animation->previousState() != -1 || layers[1].gain != 1 || Serializer::write(*animation) != authored)
+        throw std::runtime_error("Transition did not finish or changed authored data");
+    auto invalid = graph;
+    invalid.transitions.front().to = 17;
+    if (animation->setMachine(invalid, error) || animation->currentState() != 1 || error.empty())
+        throw std::runtime_error("Invalid transition replaced a running state machine");
+    invalid = graph;
+    invalid.states[0].layer = 2;
+    if (animation->setMachine(invalid, error)) throw std::runtime_error("Unused layer accepted as an active state");
+    invalid = graph;
+    invalid.states[1].name = invalid.states[0].name;
+    if (animation->setMachine(invalid, error)) throw std::runtime_error("Duplicate state accepted");
+    AnimationComponent roundtrip;
+    Serializer::read(authored, roundtrip);
+    roundtrip.postLoadResource({});
+    if (roundtrip.currentState() != 0 || roundtrip.parameter("active") != 0 || !(roundtrip.resource().state_machine == graph))
+        throw std::runtime_error("Animation graph did not reload independently of play state");
+    auto instant = graph;
+    instant.transitions.front() = {0, 1, "time", ">=", .25f, 0.f};
+    if (!roundtrip.setMachine(instant, error)) throw std::runtime_error(error);
+    roundtrip.tick(.125f);
+    if (roundtrip.currentState() != 0) throw std::runtime_error("Exit before minimum state time");
+    roundtrip.tick(.125f);
+    if (roundtrip.currentState() != 1 || roundtrip.previousState() != -1 || roundtrip.layers()[1].gain != 1.f)
+        throw std::runtime_error("Zero-duration transition did not cut on the threshold");
     auto missing = k_invalid_gobject_id;
     if (drag.apply(level, missing, true, error) || error.empty())
         throw std::runtime_error("Animation replay accepted a missing target");

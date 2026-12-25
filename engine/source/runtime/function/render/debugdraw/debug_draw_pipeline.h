@@ -33,6 +33,10 @@ namespace Piccolo
         _debug_draw_pipeline_type_line_no_depth_test,
         _debug_draw_pipeline_type_triangle_no_depth_test,
         _debug_draw_pipeline_type_count,
+        // Embedded in the camera's final color subpass, not standalone overlays.
+        _debug_draw_collision_depth,
+        _debug_draw_collision_faces,
+        _debug_draw_collision_edges,
     };
 
     class DebugDrawPipeline

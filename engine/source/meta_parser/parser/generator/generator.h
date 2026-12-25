@@ -3,6 +3,8 @@
 
 #include <functional>
 #include <string>
+struct Field;
+
 namespace Generator
 {
     class GeneratorInterface
@@ -24,6 +26,7 @@ namespace Generator
         virtual void genClassRenderData(std::shared_ptr<Class> class_temp, Mustache::data& class_def);
         virtual void genClassFieldRenderData(std::shared_ptr<Class> class_temp, Mustache::data& feild_defs);
         virtual void genClassMethodRenderData(std::shared_ptr<Class> class_temp, Mustache::data& method_defs);
+        void genFieldDescriptorRenderData(const Field& field, Mustache::data& filed_define);
 
         virtual std::string processFileName(std::string path) = 0;
 

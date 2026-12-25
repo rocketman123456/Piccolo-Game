@@ -11,6 +11,7 @@ namespace Piccolo
 {
     struct ComponentMeta;
     struct LevelMaterials;
+    class AnimationComponentRes;
 
     // An entity handle for scripts, the inspector and serialized object metadata.
     // Component data belongs exclusively to the level's registry.
@@ -25,8 +26,12 @@ namespace Piccolo
         GObjectID          getID() const { return entt::to_integral(m_entity); }
         const std::string& getName() const { return m_name; }
         const std::string& getDefinition() const { return m_definition_url; }
+        void refreshInheritedAnimation(const AnimationComponentRes& resource);
 
         void       save(ObjectInstanceRes& output) const;
+        // Instance entry, or null for unmodified inheritance / absence.
+        Json componentOverride(const std::string& type) const;
+        bool definitionHas(const std::string& type) const;
         Component* findComponent(const std::string& type) const;
         bool       hasComponent(const std::string& type) const { return findComponent(type) != nullptr; }
         std::vector<Reflection::ReflectionPtr<Component>> getComponents() const;
@@ -63,7 +68,9 @@ namespace Piccolo
             const ComponentMeta* meta;
             bool                 inherited;
             Json                 initial;
+            Json                 source; // Definition context, including for suppressed or wholly replaced components.
         };
+        Json overrideOf(const Binding& binding, entt::registry& registry) const;
         std::weak_ptr<entt::registry> m_registry;
         entt::entity                  m_entity;
         std::string                   m_name;

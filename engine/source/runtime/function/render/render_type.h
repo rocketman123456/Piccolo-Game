@@ -2,6 +2,7 @@
 
 #include "runtime/core/base/hash.h"
 #include "runtime/function/render/interface/rhi_format.h"
+#include "runtime/resource/res_type/data/material.h"
 
 #include <cstdint>
 #include <cstdlib>
@@ -106,6 +107,8 @@ namespace Piccolo
         std::string m_normal_file;
         std::string m_occlusion_file;
         std::string m_emissive_file;
+        MaterialFactors m_factors;
+        bool m_blend {false};
 
         bool operator==(const MaterialSourceDesc& rhs) const
         {
@@ -113,18 +116,21 @@ namespace Piccolo
                    m_metallic_roughness_file == rhs.m_metallic_roughness_file &&
                    m_normal_file == rhs.m_normal_file &&
                    m_occlusion_file == rhs.m_occlusion_file &&
-                   m_emissive_file == rhs.m_emissive_file;
+                   m_emissive_file == rhs.m_emissive_file && m_factors == rhs.m_factors && m_blend == rhs.m_blend;
         }
 
         size_t getHashValue() const
         {
             size_t hash = 0;
-            hash_combine(hash,
-                         m_base_color_file,
-                         m_metallic_roughness_file,
-                         m_normal_file,
-                         m_occlusion_file,
-                         m_emissive_file);
+            hash_combine(hash, m_base_color_file);
+            hash_combine(hash, m_metallic_roughness_file);
+            hash_combine(hash, m_normal_file);
+            hash_combine(hash, m_occlusion_file);
+            hash_combine(hash, m_emissive_file);
+            const auto& c = m_factors.m_base_color_factor;
+            const auto& e = m_factors.m_emissive_factor;
+            hash_combine(hash, c.x, c.y, c.z, c.w, e.x, e.y, e.z, m_blend, m_factors.m_normal_scale,
+                         m_factors.m_occlusion_strength, m_factors.m_metallic_factor, m_factors.m_roughness_factor);
             return hash;
         }
     };

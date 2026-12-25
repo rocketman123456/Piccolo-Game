@@ -1,0 +1,19 @@
+{
+  "schema": {
+    "categories": {"label":"物品分类","fields":[
+      {"key":"name","label":"名称","type":"text","required":true}
+    ]},
+    "items": {"label":"物品","fields":[
+      {"key":"name","label":"名称","type":"text","required":true},
+      {"key":"category","label":"分类","type":"ref","table":"categories","required":true},
+      {"key":"price","label":"单价","type":"integer","min":0,"max":99999,"required":true},
+      {"key":"icon","label":"图标","type":"asset","asset_type":"Texture"},
+      {"key":"stackable","label":"可堆叠","type":"bool"}
+    ]}
+  },
+  "categories": {"supply":{"name":"补给品"},"key":{"name":"关键物品"}},
+  "items": {
+    "water":{"name":"饮用水","category":"supply","price":100,"stackable":true},
+    "station_key":{"name":"车站钥匙","category":"key","price":0,"stackable":false}
+  }
+}

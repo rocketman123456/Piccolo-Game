@@ -40,8 +40,10 @@ namespace Piccolo
 
     void InteractionSystem::resetDoors()
     {
+        ++m_session;
         for (auto& binding : m_doors)
         {
+            binding.requested=false;
             binding.driver = binding.triggers.front();
             if (auto target = m_triggers[binding.driver].target.lock())
             {
@@ -168,6 +170,15 @@ namespace Piccolo
         return trigger.active(alternate, trigger.target.lock());
     }
 
+    void InteractionSystem::requestPassage(const Vector3& foot)
+    {
+        for (auto& binding:m_doors)
+        {
+            const auto& config=m_triggers[binding.driver].config;
+            if ((foot-config.m_center).squaredLength()<config.m_radius*config.m_radius) binding.requested=true;
+        }
+    }
+
     void InteractionSystem::tick(const Vector3& player, bool pressed, float dt, bool alternate)
     {
         Trigger* nearest = nullptr;
@@ -213,7 +224,9 @@ namespace Piccolo
                 continue;
             // All active sides guard the doorway. Keep the opening side's travel
             // and timing even when the player closes the door from the other side.
-            bool   occupied = false;
+            const bool passage=binding.requested;
+            binding.requested=false;
+            bool   occupied = passage;
             size_t focus    = m_triggers.size();
             bool   active   = false;
             for (size_t index : binding.triggers)
@@ -242,7 +255,7 @@ namespace Piccolo
                     binding.driver = focus;
             }
             const auto& motion = m_triggers[binding.driver].config;
-            if (door->update(motion, *transform, occupied, activate, dt))
+            if (door->update(motion, *transform, occupied, activate || (passage && !door->open()), dt))
             {
                 const auto& source = activate ? nearest->config : motion;
                 m_events.push_back({door->open() ? InteractionEvent::Kind::Opening : InteractionEvent::Kind::Closing,

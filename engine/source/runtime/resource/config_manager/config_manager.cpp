@@ -1,6 +1,7 @@
 #include "runtime/resource/config_manager/config_manager.h"
 
-#include "runtime/engine.h"
+#include <map>
+#include <utility>
 
 #include <filesystem>
 #include <fstream>
@@ -10,60 +11,38 @@ namespace Piccolo
 {
     void ConfigManager::initialize(const std::filesystem::path& config_file_path)
     {
-        // read configs
-        std::ifstream config_file(config_file_path);
-        std::string   config_line;
-        while (std::getline(config_file, config_line))
+        // Resolve roots after parsing: paths in a project file need not follow BinaryRootFolder.
+        std::ifstream input(config_file_path);
+        std::map<std::string, std::string, std::less<>> values;
+        for (std::string line; std::getline(input, line);)
         {
-            size_t seperate_pos = config_line.find_first_of('=');
-            if (seperate_pos > 0 && seperate_pos < (config_line.length() - 1))
-            {
-                std::string name  = config_line.substr(0, seperate_pos);
-                std::string value = config_line.substr(seperate_pos + 1, config_line.length() - seperate_pos - 1);
-                if (name == "BinaryRootFolder")
-                {
-                    m_root_folder = config_file_path.parent_path() / value;
-                }
-                else if (name == "AssetFolder")
-                {
-                    m_asset_folder = m_root_folder / value;
-                }
-                else if (name == "SchemaFolder")
-                {
-                    m_schema_folder = m_root_folder / value;
-                }
-                else if (name == "DefaultWorld")
-                {
-                    m_default_world_url = value;
-                }
-                else if (name == "BigIconFile")
-                {
-                    m_editor_big_icon_path = m_root_folder / value;
-                }
-                else if (name == "SmallIconFile")
-                {
-                    m_editor_small_icon_path = m_root_folder / value;
-                }
-                else if (name == "FontFile")
-                {
-                    m_editor_font_path = m_root_folder / value;
-                }
-                else if (name == "GlobalRenderingRes")
-                {
-                    m_global_rendering_res_url = value;
-                }
-                else if (name == "GlobalParticleRes")
-                {
-                    m_global_particle_res_url = value;
-                }
-#ifdef ENABLE_PHYSICS_DEBUG_RENDERER
-                else if (name == "JoltAssetFolder")
-                {
-                    m_jolt_physics_asset_folder = m_root_folder / value;
-                }
-#endif
-            }
+            if (!line.empty() && line.back() == '\r')
+                line.pop_back();
+            const auto split = line.find('=');
+            if (split != std::string::npos && split && split + 1 < line.size())
+                values.insert_or_assign(line.substr(0, split), line.substr(split + 1));
         }
+
+        *this = ConfigManager {};
+        if (auto root = values.find("BinaryRootFolder"); root != values.end())
+            m_root_folder = config_file_path.parent_path() / root->second;
+        const std::pair<const char*, std::filesystem::path*> paths[] = {
+            {"AssetFolder", &m_asset_folder}, {"SchemaFolder", &m_schema_folder},
+            {"BigIconFile", &m_editor_big_icon_path}, {"SmallIconFile", &m_editor_small_icon_path},
+            {"FontFile", &m_editor_font_path},
+#ifdef ENABLE_PHYSICS_DEBUG_RENDERER
+            {"JoltAssetFolder", &m_jolt_physics_asset_folder},
+#endif
+        };
+        for (const auto& [key, target] : paths)
+            if (auto it = values.find(key); it != values.end())
+                *target = m_root_folder / it->second;
+        const std::pair<const char*, std::string*> urls[] = {
+            {"DefaultWorld", &m_default_world_url}, {"GlobalRenderingRes", &m_global_rendering_res_url},
+            {"GlobalParticleRes", &m_global_particle_res_url}, {"ProjectSettings", &m_project_settings_url}};
+        for (const auto& [key, target] : urls)
+            if (auto it = values.find(key); it != values.end())
+                *target = std::move(it->second);
     }
 
     const std::filesystem::path& ConfigManager::getRootFolder() const { return m_root_folder; }

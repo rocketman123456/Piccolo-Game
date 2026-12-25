@@ -3,6 +3,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -79,6 +80,7 @@ namespace Piccolo
         class MethodAccessor;
         class ArrayAccessor;
         class ReflectionInstance;
+        struct FieldDescriptor;
     } // namespace Reflection
     typedef std::function<void(void*, void*)>      SetFuncion;
     typedef std::function<void*(void*)>            GetFuncion;
@@ -88,20 +90,56 @@ namespace Piccolo
     typedef std::function<int(void*)>              GetSizeFunc;
     typedef std::function<bool()>                  GetBoolFunc;
     typedef std::function<void(void*)>             InvokeFunction;
+    typedef std::function<const Reflection::FieldDescriptor*()> GetFieldDescriptorFunc;
 
     typedef std::function<void*(const Json&)>                           ConstructorWithJson;
     typedef std::function<Json(void*)>                                  WriteJsonByName;
     typedef std::function<int(Reflection::ReflectionInstance*&, void*)> GetBaseClassReflectionInstanceListFunc;
     using GetPointee = Reflection::ReflectionInstance (*)(void*);
 
-    typedef std::tuple<SetFuncion, GetFuncion, GetNameFuncion, GetNameFuncion, GetNameFuncion, GetBoolFunc, GetPointee>
+    typedef std::tuple<SetFuncion,
+                       GetFuncion,
+                       GetNameFuncion,
+                       GetNameFuncion,
+                       GetNameFuncion,
+                       GetBoolFunc,
+                       GetPointee,
+                       GetFieldDescriptorFunc>
                                                        FieldFunctionTuple;
     typedef std::tuple<GetNameFuncion, InvokeFunction> MethodFunctionTuple;
     typedef std::tuple<GetBaseClassReflectionInstanceListFunc, ConstructorWithJson, WriteJsonByName> ClassFunctionTuple;
-    typedef std::tuple<SetArrayFunc, GetArrayFunc, GetSizeFunc, GetNameFuncion, GetNameFuncion>      ArrayFunctionTuple;
+    using SnapshotArray = Json (*)(const void*);
+    using ReplaceArray = bool (*)(void*, const Json&, const std::function<bool()>&);
+    using ArrayFunctionTuple = std::tuple<SetArrayFunc, GetArrayFunc, GetSizeFunc, GetNameFuncion, GetNameFuncion,
+                                          SnapshotArray, ReplaceArray>;
 
     namespace Reflection
     {
+        // Annotation-derived presentation and validation metadata for a reflected field.
+        // All const char* members are empty strings (never null) when not annotated.
+        struct FieldDescriptor
+        {
+            const char*        label     {""};
+            const char*        category  {""};
+            const char*        unit      {""};
+            const char*        widget    {""};
+            const char*        assetType {""};
+            const char*        apply     {""};
+            const char*        options   {""}; // NUL-separated labels with a final empty item.
+            float              step      {0.f};
+            std::optional<float> min     {};
+            std::optional<float> max     {};
+            bool               readOnly  {false};
+            bool               exclusive {false};
+
+            // Range check shared by editors and serialization-time validation.
+            bool accepts(float value) const
+            {
+                return (!min || (exclusive ? value > *min : value >= *min)) &&
+                       (!max || (exclusive ? value < *max : value <= *max));
+            }
+        };
+
         class TypeMetaRegisterinterface
         {
         public:
@@ -184,6 +222,10 @@ namespace Piccolo
             bool        isReflectionPtr() const;
             ReflectionInstance getPointee(void* instance) const;
 
+            // Stable annotation-derived metadata; the default descriptor is returned
+            // when a field was registered without descriptor data (e.g. hand-written).
+            const FieldDescriptor& descriptor() const;
+
         private:
             FieldAccessor(FieldFunctionTuple* functions);
 
@@ -223,6 +265,12 @@ namespace Piccolo
 
             void* get(int index, void* instance) const;
             int   getSize(void* instance) const;
+            bool editable() const { return m_func && std::get<5>(*m_func); }
+            Json snapshot(const void* instance) const { return std::get<5>(*m_func)(instance); }
+            bool replace(void* instance, const Json& next, const std::function<bool()>& apply) const
+            {
+                return std::get<6>(*m_func)(instance, next, apply);
+            }
 
         private:
             ArrayAccessor(ArrayFunctionTuple* array_func);

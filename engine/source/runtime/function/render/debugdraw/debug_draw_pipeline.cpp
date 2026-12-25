@@ -285,6 +285,27 @@ namespace Piccolo
             depth_stencil_create_info.depthTestEnable = RHI_FALSE;
         }
 
+        else if (m_pipeline_type == _debug_draw_collision_depth)
+        {
+            input_assembly_create_info.topology = RHI_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+            color_blend_attachment_state.colorWriteMask = 0;
+            color_blend_attachment_state.blendEnable = RHI_FALSE;
+        }
+        else if (m_pipeline_type == _debug_draw_collision_faces)
+        {
+            input_assembly_create_info.topology = RHI_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+            depth_stencil_create_info.depthWriteEnable = RHI_FALSE;
+            depth_stencil_create_info.depthCompareOp = RHI_COMPARE_OP_EQUAL;
+        }
+        else if (m_pipeline_type == _debug_draw_collision_edges)
+        {
+            input_assembly_create_info.topology = RHI_PRIMITIVE_TOPOLOGY_LINE_LIST;
+            depth_stencil_create_info.depthWriteEnable = RHI_FALSE;
+            depth_stencil_create_info.depthCompareOp = RHI_COMPARE_OP_LESS_OR_EQUAL;
+            rasterization_state_create_info.depthBiasEnable = RHI_TRUE;
+            rasterization_state_create_info.depthBiasConstantFactor = -2.f;
+            rasterization_state_create_info.depthBiasSlopeFactor = -1.f;
+        }
         if (m_rhi->createGraphicsPipelines(
             RHI_NULL_HANDLE, 1, &pipelineInfo, m_render_pipelines[0].pipeline) !=
             RHI_SUCCESS)

@@ -44,7 +44,7 @@ namespace Piccolo
 
     public:
         std::vector<RigidBodyShape> m_shapes;
-        float                       m_inverse_mass;
-        int                         m_actor_type;
+        float                       m_inverse_mass {0.f};
+        int                         m_actor_type {0};
     };
 } // namespace Piccolo

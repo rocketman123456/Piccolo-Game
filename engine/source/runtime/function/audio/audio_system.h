@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -24,7 +25,7 @@ namespace Piccolo
 
         // Returns zero on failure. A position enables 3D attenuation in world units.
         SoundID play(const std::string& asset_url, bool loop = false, float volume = 1.f,
-                     std::optional<Vector3> position = std::nullopt);
+                     std::optional<Vector3> position = std::nullopt, float pitch = 1.f);
         void stop(SoundID id);
         void stopAll();
         void clear();
@@ -36,6 +37,7 @@ namespace Piccolo
         bool isPlaying(SoundID id) const;
         bool isInitialized() const;
         std::size_t soundCount() const;
+        void visitActiveSources(const std::function<void(const Vector3&)>& visit) const;
 
         // Offline only. Write two interleaved float samples per frame at 48 kHz.
         bool mix(float* interleaved_stereo, std::uint32_t frames);

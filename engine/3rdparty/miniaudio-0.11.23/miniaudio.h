@@ -50637,7 +50637,7 @@ static /*__attribute__((noinline))*/ ma_result ma_gainer_process_pcm_frames_inte
     if (pGainer->t >= pGainer->config.smoothTimeInFrames) {
         interpolatedFrameCount = 0;
     } else {
-        interpolatedFrameCount = pGainer->t - pGainer->config.smoothTimeInFrames;
+        interpolatedFrameCount = pGainer->config.smoothTimeInFrames - pGainer->t;
         if (interpolatedFrameCount > frameCount) {
             interpolatedFrameCount = frameCount;
         }
@@ -50834,8 +50834,11 @@ static /*__attribute__((noinline))*/ ma_result ma_gainer_process_pcm_frames_inte
 
         /* Adjust our arguments so the next part can work normally. */
         frameCount -= interpolatedFrameCount;
-        pFramesOut  = ma_offset_ptr(pFramesOut, interpolatedFrameCount * sizeof(float));
-        pFramesIn   = ma_offset_ptr(pFramesIn,  interpolatedFrameCount * sizeof(float));
+        if (pFramesOut != NULL && pFramesIn != NULL) {
+            const ma_uint64 offset = interpolatedFrameCount * pGainer->config.channels * sizeof(float);
+            pFramesOut = ma_offset_ptr(pFramesOut, offset);
+            pFramesIn  = ma_offset_ptr(pFramesIn,  offset);
+        }
     }
 
     /* All we need to do here is apply the new gains using an optimized path. */

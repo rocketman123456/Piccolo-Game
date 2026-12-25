@@ -13,8 +13,13 @@ public:
 
     std::string source_file;
 
-private:
+    // Descriptor lookup for reflected fields. Values keep their annotation quotes;
+    // bare flags return an empty string.
+    const std::string& descriptor(const std::string& key) const;
+
+    // True when the annotation carries the flag, with or without a value.
     bool has(const std::string& key) const { return m_flags.count(key) != 0; }
 
-    std::unordered_set<std::string> m_flags;
+private:
+    std::unordered_map<std::string, std::string> m_flags;
 };

@@ -8,6 +8,8 @@
 #include "runtime/engine.h"
 #include "runtime/function/character/character.h"
 #include "runtime/function/framework/object/object.h"
+#include "runtime/function/framework/object/prefab_patch.h"
+#include "runtime/function/framework/object/prefab_definition.h"
 #include "runtime/function/particle/particle_manager.h"
 #include "runtime/function/physics/physics_manager.h"
 #include "runtime/function/physics/physics_scene.h"
@@ -101,8 +103,12 @@ namespace Piccolo
         if (index > m_object_ids.size())
             return k_invalid_gobject_id;
         Json definition;
-        if (!g_runtime_global_context.m_asset_manager->loadJson(instance.m_definition, definition))
+        std::string error;
+        if (!loadPrefab(*g_runtime_global_context.m_asset_manager, instance.m_definition, definition, error))
+        {
+            LOG_ERROR("{}", error);
             return k_invalid_gobject_id;
+        }
         auto object = stageObject(instance, index, definition);
         if (!object)
             return k_invalid_gobject_id;
@@ -145,8 +151,10 @@ namespace Piccolo
             for (const auto& instance : level_res.m_objects)
             {
                 auto [it, inserted] = definitions.try_emplace(instance.m_definition);
-                if (inserted && !g_runtime_global_context.m_asset_manager->loadJson(instance.m_definition, it->second))
+                std::string error;
+                if (inserted && !loadPrefab(*g_runtime_global_context.m_asset_manager, instance.m_definition, it->second, error))
                 {
+                    LOG_ERROR("{}", error);
                     clear();
                     return false;
                 }
@@ -175,6 +183,12 @@ namespace Piccolo
                      !target->second->tryGetComponent(DoorComponent) && !(script && script->hasScriptFile()))
             {
                 // A legacy door is inherited from its trigger, including in the inspector.
+                if (target->second->definitionHas("DoorComponent"))
+                {
+                    LOG_ERROR("Suppressed door is required by trigger {}", config.m_target);
+                    valid = false;
+                    continue;
+                }
                 if (const auto* door = ComponentMeta::find("DoorComponent"))
                     target->second->bindComponent(*door, Json::object {}, true);
                 else
@@ -380,6 +394,220 @@ namespace Piccolo
             if (const auto* record = m_registry->try_get<ObjectRecord>(entity))
                 return record->second;
         return {};
+    }
+
+    bool Level::setComponentOverride(GObjectID id, const std::string& type, const Json& entry, std::string& error)
+    {
+        auto object = getGObjectByID(id).lock();
+        const auto* meta = ComponentMeta::find(type);
+        if (!object || !meta || !g_is_editor_mode || m_playing)
+        {
+            error = "Component editing requires a live edit-mode object and a registered type";
+            return false;
+        }
+        const auto& bindings = object->m_bindings;
+        auto slot = std::find_if(bindings.begin(), bindings.end(), [meta](const auto& b) { return b.meta == meta; });
+        const Json source = slot == bindings.end() ? Json() : slot->source;
+        return replaceComponent(object, *meta, source, entry, error);
+    }
+
+    bool Level::replaceComponent(const std::shared_ptr<GObject>& object, const ComponentMeta& componentMeta,
+                                 const Json& source, const Json& entry, std::string& error)
+    {
+        const auto* meta = &componentMeta;
+        const std::string type = meta->name;
+        const auto entity = object->entity();
+        const auto id = object->getID();
+        auto& bindings = object->m_bindings;
+        auto slot = std::find_if(bindings.begin(), bindings.end(), [meta](const auto& b) { return b.meta == meta; });
+        const bool inherit = !source.is_null() && !entry["$context"].is_object();
+        const bool present = !PrefabPatch::removed(entry) && (!entry.is_null() || !source.is_null());
+        const auto kind = meta->type;
+        const bool transform = kind == entt::type_hash<TransformComponent>::value();
+        if ((present && meta->requires_transform && !m_registry->all_of<TransformComponent>(entity)) ||
+            (!present && transform && (std::any_of(bindings.begin(), bindings.end(), [&](const auto& b) {
+                return b.meta->requires_transform && b.meta->get(*m_registry, entity);
+            }) || !canDeleteGObject(id))) ||
+            (!present && (kind == entt::type_hash<DoorComponent>::value() || kind == entt::type_hash<LuaComponent>::value()) &&
+             m_interactions.references(object)) ||
+            (present && kind == entt::type_hash<DoorComponent>::value() && !object->hasComponent(type) &&
+             m_interactions.references(object)))
+        {
+            error = "Component is required by this object's composition, character or interaction";
+            return false;
+        }
+        Json context, baseline;
+        try
+        {
+            PrefabPatch::validateEntry(entry, type, !source.is_null());
+            if (present)
+            {
+                context = inherit ? source : entry["$context"];
+                if (entry["$edit"].is_array())
+                {
+                    baseline = meta->normalize(source, false);
+                    context = PrefabPatch::apply(baseline, entry["$edit"]);
+                }
+                // Verify before retiring the old component, its physics body or renderer submissions.
+                meta->normalize(context, true);
+            }
+        }
+        catch (const SerializationError& e) { error = type + ": " + e.what(); return false; }
+
+        auto* previous = meta->get(*m_registry, entity);
+        const auto* oldLayer = m_registry->try_get<WorldLayerComponent>(entity);
+        if (oldLayer)
+        {
+            auto it = std::find_if(m_layer_bindings.begin(), m_layer_bindings.end(), [oldLayer](const auto& b) { return b.layer == oldLayer; });
+            if (it != m_layer_bindings.end())
+            {
+                if (!present && kind == entt::type_hash<WorldLayerComponent>::value())
+                {
+                    if (it->audio) it->audio->setEnabled(true);
+                    if (it->mesh) it->mesh->setVisible(true);
+                    if (it->body) it->body->setEnabled(true, it->pose->getTransformConst());
+                }
+                m_layer_bindings.erase(it);
+            }
+        }
+        const bool wasPresent = previous != nullptr;
+        const bool light = kind == entt::type_hash<PointLightComponent>::value();
+        if (previous)
+        {
+            if (light) m_point_light_entities.erase(std::find(m_point_light_entities.begin(), m_point_light_entities.end(), entity));
+            if (kind == entt::type_hash<MeshComponent>::value() && !present && g_runtime_global_context.m_render_system)
+                g_runtime_global_context.m_render_system->getSwapContext().getLogicSwapData().addDeleteGameObject(GameObjectDesc {id});
+            if (kind == entt::type_hash<ParticleComponent>::value()) static_cast<ParticleComponent*>(previous)->removeEmitter();
+            if (kind == entt::type_hash<RigidBodyComponent>::value())
+                static_cast<RigidBodyComponent*>(previous)->setEnabled(false, object->tryGetComponent(TransformComponent)->getTransformConst());
+            meta->remove(*m_registry, entity);
+        }
+        if (present)
+        {
+            auto& component = meta->emplace(*m_registry, entity, context);
+            component.postLoadResource(object);
+            if (kind == entt::type_hash<MeshComponent>::value() && g_runtime_global_context.m_render_system &&
+                (!oldLayer || oldLayer->m_alternate == m_alternate))
+                g_runtime_global_context.m_render_system->getSwapContext().getLogicSwapData().cancelGameObjectDeletion(id);
+            if (inherit && baseline.is_null()) baseline = Reflection::TypeMeta::writeByName(type, dynamic_cast<void*>(&component));
+            if (light)
+            {
+                const auto pos = std::find(m_object_ids.begin(), m_object_ids.end(), id);
+                const auto following = std::count_if(pos + 1, m_object_ids.end(), [&](auto later) {
+                    return m_registry->all_of<PointLightComponent>(static_cast<entt::entity>(later));
+                });
+                m_point_light_entities.insert(m_point_light_entities.end() - following, entity);
+            }
+        }
+        if (present || !source.is_null())
+        {
+            GObject::Binding next {meta, inherit, std::move(baseline), source};
+            if (slot == bindings.end()) bindings.push_back(std::move(next));
+            else *slot = std::move(next);
+        }
+        else if (slot != bindings.end()) bindings.erase(slot);
+
+        if (transform || kind == entt::type_hash<AnimationComponent>::value())
+            if (auto* mesh = m_registry->try_get<MeshComponent>(entity)) mesh->bindMeshes(object, nullptr);
+        if (transform && present && wasPresent)
+            if (auto* particle = object->tryGetComponent(ParticleComponent))
+            {
+                particle->removeEmitter();
+                particle->postLoadResource(object);
+            }
+        if (present && transform && wasPresent)
+            if (auto* body = object->tryGetComponent(RigidBodyComponent))
+                body->updateGlobalTransform(object->tryGetComponent(TransformComponent)->getTransformConst(), true);
+        if (present && (transform || kind == entt::type_hash<DoorComponent>::value()) && m_interactions.references(object))
+            if (auto* door = object->tryGetComponent(DoorComponent)) door->bind(object->tryGetComponent(TransformComponent)->getPosition());
+        if (transform && present && m_current_active_character && m_current_active_character->getObjectID() == id)
+            m_current_active_character->setObject(object);
+        if (auto* layer = m_registry->try_get<WorldLayerComponent>(entity))
+        {
+            auto* body = m_registry->try_get<RigidBodyComponent>(entity);
+            m_layer_bindings.push_back({layer, m_registry->try_get<AudioSourceComponent>(entity),
+                m_registry->try_get<MeshComponent>(entity), body, body ? &m_registry->get<TransformComponent>(entity) : nullptr});
+            syncWorldLayer();
+        }
+        error.clear();
+        return true;
+    }
+    bool Level::refreshObjectDefinition(GObjectID id, const Json& definition, std::string& error)
+    {
+        const auto object = getGObjectByID(id).lock();
+        if (!object || !g_is_editor_mode || m_playing || !definition["components"].is_array())
+        {
+            error = "Cannot reload this object definition";
+            return false;
+        }
+        // Prepare every affected component and dependency before publishing the first change.
+        // Retain whole instance components verbatim, including those whose definition disappeared.
+        struct Change { const ComponentMeta* meta; Json source, entry; int phase; };
+        std::vector<Change> changes;
+        auto staging = std::make_shared<entt::registry>();
+        GObject candidate(staging, staging->create());
+        try
+        {
+            ObjectInstanceRes instance;
+            object->save(instance);
+            std::unordered_map<const ComponentMeta*, Json> sources, entries;
+            for (const auto& item : definition["components"].array_items())
+            {
+                const auto* meta = ComponentMeta::find(item["$typeName"].string_value());
+                if (!meta || !item["$context"].is_object() || !sources.emplace(meta, item["$context"]).second)
+                    throw SerializationError("Invalid or duplicate definition component");
+            }
+            auto& overrides = instance.m_instanced_components;
+            overrides.erase(std::remove_if(overrides.begin(), overrides.end(), [&](const auto& item) {
+                return PrefabPatch::removed(item) && !sources.count(ComponentMeta::find(item["$typeName"].string_value()));
+            }), overrides.end());
+            for (const auto& item : overrides) entries.emplace(ComponentMeta::find(item["$typeName"].string_value()), item);
+            if (!candidate.prepareComponents(instance, definition)) throw SerializationError("Invalid prefab composition");
+            const bool target = m_interactions.references(object);
+            if (target && object->hasComponent("DoorComponent") && !sources.count(ComponentMeta::find("DoorComponent")) &&
+                !entries.count(ComponentMeta::find("DoorComponent")))
+            {
+                // Level triggers introduce an implicit inherited door when the asset has no driver.
+                const auto* door = ComponentMeta::find("DoorComponent");
+                sources.emplace(door, Json::object {});
+                candidate.bindComponent(*door, Json::object {}, true);
+            }
+            if ((!canDeleteGObject(id) && !candidate.hasComponent("TransformComponent")) ||
+                (target && ((object->hasComponent("DoorComponent") != candidate.hasComponent("DoorComponent")) ||
+                            (object->hasComponent("LuaComponent") && !candidate.hasComponent("LuaComponent")))))
+                throw SerializationError("Definition would detach a required character or interaction component");
+            auto plan = [&](const ComponentMeta* meta, const Json& source) {
+                const auto entry = entries.find(meta);
+                const bool present = meta->get(*staging, candidate.entity());
+                const bool transform = meta->type == entt::type_hash<TransformComponent>::value();
+                changes.push_back({meta, source, entry == entries.end() ? Json() : entry->second,
+                    transform ? (present ? 0 : 3) : present ? 2 : 1});
+            };
+            for (const auto& old : object->m_bindings)
+            {
+                const auto found = sources.find(old.meta);
+                const Json source = found == sources.end() ? Json() : found->second;
+                if (source != old.source) plan(old.meta, source);
+                if (found != sources.end()) sources.erase(found);
+            }
+            for (const auto& next : candidate.m_bindings)
+                if (sources.count(next.meta)) plan(next.meta, next.source);
+        }
+        catch (const SerializationError& e) { error = object->getDefinition() + ": " + e.what(); return false; }
+
+        std::stable_sort(changes.begin(), changes.end(), [](const auto& a, const auto& b) { return a.phase < b.phase; });
+        for (const auto& change : changes)
+        {
+            if (change.entry["$context"].is_object())
+            {
+                // A whole override shadows every field, so no runtime resource needs to be recreated.
+                for (auto& binding : object->m_bindings)
+                    if (binding.meta == change.meta) { binding.source = change.source; break; }
+            }
+            else if (!replaceComponent(object, *change.meta, change.source, change.entry, error)) return false;
+        }
+        error.clear();
+        return true;
     }
 
     bool Level::canDeleteGObject(GObjectID go_id) const

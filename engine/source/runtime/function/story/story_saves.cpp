@@ -211,11 +211,11 @@ namespace Piccolo
                 data = Json::object {{"_help", saveGuide()}, {"version", 2}, {"level", level.getLevelResUrl()}, {"story_url", url},
                                      {"story", story.snapshot()}, {"alternate", level.isAlternateLayer()},
                                      {"player", player ? player->getName() : ""}, {"actors", std::move(poses)},
-                                     {"doors", doors}};
+                                     {"doors", doors}, {"door_count", int(doors.object_items().size())}};
                 return true;
             }
 
-            bool stage(const Json& data, StoryRuntime& staged, std::string& error)
+            bool stage(Json& data, StoryRuntime& staged, std::string& error)
             {
                 if (!data["alternate"].is_bool())
                     return fail(error, "alternate：世界层应为 true 或 false");
@@ -232,6 +232,18 @@ namespace Piccolo
                     return fail(error, "actors：包含关卡中不存在的角色");
                 if (!data["story"].is_object())
                     return fail(error, "story：需要剧情存档对象");
+                // A district can add its first interactive doors to a previously doorless map.
+                // Only upgrade the old empty snapshot, never a partial or damaged new one.
+                if (staged.definition()["legacy_no_doors"].bool_value() && !data.object_items().count("door_count") &&
+                    data["doors"].is_object() && data["doors"].object_items().empty())
+                {
+                    auto defaults = level.interactions().snapshotDoors().object_items();
+                    for (auto& [name, door] : defaults)
+                        door = Json::object {{"side",door["side"]},{"open",false},{"blocked",false},{"progress",0},{"idle",0}};
+                    auto upgraded = data.object_items();
+                    upgraded["doors"] = std::move(defaults);
+                    data = std::move(upgraded);
+                }
                 return staged.restore(data["story"], error);
             }
 

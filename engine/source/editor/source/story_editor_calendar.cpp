@@ -114,7 +114,7 @@ namespace Piccolo
             return chosen;
         }
 
-        bool agendaCard(const Json& entry, const Booking& row, const char* behavior, bool selected, bool effective)
+        bool agendaCard(const Json& entry, const Booking& row, const char* behavior, const String& place, bool selected, bool effective)
         {
             const float line = GetTextLineHeightWithSpacing();
             const auto origin = GetCursorScreenPos();
@@ -135,7 +135,7 @@ namespace Piccolo
             text(0, color, times + (row.overnight ? "  昨夜" : "") + (effective ? "  生效" : ""));
             const auto& label = description(entry);
             text(1, GetColorU32(ImGuiCol_Text), (label.empty() ? entry["id"].string_value() : label) + "  ·  " + behavior);
-            String details = entry["place"].string_value();
+            String details = place;
             if (!details.empty()) details += "  ·  ";
             details += has(entry,"special") ? "特殊剧情" : has(entry,"dialogue") ? "专属对话" :
                        entry["silent"].bool_value() ? "不交谈" : "剧情对话";
@@ -168,7 +168,8 @@ namespace Piccolo
         TextColored(ColorConvertU32ToFloat4(special ? warm : accent), "%s  ·  %s  ·  %s", previewTime.c_str()+11,
                     current.is_null() ? "自由漫步" : behaviorName(current),
                     special ? "可触发特殊剧情" : speech.is_object() ? "可交谈" : "不可交谈");
-        if (current.is_object()) TextWrapped("%s  %s", description(current).c_str(), current["place"].string_value().c_str());
+        if (current.is_object()) TextWrapped("%s  %s", description(current).c_str(), current["location"].is_string() ?
+            description(root["locations"][current["location"].string_value()]).c_str() : current["place"].string_value().c_str());
         if (speech.is_object()) TextWrapped("%s", speech["text"].string_value().c_str());
         if (special) Text("确认后进入：%s", speech["next"].string_value().c_str());
         TextDisabled("%s条件 · 不推进剧情", rehearsalConditions ? "试演结束时" : "开局");
@@ -177,7 +178,11 @@ namespace Piccolo
 
     void StoryEditor::Studio::routines()
     {
-        if (residents().empty()) { TextDisabled("请先在人物与图鉴中添加人物。"); return; }
+        if (residents().empty())
+        {
+            TextWrapped("请先在 Window > Story Resources > 人物与图鉴 登记人物。");
+            return;
+        }
         if (previewDirty && (previewTime.empty() || !IsAnyItemActive()))
         {
             Json draft = root;
@@ -194,7 +199,6 @@ namespace Piccolo
         const float width = GetContentRegionAvail().x;
         SetNextItemWidth(std::min(145.f, width * .28f));
         if (select("日程人物", actor, residents(), false)) slot = -1;
-        summary(actor, root["residents"][actor]);
         if (width > 845) SameLine(width - 430);
         const bool prev = Button("上周");
         SameLine();
@@ -206,9 +210,12 @@ namespace Piccolo
             if (start >= 0) previewTime = formatTime(start);
             slot = -1;
         }
-        if (width > 432) SameLine();
-        SetNextItemWidth(168);
-        if (input("预览时间", previewTime)) slot = -1;
+        if (!overview && width > 432) SameLine();
+        if (!overview)
+        {
+            SetNextItemWidth(168);
+            if (input("预览时间", previewTime)) slot = -1;
+        }
         auto instant = parseTime(previewTime);
         if (instant < 0) { TextDisabled("请填写 YYYY-MM-DD HH:MM"); return; }
         int date = static_cast<int>(instant / day), minute = static_cast<int>(instant % day);
@@ -229,6 +236,8 @@ namespace Piccolo
             allRoutines = false;
             slot = -1;
         }
+        if (Checkbox("全员日程与冲突",&overview)) simulate=false;
+        if (overview) {dayOverview(date,minute);return;}
         Scope person(actor.c_str());
         const bool stacked = width < 675;
         const float left = std::clamp(width * .37f, 279.f, 410.f);
@@ -275,6 +284,36 @@ namespace Piccolo
             for (const auto& row : rows)
                 if (active.is_object() && list[row.index]["id"] == active["id"]) slot = row.index;
         }
+        if (TreeNode("复制全天或整周"))
+        {
+            if (copyDate.empty()) copyDate=dateAt(std::min(lastDay,date+1),0).substr(0,10);
+            input("目标日期",copyDate);
+            const auto target=parseTime(copyDate+" 00:00");
+            const bool one=enabledButton("复制当天",target>=0 && target/day!=date);
+            SameLine();
+            const bool week=enabledButton("复制七天",target>=0 && target/day!=date && target/day+6<=lastDay && date+6<=lastDay);
+            if (one || week)
+            {
+                Array result;
+                for (int offset=0;offset<(week?7:1);++offset)
+                    for (auto item:list)
+                    {
+                        if (!RoutineTime(item).startsOn(date+offset)) continue;
+                        const auto stamp=formatTime(target+offset*day).substr(0,10);
+                        put(item,"date",stamp);put(item,"weekdays",{});
+                        String id=item["id"].string_value()+"_"+stamp;
+                        while (std::any_of(list.begin(),list.end(),[&](const Json& row){return row["id"]==id;})) id+="_";
+                        put(item,"id",id);result.push_back(item);
+                    }
+                if (!result.empty())
+                {
+                    result.insert(result.end(),list.begin(),list.end());
+                    commit(std::move(result));
+                    previewTime=formatTime(target+minute);slot=-1;
+                }
+            }
+            TreePop();
+        }
         TextDisabled("%s · # 数字越小越优先", allRoutines ? "全部规则" : "当日安排");
         if (rows.empty()) TextWrapped("暂无安排，默认自由漫步。选择时间后添加时段。");
         int index = 0;
@@ -283,7 +322,8 @@ namespace Piccolo
             Scope id(index++);
             const auto& item = list[row.index];
             const bool in_range = row.start < 0 || (minute >= row.start && minute < row.end);
-            if (agendaCard(item, row, behaviorName(item), slot == row.index,
+            const auto& place = item["location"].is_string() ? description(root["locations"][item["location"].string_value()]) : item["place"].string_value();
+            if (agendaCard(item, row, behaviorName(item), place, slot == row.index,
                            in_range && active.is_object() && active["id"] == item["id"]))
             {
                 slot = row.index;

@@ -18,11 +18,25 @@ namespace Piccolo
         // Asset path, object definition, or empty for the project's default document.
         virtual void openAsset(const std::string& path) = 0;
 
+        bool visible() const { return m_visible; }
+        void requestClose() { m_close_requested = m_visible; }
         virtual bool focused() const = 0;
         virtual bool dirty() const = 0;
         virtual void focusDraft() = 0;
         // A successful publish invalidates the editor's asset listing.
         virtual bool draw(unsigned int dock) = 0;
         virtual const char* publishMessage() const = 0;
+
+    protected:
+        bool m_visible {};
+        bool keepOpen(bool open)
+        {
+            const bool keep = open && !m_close_requested;
+            m_close_requested = false;
+            return keep;
+        }
+
+    private:
+        bool m_close_requested {};
     };
 } // namespace Piccolo

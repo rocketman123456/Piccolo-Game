@@ -31,7 +31,7 @@ namespace Piccolo
         sol::state m_lua_state;
         META(Enable)
         std::string m_lua_script;
-        META(Enable)
+        META(Enable, ReadOnly)
         std::string m_script_file;
         sol::protected_function m_interact;
         sol::protected_function m_footstep;

@@ -11,6 +11,8 @@ namespace Piccolo::Reflection
         constexpr const char* k_unknown_type = "UnknownType";
         constexpr const char* k_unknown      = "Unknown";
 
+        const FieldDescriptor k_default_descriptor {};
+
         std::map<std::string, std::unique_ptr<ClassFunctionTuple>>       class_map;
         std::multimap<std::string, std::unique_ptr<FieldFunctionTuple>>  field_map;
         std::multimap<std::string, std::unique_ptr<MethodFunctionTuple>> method_map;
@@ -166,6 +168,15 @@ namespace Piccolo::Reflection
     const char* FieldAccessor::getFieldTypeName() const { return m_field_type_name; }
     bool FieldAccessor::isArrayType() const { return m_functions && std::get<5>(*m_functions)(); }
     bool FieldAccessor::isReflectionPtr() const { return m_functions && std::get<6>(*m_functions); }
+
+    const FieldDescriptor& FieldAccessor::descriptor() const
+    {
+        if (!m_functions)
+            return k_default_descriptor;
+        const auto& access = std::get<7>(*m_functions);
+        const auto* spec   = access ? access() : nullptr;
+        return spec ? *spec : k_default_descriptor;
+    }
 
     ReflectionInstance FieldAccessor::getPointee(void* instance) const
     {

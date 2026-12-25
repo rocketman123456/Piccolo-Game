@@ -41,7 +41,9 @@ namespace Piccolo
 
     public:
         ~Capsule() override {}
+        META(Apply="Rebuild", Unit="m")
         float m_radius {0.3f};
+        META(Apply="Rebuild", Unit="m")
         float m_half_height {0.7f};
     };
 } // namespace Piccolo

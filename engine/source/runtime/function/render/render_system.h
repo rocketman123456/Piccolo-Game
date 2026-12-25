@@ -1,5 +1,6 @@
 #pragma once
 
+#include "runtime/core/meta/json.h"
 #include "runtime/function/render/render_entity.h"
 #include "runtime/function/render/render_guid_allocator.h"
 #include "runtime/function/render/render_swap_context.h"
@@ -61,6 +62,8 @@ namespace Piccolo
         bool      pointShadowsEnabled() const;
         void      setPointShadowsEnabled(bool enabled);
         PointLightStats pointLightStats() const;
+        Json graphSnapshot() const;
+        void setGraphProfiling(bool enabled);
         bool exportRenderGraph(const std::filesystem::path& path) const;
         bool      directionalShadowsEnabled() const;
         void      setDirectionalShadowsEnabled(bool enabled);
@@ -81,10 +84,14 @@ namespace Piccolo
         void beginMeshPreparation();
         void finishMeshPreparation(bool loaded);
         const AxisAlignedBox& prepareMesh(const MeshSourceDesc& source);
+        bool matchesPalette(const MeshSourceDesc& source, size_t bones) const;
+        void refreshSkinnedMesh(const MeshSourceDesc& source, size_t joints);
+        void refreshStaticMesh(const MeshSourceDesc& source);
+        void refreshTexture(const std::string& path);
 
         void clearForLevelReloading();
         bool applyRenderingProfile(const std::string& url);
-        void setEnvironmentHour(float hour);
+        void setEnvironmentHour(float hour, float sunlight = 1.f, float mist = 1.f);
         void resetEnvironmentHour();
 
     private:
@@ -97,8 +104,12 @@ namespace Piccolo
         {
             AxisAlignedBox bounds;
             RenderMeshData data;
+            // Retained after upload releases the CPU buffers.
+            std::optional<size_t> max_joint;
+            void inspectBindings();
         };
         using MeshCache = std::unordered_map<MeshSourceDesc, PreparedMesh>;
+        void publishMesh(const MeshSourceDesc& source, PreparedMesh mesh);
 
         RENDER_PIPELINE_TYPE     m_render_pipeline_type {RENDER_PIPELINE_TYPE::DEFERRED_PIPELINE};
         RenderSwapContext        m_swap_context;

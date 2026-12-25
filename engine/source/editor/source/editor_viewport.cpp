@@ -11,8 +11,10 @@
 #include "runtime/function/framework/world/world_manager.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/render/render_camera.h"
+#include "runtime/function/render/render_debug_config.h"
 #include "runtime/function/render/render_system.h"
 #include "runtime/function/render/window_system.h"
+#include "runtime/function/ui/world_overlay.h"
 
 #include <algorithm>
 #include <imgui_internal.h>
@@ -53,18 +55,19 @@ namespace Piccolo
                 const float width   = ImGui::GetWindowWidth();
                 const bool  compact = width < 495.f;
                 const auto  mode    = scene->getEditorAxisMode();
-                const auto  button  = [&](Icon icon, EditorAxisMode axis, const char* title, const char* hint) {
-                    if (tool(icon, title, hint, mode == axis && !scene->axisHidden(), compact))
+                const auto button = [&](Icon icon, EditorAxisMode axis, EditorRegistry::Command command) {
+                    const auto& binding = registry[command];
+                    if (tool(icon, binding.label.c_str(), ImGui::GetKeyChordName(binding.key), mode == axis && !scene->axisHidden(), compact))
                         scene->setEditorAxisMode(axis);
                 };
-                button(Icon::Move, EditorAxisMode::TranslateMode, "Move", "Move  (T)");
-                button(Icon::Rotate, EditorAxisMode::RotateMode, "Rotate", "Rotate  (R)");
-                button(Icon::Scale, EditorAxisMode::ScaleMode, "Scale", "Scale  (C)");
+                button(Icon::Move, EditorAxisMode::TranslateMode, EditorRegistry::Translate);
+                button(Icon::Rotate, EditorAxisMode::RotateMode, EditorRegistry::Rotate);
+                button(Icon::Scale, EditorAxisMode::ScaleMode, EditorRegistry::Scale);
                 if (width > 265)
                 {
                     ImGui::Separator();
                     ImGui::BeginDisabled(scene->getSelectedGObject().expired());
-                    if (tool(Icon::Focus, "Frame", "Frame selection  (F)", false, compact))
+                    if (tool(Icon::Focus, "Frame", ImGui::GetKeyChordName(registry[EditorRegistry::Focus].key), false, compact))
                         scene->focusSelection();
                     ImGui::EndDisabled();
                 }
@@ -110,7 +113,8 @@ namespace Piccolo
                 detached ? 0 : local.x * scale.x, detached ? 0 : local.y * scale.y, width * fit, height * fit);
             const auto mouse   = ImGui::GetIO().MousePos;
             const bool hovered = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(start, end);
-            input->handleSceneInput({mouse.x - start.x, mouse.y - start.y}, hovered);
+            const bool picking = g_is_editor_mode && level && m_story_editor.pickingAnchor(level->getStoryUrl());
+            input->handleSceneInput({mouse.x - start.x, mouse.y - start.y}, hovered && !picking);
 
             if (detached)
             {
@@ -121,6 +125,9 @@ namespace Piccolo
                 draw->AddImage(m_scene_texture.id, start, end, uv0, uv1);
             }
             draw->PushClipRect(start, end, true);
+            if (g_runtime_global_context.m_render_debug_config->sound_sources)
+                drawSoundSources(*draw, *g_runtime_global_context.m_audio_system, *render->getRenderCamera(),
+                                 {start.x,start.y}, {area.x,area.y});
             const bool modal = level && !g_is_editor_mode && gameOverlay && gameOverlay(start.x,start.y,area.x,area.y);
             if (level && !g_is_editor_mode && !modal && !level->getInteractionPrompt().empty())
             {
@@ -130,7 +137,14 @@ namespace Piccolo
                 draw->AddRectFilled({x - 15, y - 8}, {x + size.x + 15, y + size.y + 8}, IM_COL32(15, 26, 34, 230), 6);
                 draw->AddText({x, y}, IM_COL32(255, 235, 182, 255), text);
             }
-            if (level && g_is_editor_mode && m_show_triggers)
+            const bool annotations = level && g_is_editor_mode &&
+                g_runtime_global_context.m_render_debug_config->collisions != RenderDebugConfig::Collisions::PhysicsOnly;
+            if (annotations && m_show_navigation && !level->getStoryUrl().empty())
+                m_navigation.draw(level, m_story_editor, scene->getSelectedGObject().lock().get(),
+                                  *scene->getEditorCamera(), start, area);
+            if (picking || (annotations && m_show_navigation))
+                m_story_editor.drawAnchors(*level, *scene->getEditorCamera(), start.x, start.y, area.x, area.y, hovered);
+            if (annotations && m_show_triggers)
             {
                 const auto camera = scene->getEditorCamera();
                 const auto vp     = camera->getPersProjMatrix() * camera->getLookAtMatrix();
@@ -246,6 +260,18 @@ namespace Piccolo
             level->setAlternateLayer(true);
             m_layout        = Layout::Wide;
             m_show_triggers = true;
+            m_show_navigation = true;
+            scene->onGObjectSelected(k_invalid_gobject_id);
+            scene->getEditorCamera()->lookAt({46,-43,96},{46,0,0},Vector3::UNIT_Z);
+        }
+        if (m_smoke_frame == 26 && !level->getStoryUrl().empty())
+        {
+            for (const auto& [id, object] : level->getAllGObjects())
+                if (m_navigation.contains(object->getName()))
+                {
+                    scene->onGObjectSelected(id);
+                    break;
+                }
         }
         if (m_smoke_frame == 26 || m_smoke_frame == 32)
         {
@@ -260,6 +286,7 @@ namespace Piccolo
         if (m_smoke_frame == 33)
         {
             m_layout         = Layout::Default;
+            m_show_navigation = false;
             m_load_pending = true;
         }
         if (m_smoke_frame == 42)

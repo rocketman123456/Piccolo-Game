@@ -19,11 +19,11 @@ namespace Piccolo
     bool                            g_is_editor_mode {false};
     std::unordered_set<std::string> g_editor_tick_component_types {};
 
-    void PiccoloEngine::startEngine(const std::string& config_file_path)
+    void PiccoloEngine::startEngine(const std::string& config_file_path, bool hidden)
     {
         Reflection::TypeMetaRegister::metaRegister();
 
-        g_runtime_global_context.startSystems(config_file_path);
+        g_runtime_global_context.startSystems(config_file_path, hidden);
 
         LOG_INFO("engine start");
     }
@@ -78,22 +78,28 @@ namespace Piccolo
         logicalTick(delta_time);
         calculateFPS(delta_time);
 
+        // Use the incoming view before GPU submission. The third-person boom pivots at ear height.
+        if (auto& audio = g_runtime_global_context.m_audio_system; audio && audio->isInitialized())
+        {
+            auto& render = *g_runtime_global_context.m_render_system;
+            const auto& next = render.getSwapContext().getLogicSwapData().m_camera_swap_data;
+            const auto camera = render.getRenderCamera();
+            const auto view = next && next->m_view_matrix ? *next->m_view_matrix : camera->getViewMatrix();
+            const Vector3 forward(-view[2][0], -view[2][1], -view[2][2]);
+            const Vector3 up(view[1][0], view[1][1], view[1][2]);
+            Vector3 ear = camera->position();
+            if (next && next->m_view_matrix)
+                ear = forward * (view[2][3] + next->m_occlusion.distance) - up * view[1][3] -
+                      forward.crossProduct(up) * view[0][3];
+            audio->tick();
+            audio->setListener(ear, forward, up);
+        }
+
         // single thread
         // exchange data between logic and render contexts
         g_runtime_global_context.m_render_system->swapLogicRenderData();
 
         rendererTick(delta_time);
-
-        // Use the active render view for both the editor and the motor camera.
-        if (auto& audio = g_runtime_global_context.m_audio_system; audio && audio->isInitialized())
-        {
-            const auto camera = g_runtime_global_context.m_render_system->getRenderCamera();
-            const auto view = camera->getViewMatrix();
-            audio->setListener(camera->position(),
-                               {-view[2][0], -view[2][1], -view[2][2]},
-                               {view[1][0], view[1][1], view[1][2]});
-            audio->tick();
-        }
 
 #ifdef ENABLE_PHYSICS_DEBUG_RENDERER
         g_runtime_global_context.m_physics_manager->renderPhysicsWorld(delta_time);

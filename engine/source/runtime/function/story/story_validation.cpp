@@ -1,5 +1,6 @@
 #include "runtime/function/story/story.h"
 #include "runtime/function/story/story_detail.h"
+#include "runtime/function/story/story_asset.h"
 
 #include <utility>
 
@@ -33,9 +34,65 @@ namespace Piccolo
 
             void effects(const Json& value, const std::string& path, bool guard = false, bool schedule = false)
             {
+                if (value.is_null()) return;
+                if (!value.is_object()) {fail(path,"需要条件或效果对象");return;}
                 for (const auto& [key, group] : value.object_items())
                 {
                     const auto p = path + "." + key;
+                    if (key=="use")
+                    {
+                        link(group,p,guard ? "conditions" : "effects");
+                        if ((!guard && value.object_items().size()!=1) || path.rfind("conditions/",0)==0 || path.rfind("effects/",0)==0)
+                            fail(p,"模板不能嵌套，效果引用不能与其他字段混用");
+                        continue;
+                    }
+                    if (guard && (key=="all" || key=="any" || key=="not"))
+                    {
+                        if (key=="not")
+                        {
+                            if (!group.is_object()) fail(p,"需要一个条件");
+                            else effects(group,p,true);
+                        }
+                        else
+                        {
+                            if (group.array_items().empty()) fail(p,"需要非空条件列表");
+                            int i=0;
+                            for (const auto& term:group.array_items())
+                            {
+                                if (!term.is_object()) fail(p,"条件需要对象");
+                                else effects(term,p+"["+std::to_string(i++)+"]",true);
+                            }
+                        }
+                        continue;
+                    }
+                    if (key=="weather") {link(group,p,"climate");continue;}
+                    if (key=="state" && guard) {link(group,p,"states");continue;}
+                    if (key=="time" && guard)
+                    {
+                        if (parseTime(group["start"].string_value(),true)<0 || parseTime(group["end"].string_value(),true)<0)
+                            fail(p,"需要有效起止时间");
+                        if (has(group,"date") && (has(group,"weekdays") || parseTime(group["date"].string_value()+" 00:00")<0))
+                            fail(p,"日期无效或同时设置了日期和星期");
+                        if (has(group,"weekdays") && group["weekdays"].array_items().empty()) fail(p,"至少选择一个星期");
+                        for (const auto& d:group["weekdays"].array_items())
+                            if (!integer(d,1) || d.number_value()>7) fail(p,"星期必须为 1 至 7");
+                        continue;
+                    }
+                    if (key=="money")
+                    {
+                        if (!integer(group,guard?0:std::numeric_limits<int>::min())) fail(p,"金额无效");
+                        continue;
+                    }
+                    if (key=="affection")
+                    {
+                        if (!group.is_object()) fail(p,"请指定人物与好感值");
+                        for (const auto& [id,n]:group.object_items())
+                        {
+                            link(id,p,"profiles");
+                            if (!integer(n,guard?0:-100) || n.number_value()>100) fail(p,"好感值越界");
+                        }
+                        continue;
+                    }
                     if (key == "minutes" && !guard)
                     {
                         if (schedule || !integer(group))
@@ -147,7 +204,9 @@ namespace Piccolo
                     effects(state["effects"], path + "effects");
                     if (id == root["initial"].string_value())
                     {
-                        const auto& entry = state["effects"];
+                        const auto& entry = has(state["effects"],"use") ? root["effects"][state["effects"]["use"].string_value()] : state["effects"];
+                        const auto money=root["world"]["money"].number_value()+entry["money"].number_value();
+                        if (money<0 || money>std::numeric_limits<int>::max()) fail(path,"开局余额越界");
                         if (startTime(root) + entry["minutes"].number_value() >= endTime)
                             fail(path + "effects.minutes", "开局时间超出日历范围");
                         for (const auto& [item, delta] : entry["items"].object_items())
@@ -245,7 +304,7 @@ namespace Piccolo
                     field(slot,p,"when",Json::OBJECT);
                     effects(slot["when"],p+"when",true);
                     const auto& mode = slot["behavior"].string_value();
-                    if (mode != "stay" && mode != "wander" && mode != "home" && mode != "goto" && mode != "patrol")
+                    if (mode != "stay" && mode != "wander" && mode != "home" && mode != "goto" && mode != "patrol" && mode != "sequence")
                         fail(p + "behavior", "未知行为");
                     for (auto key : {"speed","pause"})
                     {
@@ -266,9 +325,80 @@ namespace Piccolo
                 }
             }
 
+            void world()
+            {
+                validateLifeAssets(root,errors);
+                for (const auto* key:{"world","goods","shops","conditions","effects","rules"}) field(root,"",key,Json::OBJECT);
+                const auto& w=root["world"];
+                if (has(w,"weather")) link(w["weather"],"world.weather","climate");
+                else if (has(root,"climate") && !has(root["climate"],"clear")) fail("world.weather","请选择开局天气");
+                if (has(w,"money") && !integer(w["money"])) fail("world.money","余额无效");
+                const auto morning=has(w,"sunrise") ? w["sunrise"].number_value() : 6.;
+                const auto evening=has(w,"sunset") ? w["sunset"].number_value() : 18.5;
+                for (const auto* key:{"sunrise","sunset"}) field(w,"world.",key,Json::NUMBER);
+                if (!(morning>=0 && morning<evening && evening<24)) fail("world","日出日落时间无效");
+                for (const auto& [id,v]:root["profiles"].object_items())
+                    if (has(v,"affection") && (!integer(v["affection"]) || v["affection"].number_value()>100)) fail(id,"好感值无效");
+                for (const auto& [id,v]:root["goods"].object_items())
+                {
+                    link(id,"goods/"+id,"items");
+                    if (!integer(v["price"]) || !identifier(v["label"].string_value())) fail("goods/"+id,"商品价格或名称无效");
+                }
+                for (const auto& [id,v]:root["shops"].object_items())
+                {
+                    const auto at="shops/"+id;
+                    link(v["location"],at,"locations");
+                    if (!identifier(id) || !identifier(v["label"].string_value()) || v["stock"].object_items().empty() ||
+                        parseTime(v["open"].string_value(),true)<0 || parseTime(v["close"].string_value(),true)<0) fail(at,"营业时间、名称或库存无效");
+                    effects(v["when"],at+".when",true);
+                    for (const auto& [item,n]:v["stock"].object_items())
+                    {
+                        link(item,at,"goods");
+                        if (!integer(n)) fail(at,"库存无效");
+                    }
+                }
+                for (const auto* table:{"conditions","effects"})
+                    for (const auto& [id,v]:root[table].object_items())
+                    {
+                        if (!identifier(id) || !v.is_object()) fail(id,"模板无效");
+                        effects(v,std::string(table)+"/"+id,std::string_view(table)=="conditions",true);
+                    }
+                for (const auto& [id,v]:root["rules"].object_items())
+                {
+                    const auto at="rules/"+id;
+                    const auto& type=v["trigger"];
+                    const auto& target=v["target"].string_value();
+                    if (!identifier(id) || !identifier(target)) fail(at,"需要事件 ID 和目标");
+                    if (type=="time")
+                    {
+                        if (parseTime(target,target.size()==5)<0 || has(root["states"][v["next"].string_value()]["effects"],"minutes"))
+                            fail(at,"时间无效或目标状态推进了时间");
+                    }
+                    else if (type=="talk") link(target,at,"residents");
+                    else if (type=="buy") link(target,at,"goods");
+                    else if (type=="enter") link(target,at,"locations");
+                    else if (type!="inspect") fail(at,"触发类型无效");
+                    if (has(v,"once") && v["once"]!="ever" && v["once"]!="day" && v["once"]!="always") fail(at,"触发频率无效");
+                    action(v,at,type=="time");
+                }
+            }
+
             void run()
             {
                 field(root, "", "minimap", Json::STRING);
+                field(root, "", "chatter", Json::ARRAY);
+                size_t index = 0;
+                for (const auto& chat : root["chatter"].array_items())
+                {
+                    const auto path = "chatter[" + std::to_string(index++) + "].";
+                    link(chat["a"], path+"a", "residents");
+                    link(chat["b"], path+"b", "residents");
+                    if (chat["a"] == chat["b"]) fail(path+"b", "请选择两位不同的居民");
+                    const auto& lines = chat["lines"].array_items();
+                    if (lines.size() < 2) fail(path+"lines", "至少需要两句对话");
+                    for (const auto& line : lines)
+                        if (!identifier(line.string_value())) fail(path+"lines", "请填写非空对话");
+                }
                 field(root, "", "residents", Json::OBJECT);
                 for (const auto& [id, resident] : root["residents"].object_items())
                 {
@@ -292,6 +422,7 @@ namespace Piccolo
                         if (!identifier(id) || !identifier(label.string_value()))
                             fail(std::string(key) + "." + id, "请输入非空 ID 和显示名称");
                 }
+                world();
                 states();
                 calendar();
             }

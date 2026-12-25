@@ -134,10 +134,11 @@ namespace Piccolo
                 continue;
             const auto& world = *entity.worldBounds();
             const bool visible = TiledFrustumIntersectBox(view, world);
-            const bool point = !overlay && !m_shadow_lights.empty() && intersectsShadowLight(world);
+            const bool casts_shadow = !overlay && !entity.m_blend;
+            const bool point = casts_shadow && !m_shadow_lights.empty() && intersectsShadowLight(world);
             // The sun's projection already encloses the entire level, including
             // off-screen casters. Do not cull those against the main camera.
-            if ((!sun || overlay) && !point && !visible)
+            if ((!sun || !casts_shadow) && !point && !visible)
                 continue;
 
             RenderMeshNode node {};
@@ -152,13 +153,14 @@ namespace Piccolo
                 node.joint_count            = static_cast<uint32_t>(entity.m_joint_matrices->size());
                 node.joint_matrices         = entity.m_joint_matrices->data();
             }
-            if (sun && !overlay)
+            if (sun && casts_shadow)
                 m_directional_light_visible_mesh_nodes.push_back(node);
             if (point)
                 m_point_lights_visible_mesh_nodes.push_back(node);
             if (visible)
             {
                 node.ref_material = &render_resource->getEntityMaterial(entity);
+                node.blend = entity.m_blend;
                 if (!m_occlusion.objects.empty() && m_occlusion.objects.count(getGObjectIDByMeshID(node.node_id)))
                 {
                     node.occlusion_distance = m_occlusion.distance;

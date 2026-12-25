@@ -164,12 +164,12 @@ namespace Piccolo
                 camera.preparePassData(resource);
                 return true;
             }},
-            {"Directional shadow", {R::VisibleScene}, {R::DirectionalShadow}, [&directional] {
-                directional.draw();
+            {"Directional shadow", {R::VisibleScene}, {R::DirectionalShadow}, [&directional, debug] {
+                if (!debug->physicsOnly()) directional.draw();
                 return true;
             }},
-            {"Point shadows", {R::VisibleScene}, {R::PointShadow}, [&point] {
-                point.draw();
+            {"Point shadows", {R::VisibleScene}, {R::PointShadow}, [&point, debug] {
+                if (!debug->physicsOnly()) point.draw();
                 return true;
             }},
             {"Main camera", {R::DirectionalShadow, R::PointShadow, R::AcquiredImage, R::VisibleScene},
@@ -186,7 +186,7 @@ namespace Piccolo
                 return true;
             }, [this] { rebuildCameraTargets(); }},
             {"Debug overlays", {R::Composite, R::Depth}, {R::DebugColor, R::DebugDepth}, [&rhi, debug] {
-                debug->draw(rhi.m_current_swapchain_image_index);
+                if (!debug->physicsOnly()) debug->draw(rhi.m_current_swapchain_image_index);
                 return true;
             }, [debug] { debug->updateAfterRecreateSwapchain(); }},
             {"Submit and present", {R::DebugColor}, {R::Submitted}, [&rhi] {
@@ -221,13 +221,19 @@ namespace Piccolo
         m_can_pick = m_frame_graph->execute();
     }
 
-    std::string RenderPipeline::graphSnapshot(RENDER_PIPELINE_TYPE type, bool directional, bool point) const
+    void RenderPipeline::setGraphProfiling(bool enabled)
+    {
+        m_frame_graph->setProfiling(enabled);
+        m_pick_graph->setProfiling(enabled);
+    }
+
+    Json RenderPipeline::graphSnapshot(RENDER_PIPELINE_TYPE type, bool directional, bool point) const
     {
         const auto& camera = static_cast<const MainCameraPass&>(*m_main_camera_pass).graph();
         const auto& pick = static_cast<const PickPass&>(*m_pick_pass).graph();
         const bool fxaa = static_cast<const FXAAPass&>(*m_fxaa_pass).enabled();
         return graphSnapshotJson(*m_frame_graph, *m_pick_graph, camera, pick,
-                                 {type == RENDER_PIPELINE_TYPE::DEFERRED_PIPELINE, fxaa, directional, point}).dump();
+                                 {type == RENDER_PIPELINE_TYPE::DEFERRED_PIPELINE, fxaa, directional, point});
     }
 
     void RenderPipeline::clear()

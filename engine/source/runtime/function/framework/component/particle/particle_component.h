@@ -20,6 +20,7 @@ namespace Piccolo
         ParticleComponent() {}
 
         void postLoadResource(std::weak_ptr<GObject> parent_object) override;
+        bool applyResourceEdit(const Reflection::FieldDescriptor&, std::string& error) override;
 
         void tick(float delta_time) override;
         void removeEmitter();

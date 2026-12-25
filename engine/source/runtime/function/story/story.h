@@ -29,6 +29,15 @@ namespace Piccolo
         bool choose(int index);
         void closeDialogue();
         bool inspect(const std::string& event);
+        bool signal(const std::string& trigger, const std::string& target);
+        bool isNight() const;
+        const std::string& weather() const { return m_world.weather; }
+        int money() const { return m_world.money; }
+        int affection(const std::string& actor) const;
+        int stock(const std::string& shop,const std::string& item) const;
+        bool shopOpen(const std::string& shop) const;
+        bool buy(const std::string& shop,const std::string& item,std::string& error);
+        bool matchesAt(const Json& when,std::int64_t minute) const;
 
         void tick(float seconds);
         bool advance(int minutes);
@@ -42,11 +51,15 @@ namespace Piccolo
             enum Source { Script, Scheduled, Special } source;
         };
         Interaction interactionAt(const std::string& actor, const std::string& dateTime) const;
+        // A scripted continuation may bypass the active calendar entry.
+        Interaction::Source dialogueSource() const { return m_spokenSlot.source; }
+        const std::string& dialogueSlot() const { return m_spokenSlot.id.string_value(); }
         struct RoutineProgress
         {
             std::string id;
             int nextPoint {};
             float wait {};
+            int step {};
         };
         RoutineProgress& progress(const std::string& actor) { return m_progress[actor]; }
         const StoryTimeline& timeline() const { return m_timeline; }
@@ -66,6 +79,7 @@ namespace Piccolo
         {
             std::int64_t minute;
             std::size_t index;
+            std::string rule;
         };
         struct RoutineSlot
         {
@@ -73,7 +87,15 @@ namespace Piccolo
             StoryDetail::RoutineTime time;
         };
         const Json& line(const std::string& state, const std::string& speaker) const;
-        bool matches(const Json& when) const;
+        struct World
+        {
+            int money {};
+            std::string weather {"clear"};
+            Json::object affection, inventory, fired;
+        } m_world;
+        bool restoreWorld(const Json& state);
+        bool fire(const std::string& id);
+        const Json& effect(const Json& value) const;
         bool canAct(const Json& line, const Json& action, const std::string& next, std::int64_t minute) const;
         void act(const Json& line, const Json& action, const std::string& next);
         void apply(const Json& effects);

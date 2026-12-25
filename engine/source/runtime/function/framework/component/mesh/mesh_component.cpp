@@ -1,7 +1,7 @@
 #include "runtime/function/framework/component/mesh/mesh_component.h"
 
 #include "runtime/resource/asset_manager/asset_manager.h"
-#include "runtime/resource/res_type/data/material.h"
+#include "runtime/resource/asset_manager/material_asset.h"
 
 #include "runtime/function/framework/component/animation/animation_component.h"
 #include "runtime/function/framework/component/transform/transform_component.h"
@@ -13,6 +13,7 @@
 #include "runtime/function/render/render_system.h"
 
 #include <filesystem>
+#include <string_view>
 
 namespace Piccolo
 {
@@ -48,10 +49,15 @@ namespace Piccolo
                 LOG_ERROR("Cannot prepare {}: {}", part.m_obj_file_ref, e.what());
                 return false;
             }
-            if (!part.m_material.empty() && !std::filesystem::is_regular_file(assets->getFullPath(part.m_material), error))
+            if (!part.m_material.empty())
             {
-                LOG_ERROR("Missing material {}", part.m_material);
-                return false;
+                MaterialRes resolved;
+                std::string issue;
+                if (!resolveMaterial(*assets, part.m_material, nullptr, resolved, issue))
+                {
+                    LOG_ERROR("{}", issue);
+                    return false;
+                }
             }
         }
         return true;
@@ -69,7 +75,44 @@ namespace Piccolo
         const auto object = parent_object.lock();
         m_transform = object ? object->tryGetComponent(TransformComponent) : nullptr;
         m_animation = object ? object->tryGetComponent(AnimationComponent) : nullptr;
+        buildParts(materials, nullptr);
+    }
 
+    bool MeshComponent::applyResourceEdit(const Reflection::FieldDescriptor& spec, std::string& error)
+    {
+        if (m_parent_object.expired())
+            return true; // Detached, not yet activated; bindMeshes will see the edited data.
+        if (std::string_view(spec.apply) == "Immediate")
+            return true;
+        if (*spec.assetType && !validateResource())
+        {
+            error += "Invalid mesh or material reference";
+            return false;
+        }
+        const auto& ctx = g_runtime_global_context;
+        if (std::string_view(spec.assetType) == "Mesh" && ctx.m_render_system)
+        {
+            const size_t bones = m_animation ? m_animation->getSkeleton().getBonesCount() : 0;
+            for (const auto& part : m_mesh_res.m_sub_meshes)
+            {
+                const MeshSourceDesc source {ctx.m_asset_manager->getFullPath(part.m_obj_file_ref).generic_string()};
+                if (!ctx.m_render_system->matchesPalette(source, bones))
+                {
+                    error += "Mesh does not match the object's animation skeleton";
+                    return false;
+                }
+            }
+        }
+        return refreshMaterials(error);
+    }
+
+    bool MeshComponent::refreshMaterials(std::string& error)
+    {
+        return buildParts(nullptr, &error);
+    }
+
+    bool MeshComponent::buildParts(LevelMaterials* materials, std::string* error)
+    {
         const auto& asset_manager = g_runtime_global_context.m_asset_manager;
         ASSERT(asset_manager);
 
@@ -97,32 +140,50 @@ namespace Piccolo
                 }
                 meshComponent.m_material_desc.m_with_texture = true;
                 MaterialRes material_res;
-                const bool loaded = asset_manager->loadAsset(sub_mesh.m_material, material_res);
-
-                meshComponent.m_material_desc.m_base_color_texture_file =
-                    asset_manager->getFullPath(material_res.m_base_colour_texture_file).generic_string();
-                meshComponent.m_material_desc.m_metallic_roughness_texture_file =
-                    asset_manager->getFullPath(material_res.m_metallic_roughness_texture_file).generic_string();
-                meshComponent.m_material_desc.m_normal_texture_file =
-                    asset_manager->getFullPath(material_res.m_normal_texture_file).generic_string();
-                meshComponent.m_material_desc.m_occlusion_texture_file =
-                    asset_manager->getFullPath(material_res.m_occlusion_texture_file).generic_string();
-                if (material_res.m_self_lit && !material_res.m_emissive_texture_file.empty())
-                    meshComponent.m_material_desc.m_emissive_texture_file =
-                        asset_manager->getFullPath(material_res.m_emissive_texture_file).generic_string();
-                if (loaded && materials)
+                std::string issue;
+                if (!resolveMaterial(*asset_manager, sub_mesh.m_material, nullptr, material_res, issue))
+                {
+                    if (error) *error += issue;
+                    else LOG_ERROR("{}", issue);
+                    return false;
+                }
+                auto& desc = meshComponent.m_material_desc;
+                static_cast<MaterialFactors&>(desc) = material_res;
+                desc.m_unlit_blend = material_res.m_unlit_blend;
+                const auto texture = [&](const std::string& url) {
+                    return url.empty() ? std::string() : asset_manager->getFullPath(url).generic_string();
+                };
+                desc.m_base_color_texture_file = texture(material_res.m_base_colour_texture_file);
+                desc.m_metallic_roughness_texture_file = texture(material_res.m_metallic_roughness_texture_file);
+                desc.m_normal_texture_file = texture(material_res.m_normal_texture_file);
+                desc.m_occlusion_texture_file = texture(material_res.m_occlusion_texture_file);
+                if (material_res.m_self_lit) desc.m_emissive_texture_file = texture(material_res.m_emissive_texture_file);
+                if (materials)
                     materials->resolved.emplace(sub_mesh.m_material, meshComponent.m_material_desc);
             }
         }
         m_parts = std::move(parts);
         m_joints.reset();
         m_submitted = false;
+        return true;
+    }
+
+    // Runtime presentation only. Do not turn a shared appearance into a serialized scene override.
+    void MeshComponent::setSkin(const SubMeshRes& skin)
+    {
+        if (!m_parts || m_parts->empty()) return;
+        auto parts = std::make_shared<MeshParts>(*m_parts);
+        auto& part = parts->front();
+        part.m_mesh_desc.m_mesh_file = g_runtime_global_context.m_asset_manager->getFullPath(skin.m_obj_file_ref).generic_string();
+        part.m_transform_desc.m_transform_matrix = skin.m_transform.getMatrix();
+        m_parts = std::move(parts);
+        if (m_visible) m_submitted = false;
     }
 
     void MeshComponent::tick(float delta_time)
     {
         const auto& render = g_runtime_global_context.m_render_system;
-        if (!render || (!m_visible && !m_submitted) || !m_transform)
+        if (!render || !m_parts || (!m_visible && !m_submitted) || !m_transform)
             return;
         if (m_visible && m_submitted && m_transform_revision == m_transform->revision() &&
             (!m_animation || m_pose_revision == m_animation->poseRevision()))

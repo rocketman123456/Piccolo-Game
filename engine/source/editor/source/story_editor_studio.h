@@ -22,7 +22,7 @@ namespace Piccolo
 
         StoryDocument document;
         String url, message, pendingUrl;
-        bool visible {}, focus {}, focused {}, closing {}, switching {}, loaded {};
+        bool focused {}, closing {}, switching {}, loaded {};
         Json root;
         Object states;
         String selected, jump, newState, newEvent, newEntry, newSchedule, filter, picker, flag;
@@ -30,13 +30,48 @@ namespace Piccolo
         bool rebuild {true}, reveal {true}, incoming {}, showErrors {}, playing {}, ticking {};
         StoryRuntime play;
         TimelineEditor timelineEditor;
-        String actor, previewTime, previewError;
+        String actor, previewTime, previewError, revealSpeaker;
+        void openSlot(const String& person, const String& id, int tab);
+        String anchorPick, referenceFilter;
+        String schemaTable, schemaId;
+        String lifeTable {"locations"}, lifeId, lifeNew, jsonDraft, jsonTarget, jsonError, copyDate;
+        bool overview {}, simulate {};
+        StoryRuntime simulation;
+        int simulationDate {-1}, simulationMinute {};
+        float simulationCursor {};
+        uint64_t draftRevision {}, simulationRevision {};
+        void dayOverview(int date, int minute);
+        void editJson(Json& value, const String& identity);
+        void properties();
+        void life();
+        void dependencies();
         int slot {-1}, routineTab {};
         bool allRoutines {};
         bool previewDirty {true}, rehearsalConditions {};
         int minutes {10};
         const char* catalog {"residents"};
-        int page {};
+        enum class Page { Home, Script, Routines, Life, Timeline, Catalog, Clock, References, Properties };
+        struct View
+        {
+            Page page;
+            bool visible {}, showGuide {}, closeRequested {};
+        };
+        View story {Page::Home}, assets {Page::Life};
+        Workspace current {}, last {}, pendingWorkspace {};
+        std::optional<Workspace> focus;
+        View& view(Workspace workspace) { return workspace == Workspace::Story ? story : assets; }
+        void show(Workspace workspace)
+        {
+            view(workspace).visible = true;
+            focus = last = workspace;
+        }
+        bool resources() const { return current == Workspace::Resources; }
+        void switchPage(Page next);
+        void navigation();
+        void home();
+        void locate(const String& path);
+        void feedback();
+        static const Object& lifeCategories();
         bool selectedBack {};
 
         // One slot per state; root holds the small non-state tables. Large scripts never enter
@@ -65,7 +100,7 @@ namespace Piccolo
         void check(bool publish, bool preview);
         void rehearsal();
         void content();
-        void draw();
+        void draw(Workspace workspace);
 
         bool select(const char* label, String& value, const Object& options, bool clear = true,
                     const Json* exclude = nullptr);
@@ -79,7 +114,7 @@ namespace Piccolo
 
         static constexpr std::pair<const char*, const char*> behaviors[] = {
             {"stay", "原地停留"}, {"wander", "自由漫步"}, {"home", "返回出生点"},
-            {"goto", "前往定点"}, {"patrol", "循环巡逻"}};
+            {"goto", "前往定点"}, {"patrol", "循环巡逻"}, {"sequence", "行为序列"}};
         static const char* behaviorName(const Json& entry);
         void routinePreview();
         void routineInteractions(Json& entry);

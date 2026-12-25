@@ -1,6 +1,7 @@
 #pragma once
 
 #include "editor/include/animation_edit.h"
+#include "editor/include/component_edit.h"
 #include "editor/include/editor_history.h"
 #include "editor/include/object_edit.h"
 #include "editor/include/property_edit.h"
@@ -39,7 +40,7 @@ namespace Piccolo
     {
         SceneTarget target;
         std::string label;
-        std::variant<TransformEdit, PropertyEdit, AnimationEdit, ObjectEdit> change;
+        std::variant<TransformEdit, PropertyEdit, AnimationEdit, ObjectEdit, ComponentEdit> change;
 
         bool empty() const { return std::visit([](const auto& item) { return item.empty(); }, change); }
         bool merge(const SceneEdit& next)

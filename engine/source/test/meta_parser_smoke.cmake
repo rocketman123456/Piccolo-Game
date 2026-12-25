@@ -10,7 +10,7 @@ file(WRITE "${source}/fixture.h" [=[
 #include "runtime/core/meta/reflection/reflection.h"
 namespace Piccolo {
     STRUCT(Parent, Fields) {
-        int m_id;
+        META(Enable, Label = "编号, ID", Category="General", Min=0, Step=1, ReadOnly) int m_id;
         META(Disable) int m_disabled;
 #ifndef NDEBUG
         int m_debug;
@@ -18,9 +18,10 @@ namespace Piccolo {
     };
     CLASS(Child : public Parent, WhiteListFields, WhiteListMethods) {
     public:
-        META(Enable) std::vector<int> m_values;
+        META(Enable, Label="Values", Widget="Slider", Min=0, Max=10, AssetType="Mesh", Apply="Rebuild",
+             Options="Point|Mesh") std::vector<int> m_values;
         int m_hidden;
-        META(Enable) void reset();
+        META(Enable, ReadOnly) void reset();
         void hiddenMethod();
     };
 }
@@ -33,7 +34,11 @@ execute_process(COMMAND "${PARSER}" "${WORK}/ast.json" "${source}" COMMAND_ERROR
 file(READ "${reflection}" fields)
 file(READ "${serializer}" code)
 foreach(expected IN ITEMS TypeParentOperator TypeChildOperator "TypeMetaDef(Parent,"
-        getFieldName_m_id getFieldName_m_values "REGISTER_ARRAY_TO_MAP(\"std::vector<int>\"" getMethodName_reset)
+        getFieldName_m_id getFieldName_m_values "REGISTER_ARRAY_TO_MAP(\"std::vector<int>\"" getMethodName_reset
+        getDescriptor_m_id getDescriptor_m_values descriptor_m_id descriptor_m_values
+        "TypeFieldDescriptorStorage_Parent" "TypeFieldDescriptorStorage_Child"
+        "\"编号, ID\"" "\"Slider\"" "std::optional<float>(0." "std::optional<float>(10."
+        "\"Mesh\"" "\"Rebuild\"" "Point\\000Mesh\\000" "1.000000" "true")
     string(FIND "${fields}" "${expected}" position)
     if(position EQUAL -1)
         message(FATAL_ERROR "Missing reflection entry: ${expected}")

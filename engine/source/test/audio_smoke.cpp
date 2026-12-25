@@ -2,6 +2,8 @@
 #include "runtime/function/audio/audio_system.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/resource/config_manager/config_manager.h"
+#include "runtime/resource/asset_manager/asset_manager.h"
+#include "runtime/platform/file_service/file_service.h"
 
 #include <array>
 #include <chrono>
@@ -34,7 +36,7 @@ int main()
     check(fs::create_directory(root), "Failed to create audio fixture directory");
     writeTone(root / "tone.wav");
     std::ofstream(root / "broken.wav") << "invalid audio";
-    std::ofstream(root / "audio.ini") << "BinaryRootFolder=.\n";
+    std::ofstream(root / "audio.ini") << "BinaryRootFolder=.\nAssetFolder=.\n";
     auto& config = g_runtime_global_context.m_config_manager;
     config = std::make_shared<ConfigManager>();
     config->initialize(root / "audio.ini");
@@ -63,6 +65,18 @@ int main()
     audio.setListener({6, 0, 0}, Vector3::NEGATIVE_UNIT_Y);
     const auto turned = levels(audio);
     check(turned[1] > turned[0], "Listener rotation did not reverse pan");
+    audio.setPosition(loop, {6,-1.5f,0});
+    const auto front = levels(audio);
+    audio.setPosition(loop, {6,1.5f,0});
+    const auto rear = levels(audio);
+    check(rear[0] < front[0]*.8f && rear[0] > 0.f, "Rear source has no directional falloff");
+    audio.setPosition(loop, {6,-3,0});
+    const auto middle = levels(audio);
+    audio.setPosition(loop, {6,-12,0});
+    const auto far = levels(audio);
+    if (!(front[0] > 2*middle[0] && middle[0] > 6*far[0] && far[0] > 0.f))
+        throw std::runtime_error("Unexpected 1.5/3/12 m levels: " + std::to_string(front[0]) + "/" +
+                                 std::to_string(middle[0]) + "/" + std::to_string(far[0]));
     audio.stop(loop);
     check(!audio.isPlaying(loop) && levels(audio) == std::array<float, 2>{}, "Stopped sound remained audible");
 
@@ -86,6 +100,18 @@ int main()
     audio.tick();
     check(!audio.soundCount(), "Last one-shot did not terminate");
     audio.clear();
-    config.reset();
+    auto& ctx = g_runtime_global_context;
+    ctx.m_file_system = std::make_shared<FileSystem>();
+    ctx.m_asset_manager = std::make_shared<AssetManager>();
+    ctx.m_asset_manager->refreshRegistry();
+    const auto* tone = ctx.m_asset_manager->registry().find("tone.wav");
+    check(tone, "Audio asset not indexed");
+    const std::string reference = "asset://" + tone->id;
+    fs::rename(root / "tone.wav", root / "renamed.wav");
+    ctx.m_asset_manager->refreshRegistry();
+    check(!audio.play("asset://unknown") && audio.play(reference) && levels(audio)[0] > 1.f,
+          "Stable audio reference was lost on rename");
+    audio.clear();
+    ctx.shutdownSystems();
     fs::remove_all(root);
 }

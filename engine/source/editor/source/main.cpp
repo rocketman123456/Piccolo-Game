@@ -14,9 +14,9 @@ int main(int argc, char** argv)
     Piccolo::PiccoloEngine engine;
     Piccolo::PiccoloEditor editor;
     Piccolo::g_is_editor_mode = true;
-    engine.startEngine(config.generic_string());
     const bool smoke = argc >= 2 && std::string(argv[1]) == "--smoke-test";
     const bool test_switch = smoke && argc == 4 && std::string(argv[2]) == "--switch-level";
+    engine.startEngine(config.generic_string(), test_switch);
     editor.initialize(&engine, smoke, test_switch ? argv[3] : "");
 #ifdef PICCOLO_GAME_RUNTIME
     Piccolo::EditorProject project(engine, editor);

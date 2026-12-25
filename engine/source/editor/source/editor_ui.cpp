@@ -1,4 +1,9 @@
 #include "editor/include/editor_ui.h"
+#include "editor/include/data_table_editor.h"
+#include "editor/include/material_editor.h"
+#include "editor/include/prefab_editor.h"
+#include "editor/include/asset_reload.h"
+#include "runtime/resource/asset_manager/asset_manager.h"
 
 #include "editor/include/editor_global_context.h"
 #include "editor/include/editor_scene_manager.h"
@@ -9,6 +14,7 @@
 #include "runtime/function/framework/world/world_manager.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/render/render_camera.h"
+#include "runtime/function/render/render_debug_config.h"
 #include "runtime/function/render/render_system.h"
 #include "runtime/function/render/window_system.h"
 #include "runtime/function/ui/ui_font.h"
@@ -58,18 +64,40 @@ namespace Piccolo
         IMGUI_CHECKVERSION();
         ImGui::CreateContext();
         theme();
+        registry.add(makeDataTableEditor());
+        registry.add(makePrefabEditor());
+        registry.add(makeMaterialEditor());
+        registry.panels = {{"Hierarchy", &m_show_hierarchy, true}, {"Scene History", &m_show_history, false},
+                           {"Scene", &m_show_scene, true}, {"Inspector", &m_show_inspector, true},
+                           {"Assets", &m_show_assets, true}, {"Render Graph Viewer", &m_graph_viewer.visible, false}};
+        const auto& project = config->getProjectSettingsUrl();
+        if (!project.empty())
+        {
+            Json settings;
+            std::string error;
+            if (!g_runtime_global_context.m_asset_manager->loadJson(project, settings))
+                notify("Cannot read " + project, true);
+            else if (!registry.configure(settings["editor"], error))
+                notify(error, true);
+        }
         auto& io = ImGui::GetIO();
         io.ConfigFlags |=
             ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_ViewportsEnable | ImGuiConfigFlags_NoMouseCursorChange;
         // Screen captures and scripted keyboard actions must not depend on the desktop cursor.
         if (m_smoke)
+        {
             io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
+            io.ConfigFlags &= ~ImGuiConfigFlags_ViewportsEnable;
+        }
         io.ConfigDockingAlwaysTabBar         = true;
         io.ConfigWindowsMoveFromTitleBarOnly = true;
         m_ini_path     = (config->getRootFolder() / "imgui.ini").lexically_normal().generic_string();
         io.IniFilename = m_smoke ? nullptr : m_ini_path.c_str();
         if (!m_smoke)
+        {
+            registry.registerWindowSettings(m_story_editor);
             loadLayout(m_ini_path);
+        }
 
         loadUIFont(*config, 15.f);
         GLFWimage  icons[2] {};
@@ -105,6 +133,12 @@ namespace Piccolo
             // Resize between frames, outside Vulkan command recording and ImGui callbacks.
             auto* handle = window()->getWindow();
             auto* render = g_editor_global_context.m_render_system;
+            using Mode = RenderDebugConfig::Collisions;
+            auto& collisions = g_runtime_global_context.m_render_debug_config->collisions;
+            if (m_smoke_frame == 3) collisions = Mode::Wireframe;
+            if (m_smoke_frame == 5 || m_smoke_frame == 10) collisions = Mode::Solid;
+            if (m_smoke_frame == 7 || m_smoke_frame == 12) collisions = Mode::PhysicsOnly;
+            if (m_smoke_frame == 9 || m_smoke_frame == 15) collisions = Mode::Off;
             if (m_smoke_frame == 7 || m_smoke_frame == 24)
             {
                 // Pick between frames, like EditorInputManager. A sky pixel is a valid miss.
@@ -151,6 +185,21 @@ namespace Piccolo
         }
         if (m_load_pending)
             loadPendingLevel();
+        if (g_is_editor_mode && ImGui::GetTime() >= m_next_scan)
+        {
+            m_files.buildEngineFileTree();
+            m_next_scan = ImGui::GetTime() + 3;
+        }
+        if (g_is_editor_mode)
+            if (auto active = level())
+            {
+                const auto changes = m_files.takeChangedAssets();
+                if (!changes.empty())
+                {
+                    auto error = reloadSceneAssets(*active, changes);
+                    if (!error.empty()) notify(std::move(error), true);
+                }
+            }
     }
 
     void EditorUI::preRender()
@@ -160,6 +209,7 @@ namespace Piccolo
         {
             m_history = {};
             m_camera_level = active;
+            registry.restoreWindows(active->getStoryUrl());
             if (auto character = active->getCurrentActiveCharacter().lock())
             {
                 if (auto object = character->getObject().lock())
@@ -174,6 +224,10 @@ namespace Piccolo
         drawWorkspace();
         drawHistory();
         drawHierarchy();
+        auto& render = *g_editor_global_context.m_render_system;
+        if (m_graph_viewer.visible)
+            m_graph_viewer.draw(render, m_tool_dock, g_runtime_global_context.m_config_manager->getRootFolder());
+        render.setGraphProfiling(m_graph_viewer.profiling());
         m_scene_in_main_window = false;
         drawScene();
         if (!m_scene_in_main_window)
@@ -187,11 +241,13 @@ namespace Piccolo
         drawLevelPicker();
         if (g_is_editor_mode)
             m_story_editor.draw(scene()->getSelectedGObject().lock().get(), scene()->getEditorCamera().get());
-        if (g_is_editor_mode && assetTool && assetTool->draw(m_tool_dock))
-        {
-            m_next_scan = 0;
-            notify(assetTool->publishMessage());
-        }
+        if (g_is_editor_mode)
+            for (const auto& editor : registry.tools())
+                if (editor->draw(m_tool_dock))
+                {
+                    m_next_scan = 0;
+                    notify(editor->publishMessage());
+                }
         drawConfirmation();
         if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsAnyItemActive())
             m_history.finish();

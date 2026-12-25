@@ -12,6 +12,7 @@
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/input/input_system.h"
 #include "runtime/function/physics/physics_scene.h"
+#include <string_view>
 
 namespace Piccolo
 {
@@ -24,7 +25,7 @@ namespace Piccolo
             m_controller_type = ControllerType::physics;
             PhysicsControllerConfig* controller_config =
                 static_cast<PhysicsControllerConfig*>(m_motor_res.m_controller_config);
-            m_controller = new CharacterController(controller_config->m_capsule_shape, controller_config->m_ground_clearance);
+            m_controller = std::make_unique<CharacterController>(controller_config->m_capsule_shape, controller_config->m_ground_clearance);
         }
         else if (m_motor_res.m_controller_config != nullptr)
         {
@@ -47,13 +48,27 @@ namespace Piccolo
     }
 
     void MotorComponent::getOffStuckDead() { LOG_INFO("Some get off stuck dead logic"); }
-    MotorComponent::~MotorComponent()
+
+    bool MotorComponent::applyResourceEdit(const Reflection::FieldDescriptor& spec, std::string& error)
     {
-        if (m_controller_type == ControllerType::physics)
+        if (m_motor_res.m_max_move_speed_ratio < 0 || m_motor_res.m_max_sprint_speed_ratio < m_motor_res.m_max_move_speed_ratio ||
+            m_motor_res.m_jump_height < 0)
         {
-            delete m_controller;
-            m_controller = nullptr;
+            error += "Expected a non-negative jump and walk speed no greater than sprint speed";
+            return false;
         }
+        if (m_controller && std::string_view(spec.apply) == "Rebuild")
+        {
+            const auto* config = static_cast<const PhysicsControllerConfig*>(m_motor_res.m_controller_config.getPtr());
+            const auto& capsule = config->m_capsule_shape;
+            if (capsule.m_radius <= 0 || capsule.m_half_height <= 0)
+            {
+                error += "Capsule dimensions must be positive";
+                return false;
+            }
+            m_controller = std::make_unique<CharacterController>(capsule, config->m_ground_clearance);
+        }
+        return true;
     }
 
     void MotorComponent::tick(float delta_time) { tickPlayerMotor(delta_time); }

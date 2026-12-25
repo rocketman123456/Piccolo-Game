@@ -5,6 +5,12 @@
 namespace Piccolo{
     {{#class_defines}}
     template<>
+    bool Serializer::validFields(const {{class_name}}& instance){
+        {{#class_base_class_defines}}if (!validFields(static_cast<const {{class_base_class_name}}&>(instance))) return false;
+        {{/class_base_class_defines}}{{#class_field_defines}}{{#class_field_bounded}}if (!Reflection::TypeFieldDescriptorStorage_{{class_name}}::descriptor_{{class_field_name}}.accepts(instance.{{class_field_name}})) return false;
+        {{/class_field_bounded}}{{/class_field_defines}}return true;
+    }
+    template<>
     Json Serializer::write(const {{class_name}}& instance){
         Json::object  ret_context;
         {{#class_base_class_defines}}auto&&  json_context_{{class_base_class_index}} = Serializer::write(static_cast<const {{class_base_class_name}}&>(instance));
@@ -25,7 +31,9 @@ namespace Piccolo{
             throw SerializationError("Expected a {{class_name}} object");
         {{#class_base_class_defines}}Serializer::read(json_context, static_cast<{{class_base_class_name}}&>(instance));{{/class_base_class_defines}}
         {{#class_field_defines}}
-        readField(json_context, "{{class_field_display_name}}", instance.{{class_field_name}});{{/class_field_defines}}
+        readField(json_context, "{{class_field_display_name}}", instance.{{class_field_name}});{{#class_field_bounded}}
+        if (!Reflection::TypeFieldDescriptorStorage_{{class_name}}::descriptor_{{class_field_name}}.accepts(instance.{{class_field_name}}))
+            throw SerializationError("{{class_name}}.{{class_field_display_name}} outside the allowed range");{{/class_field_bounded}}{{/class_field_defines}}
         return instance;
     }{{/class_defines}}
 

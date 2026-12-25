@@ -24,6 +24,8 @@ namespace Piccolo
         return meta && name == meta->name ? meta : nullptr;
     }
 
+    const std::vector<const ComponentMeta*>& ComponentMeta::registered() { return tick_order; }
+
     void ComponentMeta::schedule(const ComponentMeta* meta)
     {
         // The generator's traversal order may vary across platforms.

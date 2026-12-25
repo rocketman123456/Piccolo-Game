@@ -122,6 +122,9 @@ static void checkMeshBatch()
 {
     RenderSwapData queue;
     auto parts = std::make_shared<MeshParts>(2);
+    queue.addDeleteGameObject(GameObjectDesc {1});
+    queue.addDeleteGameObject(GameObjectDesc {2});
+    queue.cancelGameObjectDeletion(1);
     (*parts)[1].m_transform_desc.m_transform_matrix[0][3] = 3.f;
     auto model = Matrix4x4::IDENTITY;
     model[0][0] = 2.f;
@@ -129,6 +132,9 @@ static void checkMeshBatch()
     const auto* original = bones->data();
     queue.addDirtyGameObject(GameObjectDesc {1, std::move(parts), model, std::move(bones)});
     model[0][0] = 4.f;
+    if (!queue.m_game_object_to_delete || queue.m_game_object_to_delete->m_game_object_descs.size() != 1 ||
+        queue.m_game_object_to_delete->getNextProcessObject().getId() != 2)
+        throw std::runtime_error("Restored mesh was deleted or restored an unrelated object in the same frame");
     const auto& queued = queue.m_game_object_resource_desc->getNextProcessObject();
     if (queued.joints()->data() != original || queued.partTransform(1).getTrans().x != 6.f ||
         queued.partTransform(0).getTrans().x != 0.f)

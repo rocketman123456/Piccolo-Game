@@ -1,6 +1,8 @@
 #pragma once
 
 #include "runtime/core/math/transform.h"
+#include "runtime/core/math/vector2.h"
+#include "runtime/core/math/vector4.h"
 #include "runtime/function/framework/object/object_id_allocator.h"
 
 #include <string>
@@ -29,7 +31,7 @@ namespace Piccolo
             }
         };
 
-        using Value = std::variant<bool, int, float, Vector3, Quaternion, Transform>;
+        using Value = std::variant<bool, int, float, Vector2, Vector3, Vector4, Quaternion, Transform, std::string, Json>;
         std::string       component;
         std::vector<Step> path;
         Value             before, after;
@@ -42,14 +44,20 @@ namespace Piccolo
         template<class Visit>
         static bool visit(std::string_view type, void* value, Visit&& fn)
         {
+            if (type == "std::string")
+                return fn(*static_cast<std::string*>(value));
             if (type == "bool")
                 return fn(*static_cast<bool*>(value));
             if (type == "int")
                 return fn(*static_cast<int*>(value));
             if (type == "float")
                 return fn(*static_cast<float*>(value));
+            if (type == "Vector2")
+                return fn(*static_cast<Vector2*>(value));
             if (type == "Vector3")
                 return fn(*static_cast<Vector3*>(value));
+            if (type == "Vector4")
+                return fn(*static_cast<Vector4*>(value));
             if (type == "Quaternion")
                 return fn(*static_cast<Quaternion*>(value));
             if (type == "Transform")

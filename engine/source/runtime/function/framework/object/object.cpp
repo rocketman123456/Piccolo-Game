@@ -1,14 +1,17 @@
 #include "runtime/function/framework/object/object.h"
+#include "runtime/function/framework/object/prefab_patch.h"
 
 #include "runtime/core/base/macro.h"
 #include "runtime/core/meta/serializer/serializer.h"
 #include "runtime/engine.h"
 #include "runtime/function/framework/component/component_meta.h"
 #include "runtime/function/framework/component/mesh/mesh_component.h"
+#include "runtime/function/framework/component/animation/animation_component.h"
 #include "runtime/function/framework/component/transform/transform_component.h"
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace Piccolo
@@ -94,7 +97,7 @@ namespace Piccolo
     {
         auto registry = m_registry.lock();
         meta.emplace(*registry, m_entity, context);
-        m_bindings.push_back({&meta, inherited, {}});
+        m_bindings.push_back({&meta, inherited, {}, inherited ? context : Json()});
     }
 
     bool GObject::prepareComponents(const ObjectInstanceRes& instance, const Json& definition)
@@ -107,31 +110,55 @@ namespace Piccolo
         m_bindings.reserve(std::max(instance.m_instanced_components.size(), components.array_items().size()));
 
         auto registry = m_registry.lock();
-        auto import   = [&](const Json::array& entries, bool inherited) {
-            std::unordered_set<entt::id_type> seen;
-            for (const auto& entry : entries)
+        std::unordered_map<const ComponentMeta*, const Json*> sources;
+        for (const auto& entry : components.array_items())
+        {
+            const auto* meta = ComponentMeta::find(entry["$typeName"].string_value());
+            if (!meta || !entry["$context"].is_object())
+                throw SerializationError("Invalid definition component in " + m_name);
+            if (instance.m_instanced_components.empty())
             {
-                const auto& name = entry["$typeName"].string_value();
-                const auto* meta = ComponentMeta::find(name);
-                if (!meta || !entry["$context"].is_object() || !seen.insert(meta->type).second)
-                {
-                    LOG_ERROR("Invalid or duplicate component '{}' in {}", name, m_name);
-                    return false;
-                }
-                // Instance overrides take precedence. Never construct shadowed components.
-                if (inherited && meta->get(*registry, m_entity))
-                    continue;
-                bindComponent(*meta, entry["$context"], inherited);
+                if (meta->get(*registry, m_entity)) throw SerializationError("Duplicate definition component in " + m_name);
+                bindComponent(*meta, entry["$context"], true);
             }
-            return true;
-        };
-        if (!import(instance.m_instanced_components, false) || !import(components.array_items(), true))
-            return false;
+            else if (!sources.emplace(meta, &entry["$context"]).second)
+                throw SerializationError("Duplicate definition component in " + m_name);
+        }
+        std::unordered_set<const ComponentMeta*> seen;
+        for (const auto& entry : instance.m_instanced_components)
+        {
+            const auto& name = entry["$typeName"].string_value();
+            const auto* meta = ComponentMeta::find(name);
+            if (!meta || !seen.insert(meta).second)
+                throw SerializationError("Unknown or duplicate instance component: " + name);
+            const auto source = sources.find(meta);
+            const Json base = source != sources.end() ? *source->second : Json();
+            PrefabPatch::validateEntry(entry, name, !base.is_null());
+            if (PrefabPatch::removed(entry))
+                m_bindings.push_back({meta, true, {}, base});
+            else if (entry["$edit"].is_array())
+            {
+                const auto initial = meta->normalize(base, false);
+                meta->emplace(*registry, m_entity, PrefabPatch::apply(initial, entry["$edit"]));
+                m_bindings.push_back({meta, true, initial, base});
+            }
+            else
+            {
+                bindComponent(*meta, entry["$context"], false);
+                m_bindings.back().source = base;
+            }
+        }
+        if (!sources.empty())
+            for (const auto& entry : components.array_items())
+            {
+                const auto* meta = ComponentMeta::find(entry["$typeName"].string_value());
+                if (!seen.count(meta)) bindComponent(*meta, entry["$context"], true);
+            }
 
         if (!registry->all_of<TransformComponent>(m_entity))
         {
             for (const auto& binding : m_bindings)
-                if (binding.meta->requires_transform)
+                if (binding.meta->requires_transform && binding.meta->get(*registry, m_entity))
                 {
                     LOG_ERROR("{} requires a TransformComponent in {}", binding.meta->name, m_name);
                     return false;
@@ -150,12 +177,33 @@ namespace Piccolo
         for (auto& binding : m_bindings)
         {
             auto* component = binding.meta->get(*registry, m_entity);
+            if (!component) continue; // Suppressed definition component.
             if (materials && binding.meta->type == entt::type_hash<MeshComponent>::value())
                 static_cast<MeshComponent*>(component)->bindMeshes(weak_from_this(), materials);
             else if (component != transform)
                 component->postLoadResource(weak_from_this());
-            if (binding.inherited)
-                binding.initial = Reflection::TypeMeta::writeByName(binding.meta->name, component);
+            if (binding.inherited && binding.initial.is_null())
+                binding.initial = Reflection::TypeMeta::writeByName(binding.meta->name, dynamic_cast<void*>(component));
+        }
+    }
+
+    void GObject::refreshInheritedAnimation(const AnimationComponentRes& resource)
+    {
+        for (auto& binding : m_bindings)
+        {
+            if (!binding.inherited || binding.meta->type!=entt::type_hash<AnimationComponent>::value()) continue;
+            auto* component=tryGetComponent(AnimationComponent);
+            if (!component || binding.initial!=Reflection::TypeMeta::writeByName(binding.meta->name,component)) return;
+            std::string error;
+            if (!resource.state_machine.validate(resource.blend_state.clip_count, error)) return;
+            if (component->setBlend(resource.blend_state, resource.locomotion, error))
+            {
+                if (!(component->resource().state_machine == resource.state_machine))
+                    component->setMachine(resource.state_machine, error);
+                component->setStartPosition(resource.frame_position);
+                binding.source = binding.initial = Reflection::TypeMeta::writeByName(binding.meta->name, component);
+            }
+            return;
         }
     }
 
@@ -164,23 +212,45 @@ namespace Piccolo
         output.m_name       = m_name;
         output.m_definition = m_definition_url;
         output.m_instanced_components.clear();
-        auto registry = m_registry.lock();
-        if (!registry || !registry->valid(m_entity))
-            return;
+        const auto registry = m_registry.lock();
+        if (!registry || !registry->valid(m_entity)) return;
         for (const auto& binding : m_bindings)
         {
-            auto* component = binding.meta->get(*registry, m_entity);
-            if (!component)
-                continue;
-            const auto context = Reflection::TypeMeta::writeByName(binding.meta->name, component);
-            if (binding.inherited && binding.initial == context)
-                continue;
-            const char* error = !component->validateResource() ? component->resourceConstraint() :
-                                !finiteNumbers(context) ? "Non-finite number" : nullptr;
-            if (error)
-                throw SerializationError(m_name + " / " + binding.meta->name + ": " + error);
-            output.m_instanced_components.emplace_back(
-                Json::object {{"$typeName", binding.meta->name}, {"$context", context}});
+            auto entry = overrideOf(binding, *registry);
+            if (!entry.is_null()) output.m_instanced_components.push_back(std::move(entry));
         }
+    }
+
+    Json GObject::overrideOf(const Binding& binding, entt::registry& registry) const
+    {
+        auto* component = binding.meta->get(registry, m_entity);
+        if (!component)
+            return Json::object {{"$typeName", binding.meta->name}, {"$remove", true}};
+        auto context = Reflection::TypeMeta::writeByName(binding.meta->name, dynamic_cast<void*>(component));
+        if (binding.inherited && binding.initial == context) return {};
+        const char* error = !component->validateResource() ? component->resourceConstraint() :
+                            !finiteNumbers(context) ? "Non-finite number" : nullptr;
+        if (error) throw SerializationError(m_name + " / " + binding.meta->name + ": " + error);
+        if (!binding.inherited)
+            return Json::object {{"$typeName", binding.meta->name}, {"$context", std::move(context)}};
+        Json::array path, edits;
+        PrefabPatch::differences(binding.initial, context, path, edits);
+        return Json::object {{"$typeName", binding.meta->name}, {"$edit", std::move(edits)}};
+    }
+
+    bool GObject::definitionHas(const std::string& type) const
+    {
+        for (const auto& binding : m_bindings)
+            if (type == binding.meta->name) return !binding.source.is_null();
+        return false;
+    }
+
+    Json GObject::componentOverride(const std::string& type) const
+    {
+        auto registry = m_registry.lock();
+        if (registry && registry->valid(m_entity))
+            for (const auto& binding : m_bindings)
+                if (type == binding.meta->name) return overrideOf(binding, *registry);
+        return {};
     }
 } // namespace Piccolo

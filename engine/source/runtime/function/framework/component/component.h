@@ -38,6 +38,15 @@ namespace Piccolo
         virtual const char* resourceConstraint() const { return "Invalid resource"; }
         virtual void postLoadResource(std::weak_ptr<GObject> parent_object) { m_parent_object = parent_object; }
 
+        // Called on the candidate value. A rejected edit must leave live resources untouched.
+        virtual bool applyResourceEdit(const Reflection::FieldDescriptor&, std::string& error)
+        {
+            if (validateResource())
+                return true;
+            error += resourceConstraint();
+            return false;
+        }
+
         virtual void tick(float) {}
 
         bool isDirty() const { return m_is_dirty; }

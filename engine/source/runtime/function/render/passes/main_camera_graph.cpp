@@ -38,8 +38,8 @@ namespace Piccolo
             {
                 {compose, {scene, {ui, overlay}}, {_main_camera_pass_swap_chain_image}},
                 {ui, {}, {overlay}},
-                {fxaa, {{grade, graded, Read::Sample}}, {hdr}},
-                {grade, {{tone, mapped}}, {graded}},
+                {fxaa, {{grade, graded, Read::Sample}}, {hdr}, _main_camera_pass_collision_depth},
+                {grade, {{tone, mapped}}, {graded}, enable_fxaa ? RenderGraph::unused : _main_camera_pass_collision_depth},
                 {tone, {{forward, hdr}}, {mapped}},
                 {forward, {{deferred, hdr, Read::Load}, {base, depth, Read::Load}}, {hdr}, depth},
                 {deferred,

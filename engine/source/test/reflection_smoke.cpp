@@ -3,18 +3,22 @@
 #include "runtime/core/meta/reflection/reflection_register.h"
 #include "_generated/serializer/all_serializer.h"
 #include "runtime/engine.h"
+#include "runtime/function/framework/component/audio/audio_source_component.h"
 #include "runtime/function/framework/component/camera/camera_component.h"
 #include "runtime/function/framework/component/component_meta.h"
+#include "runtime/function/framework/component/light/point_light_component.h"
 #include "runtime/function/framework/component/lua/lua_component.h"
 #include "runtime/function/framework/component/motor/motor_component.h"
 #include "runtime/function/framework/component/transform/transform_component.h"
 #include "runtime/function/framework/object/object.h"
+#include "runtime/resource/res_type/components/mesh.h"
 #include "runtime/resource/res_type/global/global_rendering.h"
 
 #include <entt/core/hashed_string.hpp>
 #include <entt/meta/resolve.hpp>
 
 #include <stdexcept>
+#include <string_view>
 
 using namespace Piccolo;
 
@@ -56,6 +60,92 @@ static void checkFields()
           "Invalid vector access");
     check(!Reflection::TypeMeta::newArrayAccessorFromName("Missing", array) && !array.get(0, values),
           "Failed lookup retained previous array type");
+}
+
+static void checkFieldDescriptors()
+{
+    for (float invalid : {0.f, 180.f})
+    {
+        CameraParameter camera;
+        bool rejected = false;
+        try { Serializer::read(Json::object {{"fov", invalid}}, camera); }
+        catch (const SerializationError& error) { rejected = std::string(error.what()).find("fov") != std::string::npos; }
+        check(rejected, "Camera field bound was not enforced during decoding");
+    }
+    const auto audio = Reflection::TypeMeta::newMetaFromName("AudioSourceComponent");
+    check(audio.isValid(), "AudioSourceComponent is not reflected");
+    const auto volume = audio.getFieldByName("m_volume");
+    const auto pitch  = audio.getFieldByName("m_pitch");
+    const auto clip   = audio.getFieldByName("m_clip");
+    check(volume.isValid() && pitch.isValid() && clip.isValid(), "Missing audio fields");
+    const auto& volume_spec = volume.descriptor();
+    check(volume_spec.label && std::string_view(volume_spec.label) == "Volume" &&
+              volume_spec.widget && std::string_view(volume_spec.widget) == "Slider" &&
+              volume_spec.min && *volume_spec.min == 0.f && volume_spec.max && *volume_spec.max == 1.f &&
+              volume_spec.step == 0.01f && volume_spec.accepts(0.f) && volume_spec.accepts(1.f) &&
+              !volume_spec.accepts(-.1f) && !volume_spec.accepts(1.1f) && !volume_spec.readOnly,
+          "Volume descriptor does not round-trip its slider bounds");
+    const auto& pitch_spec = pitch.descriptor();
+    check(pitch_spec.min && *pitch_spec.min == .5f && pitch_spec.max && *pitch_spec.max == 2.f &&
+          pitch_spec.accepts(.5f) && !pitch_spec.accepts(.49f),
+          "Pitch descriptor lost its range");
+    const auto& clip_spec = clip.descriptor();
+    check(clip_spec.assetType && std::string_view(clip_spec.assetType) == "AudioClip",
+          "Audio clip descriptor lost its asset type");
+    // Unannotated fields must return empty strings, never null pointers.
+    const auto plain = Reflection::TypeMeta::newMetaFromName("Vector3").getFieldByName("x");
+    check(plain.isValid(), "Missing unannotated field");
+    const auto& loop_spec = plain.descriptor();
+    check(loop_spec.label && !*loop_spec.label && loop_spec.category && !*loop_spec.category &&
+              loop_spec.unit && !*loop_spec.unit && loop_spec.widget && !*loop_spec.widget &&
+              loop_spec.assetType && !*loop_spec.assetType && loop_spec.apply && !*loop_spec.apply &&
+              loop_spec.options && !*loop_spec.options && !loop_spec.min && !loop_spec.max &&
+              loop_spec.step == 0.f && !loop_spec.readOnly && loop_spec.accepts(-100.f),
+          "Unannotated descriptor is not an empty default");
+
+    const auto light = Reflection::TypeMeta::newMetaFromName("PointLightComponent");
+    const auto  flux = light.getFieldByName("m_flux");
+    check(flux.isValid(), "Missing point light fields");
+    const auto& flux_spec = flux.descriptor();
+    check(flux_spec.widget && std::string_view(flux_spec.widget) == "RadiantFlux" &&
+              flux_spec.unit && std::string_view(flux_spec.unit) == "W",
+          "Point light flux descriptor lost its widget");
+
+    const auto camera = Reflection::TypeMeta::newMetaFromName("CameraParameter");
+    const auto  fov   = camera.getFieldByName("m_fov");
+    const auto& fov_spec = fov.descriptor();
+    check(fov.isValid() && fov_spec.widget && std::string_view(fov_spec.widget) == "Slider" &&
+              fov_spec.accepts(.5f) && fov_spec.accepts(179.5f) &&
+              fov_spec.accepts(50.f) && !fov_spec.accepts(180.f) && !fov_spec.accepts(0.f),
+          "Camera fov descriptor lost its bounds");
+
+    const auto mesh      = Reflection::TypeMeta::newMetaFromName("SubMeshRes");
+    const auto  obj_file = mesh.getFieldByName("m_obj_file_ref");
+    const auto  material = mesh.getFieldByName("m_material");
+    const auto  transform = mesh.getFieldByName("m_transform");
+    check(obj_file.isValid() && material.isValid() && transform.isValid(), "Missing mesh fields");
+    check(std::string_view(obj_file.descriptor().assetType) == "Mesh" &&
+              std::string_view(obj_file.descriptor().apply) == "Rebuild",
+          "Mesh file descriptor must rebuild on edit");
+    check(std::string_view(material.descriptor().assetType) == "Material" &&
+              std::string_view(material.descriptor().apply) == "Rebind",
+          "Material descriptor must rebind on edit");
+    check(std::string_view(transform.descriptor().apply) == "Rebind" && !*transform.descriptor().assetType,
+          "Transform descriptor must rebind on edit");
+    const auto sub_meshes = Reflection::TypeMeta::newMetaFromName("MeshComponentRes")
+                                .getFieldByName("m_sub_meshes")
+                                .descriptor();
+    check(std::string_view(sub_meshes.widget) == "List" &&
+              std::string_view(sub_meshes.assetType) == "Mesh" &&
+              std::string_view(sub_meshes.apply) == "Rebuild",
+          "Sub mesh list descriptor lost its list widget");
+
+    // Invalid descriptors fall back to the default instead of null pointers.
+    const auto missing = Reflection::TypeMeta::newMetaFromName("Missing");
+    check(!missing.getFieldByName("m_anything").isValid() &&
+              !missing.getFieldByName("m_anything").descriptor().readOnly &&
+              missing.getFieldByName("m_anything").descriptor().accepts(0.f),
+          "Invalid field accessor has no default descriptor");
 }
 
 static void checkLua()
@@ -175,6 +265,7 @@ int main()
     Reflection::TypeMetaRegister::metaRegister();
     check(first && first == ComponentMeta::find("LuaComponent"), "Duplicate registration invalidated metadata");
     checkFields();
+    checkFieldDescriptors();
     checkTransformSchedule();
     checkLua();
     Reflection::TypeMetaRegister::metaUnregister();

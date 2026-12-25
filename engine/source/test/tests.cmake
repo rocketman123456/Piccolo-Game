@@ -25,18 +25,36 @@ piccolo_runtime_test(StorySavesSmoke story_saves_smoke.cpp)
 
 set(editor_source "${PICCOLO_ROOT_DIR}/engine/source/editor/source")
 add_library(EditorTestEdits STATIC "${editor_source}/scene_history.cpp" "${editor_source}/object_edit.cpp"
-            "${editor_source}/property_edit.cpp" "${editor_source}/animation_edit.cpp")
+            "${editor_source}/property_edit.cpp" "${editor_source}/animation_edit.cpp"
+            "${editor_source}/asset_reload.cpp" "${editor_source}/component_edit.cpp")
 target_link_libraries(EditorTestEdits PUBLIC PiccoloRuntime)
 piccolo_runtime_test(EditorHistorySmoke editor_history_smoke.cpp)
-piccolo_runtime_test(EditorPropertySmoke editor_property_smoke.cpp)
+piccolo_runtime_test(EditorPropertySmoke editor_property_smoke.cpp "${editor_source}/property_panel.cpp"
+                     "${editor_source}/rule_fields.cpp" "${editor_source}/rule_graph.cpp" "${editor_source}/component_panel.cpp"
+                     "${editor_source}/asset_picker.cpp" "${editor_source}/editor_file_service.cpp")
 piccolo_runtime_test(LevelSmoke level_smoke.cpp)
-piccolo_runtime_test(AnimationSmoke animation_smoke.cpp)
+piccolo_runtime_test(AnimationSmoke animation_smoke.cpp "${editor_source}/animation_machine_panel.cpp")
 foreach(target EditorHistorySmoke EditorPropertySmoke LevelSmoke AnimationSmoke)
     target_link_libraries(${target} PRIVATE EditorTestEdits)
 endforeach()
-piccolo_runtime_test(EditorAssetsSmoke editor_assets_smoke.cpp "${editor_source}/editor_file_service.cpp")
-file(GLOB story_editor_sources CONFIGURE_DEPENDS "${editor_source}/story_editor*.cpp")
-piccolo_runtime_test(StoryEditorSmoke story_editor_smoke.cpp ${story_editor_sources} "${editor_source}/editor_widgets.cpp")
+piccolo_runtime_test(EditorAssetsSmoke editor_assets_smoke.cpp "${editor_source}/editor_file_service.cpp"
+                     "${editor_source}/asset_browser.cpp")
+target_link_libraries(EditorAssetsSmoke PRIVATE stb)
+target_sources(RenderGraphSmoke PRIVATE "${editor_source}/render_graph_viewer.cpp")
+piccolo_runtime_test(PrefabEditorSmoke prefab_editor_smoke.cpp "${editor_source}/prefab_draft.cpp"
+                     "${editor_source}/story_editor_document.cpp" "${editor_source}/asset_reload.cpp")
+piccolo_runtime_test(MaterialEditorSmoke material_editor_smoke.cpp "${editor_source}/material_preview.cpp"
+                     "${editor_source}/story_editor_document.cpp" "${editor_source}/material_editor.cpp"
+                     "${editor_source}/story_editor_widgets.cpp" "${editor_source}/asset_picker.cpp"
+                     "${editor_source}/editor_file_service.cpp")
+target_link_libraries(MaterialEditorSmoke PRIVATE stb)
+foreach(target PrefabEditorSmoke MaterialEditorSmoke)
+    target_compile_definitions(${target} PRIVATE PICCOLO_GAME_SOURCE="project")
+endforeach()
+file(GLOB story_editor_sources CONFIGURE_DEPENDS "${editor_source}/story_editor*.cpp" "${editor_source}/data_table*.cpp")
+piccolo_runtime_test(StoryEditorSmoke story_editor_smoke.cpp ${story_editor_sources} "${editor_source}/editor_widgets.cpp"
+                     "${editor_source}/editor_registry.cpp"
+                     "${editor_source}/asset_picker.cpp" "${editor_source}/editor_file_service.cpp")
 target_compile_definitions(StoryEditorSmoke PRIVATE PICCOLO_GAME_SOURCE="project")
 
 option(PICCOLO_EDITOR_GPU_TESTS "Run windowed editor smoke test with CTest" OFF)

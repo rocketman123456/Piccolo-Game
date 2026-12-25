@@ -50,6 +50,9 @@ namespace Piccolo
         });
         for (auto i : order)
             m_passes.push_back(std::move(passes[i]));
+        if (order.size() != passes.size())
+            for (const auto& pass : passes)
+                if (!contains(pass.id)) m_pruned.push_back(pass.id);
 
         auto depend = [&](Access from, Access to) {
             const RHIDependencyFlags flags = from.local && to.local ? RHI_DEPENDENCY_BY_REGION_BIT : 0;

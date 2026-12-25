@@ -10,7 +10,7 @@ namespace Piccolo
     {
     public:
         bool configure(EnvironmentRes data, float start, bool reverse);
-        void sample(float hour, PDirectionalLight& light, AmbientLight& ambient);
+        void sample(float hour, PDirectionalLight& light, AmbientLight& ambient, float sunlight = 1.f, float mist = 1.f);
         void advanceWind(float seconds);
         float startHour() const { return m_start; }
 

@@ -15,6 +15,7 @@
 namespace Piccolo
 {
     class Character;
+    struct ComponentMeta;
     class GObject;
     class ObjectInstanceRes;
     class PhysicsScene;
@@ -54,6 +55,7 @@ namespace Piccolo
         void                     setAlternateLayer(bool alternate) { m_alternate = alternate; }
         bool                     isAlternateLayer() const { return m_alternate; }
         const InteractionSystem& interactions() const { return m_interactions; }
+        void requestPassage(const Vector3& foot) { m_interactions.requestPassage(foot); }
         bool restoreDoors(const Json& doors, std::string& error) { return m_interactions.restoreDoors(doors, error); }
         const std::string&       getInteractionPrompt() const { return m_interactions.prompt(); }
         const auto&              getInteractionEvents() const { return m_interactions.events(); }
@@ -78,11 +80,16 @@ namespace Piccolo
         GObjectID insertObject(const ObjectInstanceRes& instance, std::size_t index);
         bool      canDeleteGObject(GObjectID go_id) const;
         bool      deleteGObjectByID(GObjectID go_id);
+        // A null entry restores the definition (or removes an instance-only component).
+        bool setComponentOverride(GObjectID id, const std::string& type, const Json& entry, std::string& error);
+        bool refreshObjectDefinition(GObjectID id, const Json& definition, std::string& error);
 
         std::weak_ptr<PhysicsScene> getPhysicsScene() const { return m_physics_scene; }
 
     protected:
         std::shared_ptr<GObject> stageObject(const ObjectInstanceRes& instance, std::size_t index, const Json& definition);
+        bool replaceComponent(const std::shared_ptr<GObject>& object, const ComponentMeta& meta, const Json& source,
+                              const Json& entry, std::string& error);
         void                     clear();
         void                     updatePlayMode();
         void                     syncWorldLayer();

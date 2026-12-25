@@ -200,15 +200,22 @@ int main()
     fs::create_directories((project / url).parent_path());
     std::ofstream(project / url) << "{}";
     auto object = current->getGObjectByID(current->getObjectIDs().front());
+    auto* sourceComponent = object.lock()->tryGetComponent(AudioSourceComponent);
+    const auto field = Reflection::TypeMeta::newMetaFromName("AudioSourceComponent").getFieldByName("m_volume");
     for (float volume : {-0.1f, 1.2f})
     {
         LuaComponent::set<float>(object, "AudioSourceComponent.m_volume", volume);
+        check(LuaComponent::get<float>(object, "AudioSourceComponent.m_volume") == .5f,
+              "A script bypassed the shared volume constraint");
+        // A native writer can bypass script/editor admission. Saving must still protect both copies.
+        field.set(sourceComponent, &volume);
         Json runtime, source;
         check(!world.saveCurrentLevel() && !world.saveCurrentLevel(project.string()) &&
                   current->getSaveError().find("Loop") != std::string::npos &&
                   ctx.m_asset_manager->loadJson(url, runtime) && runtime == saved &&
                   ctx.m_asset_manager->loadJson((project / url).string(), source) && source == Json::object {},
               "Invalid volume overwrote the runtime or project level");
+        sourceComponent->setVolume(.5f);
     }
     const auto& loop = saved["objects"][0]["instanced_components"][0]["$context"];
     check(loop["clip"].string_value() == "tone.wav" && loop["loop"].bool_value() && loop["spatial"].bool_value() &&

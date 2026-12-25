@@ -1,7 +1,7 @@
 #pragma once
 
 #include "runtime/function/framework/object/object_id_allocator.h"
-#include "runtime/resource/res_type/data/blend_state.h"
+#include "runtime/resource/res_type/components/animation.h"
 
 #include <variant>
 
@@ -35,7 +35,8 @@ namespace Piccolo
             };
             Values before, after;
         };
-        std::variant<Start, Timing, Blend> change;
+        struct Machine { AnimationMachine before, after; };
+        std::variant<Start, Timing, Blend, Machine> change;
 
         bool merge(const AnimationEdit& next);
         bool empty() const;

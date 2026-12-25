@@ -5,6 +5,8 @@
 #include "runtime/function/render/render_resource.h"
 #include "runtime/function/render/render_scene.h"
 
+#include <algorithm>
+#include <stdexcept>
 #include <unordered_set>
 #include <utility>
 
@@ -28,7 +30,70 @@ namespace Piccolo
 
         PreparedMesh mesh;
         mesh.data = RenderResourceBase::loadMeshData(*m_assets, source, mesh.bounds);
+        mesh.inspectBindings();
         return cache.emplace(source, std::move(mesh)).first->second.bounds;
+    }
+
+    void RenderSystem::PreparedMesh::inspectBindings()
+    {
+        const auto& buffer = data.m_skeleton_binding_buffer;
+        if (!buffer)
+            return;
+        max_joint = 0;
+        const auto* bind = static_cast<const MeshVertexBindingDataDefinition*>(buffer->m_data);
+        for (size_t i = 0; i < buffer->m_size / sizeof(*bind); ++i)
+        {
+            const auto& b = bind[i];
+            if (b.m_weight0) *max_joint = std::max(*max_joint, size_t(b.m_index0));
+            if (b.m_weight1) *max_joint = std::max(*max_joint, size_t(b.m_index1));
+            if (b.m_weight2) *max_joint = std::max(*max_joint, size_t(b.m_index2));
+            if (b.m_weight3) *max_joint = std::max(*max_joint, size_t(b.m_index3));
+        }
+    }
+
+    bool RenderSystem::matchesPalette(const MeshSourceDesc& source, size_t bones) const
+    {
+        const auto& cache = m_candidate_meshes ? *m_candidate_meshes : m_meshes;
+        const auto& joint = cache.at(source).max_joint;
+        return bones ? joint && *joint <= bones : !joint;
+    }
+
+    void RenderSystem::refreshSkinnedMesh(const MeshSourceDesc& source, size_t joints)
+    {
+        PreparedMesh next;
+        next.data = RenderResourceBase::loadMeshData(*m_assets, source, next.bounds);
+        next.inspectBindings();
+        if (!next.max_joint || *next.max_joint > joints)
+            throw std::runtime_error("Mesh does not match skeleton: " + source.m_mesh_file);
+        publishMesh(source, std::move(next));
+    }
+
+    void RenderSystem::refreshStaticMesh(const MeshSourceDesc& source)
+    {
+        PreparedMesh next;
+        next.data = RenderResourceBase::loadMeshData(*m_assets, source, next.bounds);
+        if (next.data.m_skeleton_binding_buffer)
+            throw std::runtime_error("Expected a static mesh: " + source.m_mesh_file);
+        publishMesh(source, std::move(next));
+    }
+
+    void RenderSystem::publishMesh(const MeshSourceDesc& source, PreparedMesh next)
+    {
+        size_t id;
+        if (m_render_scene && m_render_scene->getMeshAssetIdAllocator().getElementGuid(source,id))
+        {
+            m_render_resource->replaceMesh(*m_rhi,id,next.data);
+            next.data = {};
+            for (auto& entity : m_render_scene->m_render_entities)
+                if (entity.m_mesh_asset_id == id) entity.setGeometry(entity.modelMatrix(),next.bounds);
+        }
+        m_meshes.insert_or_assign(source,std::move(next));
+    }
+
+    void RenderSystem::refreshTexture(const std::string& path)
+    {
+        if (m_render_scene)
+            m_render_resource->refreshTexture(*m_rhi, path, m_render_scene->getMaterialAssetdAllocator());
     }
 
     void RenderSystem::clearForLevelReloading()
@@ -81,6 +146,8 @@ namespace Piccolo
             while (!dirty->isEmpty())
             {
                 const auto& object = dirty->getNextProcessObject();
+                if (m_render_scene->getInstanceIdAllocator().hasElement({object.getId(), object.parts()->size()}))
+                    m_render_scene->deleteEntityByGObjectID(object.getId());
                 for (size_t i = 0; i < object.parts()->size(); ++i)
                     syncObjectPart(object, i);
                 dirty->pop();
@@ -88,7 +155,7 @@ namespace Piccolo
             dirty.reset();
         }
 
-        // A deletion supersedes any update for the same object in this frame.
+        // A pending deletion is the last operation for that object in this frame.
         if (auto& deleted = frame.m_game_object_to_delete)
         {
             std::unordered_set<GObjectID> removed;
@@ -125,9 +192,10 @@ namespace Piccolo
         const auto& material = part.m_material_desc;
         MaterialSourceDesc textures {material.m_base_color_texture_file, material.m_metallic_roughness_texture_file,
                                      material.m_normal_texture_file, material.m_occlusion_texture_file,
-                                     material.m_emissive_texture_file};
+                                     material.m_emissive_texture_file, material, material.m_unlit_blend};
         const auto& source          = material.m_with_texture ? textures : m_default_material;
         entity.m_self_lit           = !source.m_emissive_file.empty();
+        entity.m_blend              = material.m_unlit_blend;
         auto&       material_ids    = m_render_scene->getMaterialAssetdAllocator();
         const bool  upload_material = !material_ids.getElementGuid(source, entity.m_material_asset_id);
         if (upload_material)

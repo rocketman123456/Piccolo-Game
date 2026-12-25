@@ -5,8 +5,9 @@ namespace Piccolo
     class RenderDebugConfig
     {
     public:
-        enum class Collisions { Off, Wireframe, Solid };
+        enum class Collisions { Off, Wireframe, Solid, PhysicsOnly };
         Collisions collisions {Collisions::Off};
+        bool sound_sources {false};
 
         struct Animation
         {

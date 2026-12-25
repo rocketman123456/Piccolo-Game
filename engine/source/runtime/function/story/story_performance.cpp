@@ -20,7 +20,7 @@ namespace Piccolo
         static const Json none;
         const int date = static_cast<int>(minute / day), now = static_cast<int>(minute % day);
         for (const auto& slot : slots)
-            if (slot.time.contains(date, now) && matches(slot.entry["when"])) return slot.entry;
+            if (slot.time.contains(date, now) && matchesAt(slot.entry["when"],minute)) return slot.entry;
         return none;
     }
 
@@ -89,7 +89,10 @@ namespace Piccolo
                 return reject(key + ".next_point");
             if (!wait.is_number() || !(wait.number_value() >= 0 && wait.number_value() <= std::numeric_limits<float>::max()))
                 return reject(key + ".wait_seconds");
-            progress.emplace(name, RoutineProgress {value["id"].string_value(), point.int_value(), float(wait.number_value())});
+            const auto& step=value["step"];
+            const auto& steps=m_definition["behaviors"][(*slot)["sequence"].string_value()]["steps"].array_items();
+            if (has(value,"step") && (!integer(step) || size_t(step.int_value())>steps.size())) return reject(key+".step");
+            progress.emplace(name, RoutineProgress {value["id"].string_value(), point.int_value(), float(wait.number_value()),step.int_value()});
         }
         StoryTimeline timeline;
         Json::object origins;

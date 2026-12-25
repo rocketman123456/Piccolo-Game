@@ -196,8 +196,6 @@ namespace Piccolo
 
     void StoryEditor::Studio::behaviorPanel(Json& entry)
     {
-        field(entry, "place", "地点名称");
-        TextDisabled("地点名称用于日历，实际位置由行为和路点决定。");
         if (BeginCombo("行为", behaviorName(entry)))
         {
             for (const auto& [key, label] : behaviors)
@@ -206,6 +204,8 @@ namespace Piccolo
                 if (!Selectable(label, current) || current) continue;
                 put(entry, "behavior", key);
                 const std::string_view kind(key);
+                if (kind!="sequence") {put(entry,"location",{});put(entry,"sequence",{});}
+                else put(entry,"place",{});
                 if (kind != "patrol") put(entry, "pause", {});
                 if (kind == "stay" || entry["speed"].number_value() == 0) put(entry, "speed", {});
                 if (kind == "goto" || kind == "patrol")
@@ -227,8 +227,33 @@ namespace Piccolo
             if (enabledButton("恢复默认", has(entry, key))) put(entry, key, {});
         };
         const std::string_view kind = entry["behavior"].string_value();
+        if (kind != "sequence")
+        {
+            field(entry, "place", "地点名称");
+            TextWrapped("地点名称只作说明。要让人物走到已放置的地点，请选「行为序列」。");
+        }
         if (kind != "stay") number("speed", "速度（米/秒）", root["residents"][actor]["speed"].number_value());
         if (kind == "patrol") number("pause", "停留秒数", 0);
+        if (kind=="sequence")
+        {
+            String location=entry["location"].string_value(), sequence=entry["sequence"].string_value();
+            if (select("目标地点",location,root["locations"].object_items(),false)) put(entry,"location",location);
+            if (select("行为序列",sequence,root["behaviors"].object_items(),false)) put(entry,"sequence",sequence);
+            if (!sequence.empty()) SeparatorText("行动预览");
+            int index = 0;
+            for (const auto& step:root["behaviors"][sequence]["steps"].array_items())
+            {
+                auto target=step["target"].string_value();
+                if (target=="$location") target=location;
+                const auto& op = step["op"].string_value();
+                ++index;
+                if (op == "move" || op == "face")
+                    TextWrapped("%d. %s  %s", index, op == "move" ? "前往" : "朝向", target.empty() ? "请选择目标地点" : description(root["locations"][target]).c_str());
+                else if (op == "wait") Text("%d. 等待  %g 秒", index, step["seconds"].number_value());
+                else TextWrapped("%d. %s  %s  %g 秒", index, op == "action" ? "动作" : "说话",
+                                 step[op == "action" ? "clip" : "text"].string_value().c_str(), step["seconds"].number_value());
+            }
+        }
         if (kind == "goto" || kind == "patrol") route(entry, kind == "patrol");
     }
 

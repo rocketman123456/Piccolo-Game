@@ -81,6 +81,9 @@ namespace Piccolo
     void VulkanRHI::initialize(RHIInitInfo init_info)
     {
         m_window = init_info.window_system->getWindow();
+#ifdef __APPLE__
+        m_startup_presents = init_info.window_system->hidden() ? 0 : 2;
+#endif
 
         std::array<int, 2> window_size = init_info.window_system->getWindowSize();
 

@@ -18,6 +18,9 @@ namespace Piccolo
         Component& (*emplace)(entt::registry&, entt::entity, const Json&);
         Component* (*get)(entt::registry&, entt::entity);
         void (*tick)(entt::registry&, float);
+        Json (*normalize)(const Json&, bool validate); // Decode into fresh typed storage; never activate it.
+        void (*remove)(entt::registry&, entt::entity);
+        static const std::vector<const ComponentMeta*>& registered();
 
         static const ComponentMeta* find(const std::string& name);
         static void                 tickAll(entt::registry& registry, float delta_time, bool editor);

@@ -124,6 +124,7 @@ namespace Piccolo
         }
 
         body_interface.AddBody(jph_body->GetID(), JPH::EActivation::Activate);
+        ++m_geometry_revision;
         LOG_INFO("Add Body: {}", jph_body->GetID().GetIndexAndSequenceNumber());
 
         return jph_body->GetID().GetIndexAndSequenceNumber();
@@ -170,6 +171,7 @@ namespace Piccolo
     {
         JPH::BodyInterface& body_interface = m_physics.m_jolt_physics_system->GetBodyInterface();
 
+        ++m_geometry_revision;
         body_interface.SetPositionAndRotation(JPH::BodyID(body_id),
                                               toVec3(global_transform.m_position),
                                               toQuat(global_transform.m_rotation),
@@ -181,6 +183,7 @@ namespace Piccolo
         JPH::BodyInterface& body_interface = m_physics.m_jolt_physics_system->GetBodyInterface();
         LOG_INFO("Remove Body {}", body_id)
         body_interface.RemoveBody(JPH::BodyID(body_id));
+        ++m_geometry_revision;
         body_interface.DestroyBody(JPH::BodyID(body_id));
     }
 

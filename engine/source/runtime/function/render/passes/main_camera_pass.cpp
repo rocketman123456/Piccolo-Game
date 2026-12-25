@@ -14,7 +14,8 @@ namespace Piccolo
 
         setupAttachments();
         setupRenderPass();
-        m_collision_lines.initializeScene(m_rhi, m_framebuffer.render_pass, m_scene_color_subpass);
+        m_collision_depth.initializeScene(m_rhi, m_framebuffer.render_pass, m_scene_color_subpass);
+        m_collision_edges.initializeScene(m_rhi, m_framebuffer.render_pass, m_scene_color_subpass);
         m_collision_faces.initializeScene(m_rhi, m_framebuffer.render_pass, m_scene_color_subpass);
         setupDescriptorSetLayout();
         setupPipelines();
@@ -69,12 +70,14 @@ namespace Piccolo
                 case _main_camera_pass_gbuffer_a:
                 case _main_camera_pass_gbuffer_b: target.format = RHI_FORMAT_R8G8B8A8_UNORM; break;
                 case _main_camera_pass_gbuffer_c: target.format = RHI_FORMAT_R8G8B8A8_SRGB; break;
+                case _main_camera_pass_collision_depth: target.format = m_rhi->getDepthImageInfo().depth_image_format; break;
                 default: target.format = RHI_FORMAT_R16G16B16A16_SFLOAT; break;
             }
             m_rhi->createImage(extent.width, extent.height, target.format, RHI_IMAGE_TILING_OPTIMAL,
                                m_graph.usage(slot), RHI_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
                                target.image, target.mem, 0, 1, 1);
-            m_rhi->createImageView(target.image, target.format, RHI_IMAGE_ASPECT_COLOR_BIT,
+            m_rhi->createImageView(target.image, target.format,
+                                   slot == _main_camera_pass_collision_depth ? RHI_IMAGE_ASPECT_DEPTH_BIT : RHI_IMAGE_ASPECT_COLOR_BIT,
                                    RHI_IMAGE_VIEW_TYPE_2D, 1, 1, target.view);
         }
     }
@@ -88,7 +91,7 @@ namespace Piccolo
         {
             const auto slot = slots[i];
             auto& clear = m_clear_values[i];
-            if (slot == _main_camera_pass_depth)
+            if (slot == _main_camera_pass_depth || slot == _main_camera_pass_collision_depth)
                 clear.depthStencil = {1.f, 0};
             else if (slot == _main_camera_pass_backup_buffer_odd || slot == _main_camera_pass_backup_buffer_even ||
                      slot == _main_camera_pass_post_process_buffer_odd || slot == _main_camera_pass_swap_chain_image)
@@ -96,7 +99,7 @@ namespace Piccolo
 
             if (slot == _main_camera_pass_swap_chain_image)
                 targets[slot] = {m_rhi->getSwapchainInfo().image_format, RHI_IMAGE_LAYOUT_PRESENT_SRC_KHR};
-            else if (slot == _main_camera_pass_depth)
+            else if (slot == _main_camera_pass_depth || slot == _main_camera_pass_collision_depth)
                 targets[slot] = {m_rhi->getDepthImageInfo().depth_image_format,
                                  RHI_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
             else
@@ -187,6 +190,9 @@ namespace Piccolo
         {
             if (i != 0)
                 m_rhi->cmdNextSubpassPFN(command, RHI_SUBPASS_CONTENTS_INLINE);
+            // Still enter every Vulkan subpass, but leave scene and post-processing draws out.
+            if (debug.physicsOnly() && i < m_scene_color_subpass)
+                continue;
             // Forward rendering shares the clear operations and pipeline layouts
             // of the deferred path, but submits opaque geometry in Forward Lighting.
             switch (passes[i].id)
@@ -214,21 +220,27 @@ namespace Piccolo
                         drawMeshes(_render_pipeline_type_mesh_lighting);
                         drawSkybox();
                     }
+                    drawMeshes(_render_pipeline_type_mesh_blend);
                     m_particle_pass->draw();
                     m_rhi->popEvent(command);
                     break;
                 case _main_camera_subpass_tone_mapping: tone_mapping.draw(); break;
-                case _main_camera_subpass_color_grading: color_grading.draw(); break;
-                case _main_camera_subpass_fxaa: fxaa.draw(); break;
+                case _main_camera_subpass_color_grading:
+                    if (!debug.physicsOnly()) color_grading.draw();
+                    break;
+                case _main_camera_subpass_fxaa:
+                    if (!debug.physicsOnly()) fxaa.draw();
+                    break;
                 case _main_camera_subpass_ui:
-                    drawAxis();
+                    if (!debug.physicsOnly()) drawAxis();
                     ui.draw();
                     break;
                 case _main_camera_subpass_combine_ui: combine.draw(); break;
                 default: throw std::logic_error("Unbound main camera pass");
             }
             if (i == m_scene_color_subpass)
-                debug.drawCollisions(m_collision_lines.getPipeline(), m_collision_faces.getPipeline());
+                debug.drawCollisions(m_collision_depth.getPipeline(), m_collision_faces.getPipeline(),
+                                     m_collision_edges.getPipeline());
         }
         m_rhi->cmdEndRenderPassPFN(command);
     }
@@ -237,8 +249,12 @@ namespace Piccolo
     {
         // Forward and deferred geometry differ only in their pipeline.
         m_draws.clear();
+        const bool blend = type == _render_pipeline_type_mesh_blend;
         for (const auto& node : *m_visiable_nodes.p_main_camera_visible_mesh_nodes)
-            m_draws.add(node);
+            if (node.blend == blend)
+                m_draws.add(node);
+        if (!m_draws.size())
+            return;
         m_draws.sort(MeshDrawList::Key::MaterialAndMesh);
 
         const auto&    pipeline = m_render_pipelines[type];

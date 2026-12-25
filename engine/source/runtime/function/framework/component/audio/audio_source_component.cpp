@@ -1,4 +1,5 @@
 #include "runtime/function/framework/component/audio/audio_source_component.h"
+#include "_generated/serializer/all_serializer.h"
 
 #include "runtime/engine.h"
 #include "runtime/function/framework/component/transform/transform_component.h"
@@ -11,7 +12,10 @@ namespace Piccolo
 {
     AudioSourceComponent::~AudioSourceComponent() { stop(); }
 
-    bool AudioSourceComponent::validateResource() const { return m_volume >= 0.f && m_volume <= 1.f; }
+    bool AudioSourceComponent::validateResource() const
+    {
+        return Serializer::validFields(*this);
+    }
 
     std::optional<Vector3> AudioSourceComponent::sourcePosition() const
     {
@@ -36,7 +40,7 @@ namespace Piccolo
         if (!audio || clip.empty() || (m_spatial && !position))
             return false;
 
-        m_sound = audio->play(clip, m_loop, m_play_volume.value_or(m_volume), position);
+        m_sound = audio->play(clip, m_loop, m_play_volume.value_or(m_volume), position, m_pitch);
         m_audio = audio;
         return m_sound != 0;
     }
@@ -101,7 +105,7 @@ namespace Piccolo
         const auto audio = m_audio.lock();
         if (!audio || !audio->isPlaying(m_sound))
             stop();
-        else if (m_spatial)
+        else if (m_spatial && m_follow)
         {
             if (auto position = sourcePosition())
                 audio->setPosition(m_sound, *position);

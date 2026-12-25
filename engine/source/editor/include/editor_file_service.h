@@ -1,5 +1,8 @@
 #pragma once
 
+#include "runtime/resource/asset_registry/asset_registry.h"
+
+#include "runtime/core/meta/json.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -26,6 +29,10 @@ namespace Piccolo
     {
     public:
         void        buildEngineFileTree();
+        const AssetRegistry& registry() const;
+        const Json& componentPresets() const { return m_presets; }
+        std::vector<std::string> takeChangedAssets();
+        const std::string* drawDependencies(const std::string& path) const; // Clicked neighbor, if any.
         std::string renderingProfileForLevel(const std::string& level_url) const;
 
         EditorFileNode*            getEditorRootNode() { return &m_root_node; }
@@ -34,5 +41,6 @@ namespace Piccolo
     private:
         EditorFileNode      m_root_node {"asset", "Folder", "asset", -1};
         EditorFileNodeArray m_files;
+        Json m_presets;
     };
 } // namespace Piccolo

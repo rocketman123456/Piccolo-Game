@@ -23,7 +23,7 @@ namespace Piccolo
 {
     RuntimeGlobalContext g_runtime_global_context;
 
-    void RuntimeGlobalContext::startSystems(const std::string& config_file_path)
+    void RuntimeGlobalContext::startSystems(const std::string& config_file_path, bool hidden)
     {
         m_config_manager = std::make_shared<ConfigManager>();
         m_config_manager->initialize(config_file_path);
@@ -33,13 +33,14 @@ namespace Piccolo
         m_logger_system = std::make_shared<LogSystem>();
 
         m_asset_manager = std::make_shared<AssetManager>();
-        m_audio_system = std::make_shared<AudioSystem>();
+        m_audio_system = std::make_shared<AudioSystem>(hidden ? AudioSystem::Output::Offline : AudioSystem::Output::Device);
 
         m_physics_manager = std::make_shared<PhysicsManager>();
         m_physics_manager->initialize();
 
         m_window_system = std::make_shared<WindowSystem>();
         WindowCreateInfo window_create_info;
+        window_create_info.hidden = hidden;
         m_window_system->initialize(window_create_info);
 
         m_input_system = std::make_shared<InputSystem>();

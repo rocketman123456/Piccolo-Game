@@ -2,6 +2,7 @@
 #include "runtime/core/meta/reflection/reflection_register.h"
 #include "runtime/engine.h"
 #include "runtime/function/character/character.h"
+#include "runtime/function/behavior/behavior_registry.h"
 #include "runtime/function/framework/component/door/door_component.h"
 #include "runtime/function/framework/component/light/point_light_component.h"
 #include "runtime/function/framework/component/mesh/mesh_component.h"
@@ -312,6 +313,92 @@ namespace
               "Re-enabled door submitted a stale render transform");
     }
 
+    void checkBehaviorRules(WorldManager& world, const fs::path& root)
+    {
+        static int calls = 0;
+        auto& registry = BehaviorRegistry::instance();
+        check(registry.registerCondition("test_trigger", [](const Json&, const BehaviorContext& context, const Json::object&) {
+            return context.event.id == "lever";
+        }), "Cannot register a behavior condition");
+        check(registry.registerAction("test_record", [](const Json&, const BehaviorContext& context, Json::object&) {
+            if (context.event.id == "lever")
+                ++calls;
+            return true;
+        }, {}, {{"count", 1}}), "Cannot register a behavior action");
+        const auto menu = registry.presets();
+        check(menu["actions"]["test_record"]["count"] == 1 && menu["when"]["test_trigger"]["type"] == "test_trigger",
+              "Project behavior parameters were not offered to the rule editor");
+        std::ofstream(root / "panel.lua") << R"(
+            function on_interact(id, open)
+                if id == "panel" then set_bool(GameObject, "WorldLayerComponent.m_alternate", true) end
+                return open
+            end
+        )";
+        std::ofstream(root / "test.level.json") << R"({"character_name":"Player","objects":[
+            {"name":"Player","definition":"player.object.json"},
+            {"name":"Controller","definition":"empty.object.json","instanced_components":[
+              {"$typeName":"BehaviourComponent","$context":{"rules":[
+                {"on":{"event":"inspect","id":"lever"},
+                 "when":[{"type":"flag","name":"used","equals":false},{"type":"layer","alternate":false},
+                         {"type":"test_trigger"}],
+                 "actions":[{"type":"set_flag","name":"used","value":true},{"type":"wait","seconds":0.25},
+                            {"type":"test_record"},{"type":"set_layer","alternate":true}]}
+              ]}}
+            ]},
+            {"name":"Panel","definition":"empty.object.json","instanced_components":[
+                {"$typeName":"TransformComponent","$context":{}},
+                {"$typeName":"LuaComponent","$context":{"script_file":"panel.lua"}},
+                {"$typeName":"WorldLayerComponent","$context":{}},
+                {"$typeName":"BehaviourComponent","$context":{"rules":[
+                    {"on":{"event":"inspect","id":"panel","target":"Panel"},
+                     "actions":[{"type":"set_layer","alternate":true}]}
+                ]}}
+            ]}],"triggers":[{"id":"lever","center":{"x":0},"radius":1,"prompt":"Pull"},
+                            {"id":"panel","center":{"x":4},"radius":1,"prompt":"Panel","target":"Panel"}]})";
+        check(world.reloadCurrentLevel(), "Cannot load authored behavior rules");
+        auto level = world.getCurrentActiveLevel().lock();
+        ObjectInstanceRes invalid;
+        invalid.m_definition = "empty.object.json";
+        const Json invalid_rule = Json::object {
+            {"on", Json::object {{"event", "inspect"}}},
+            {"actions", Json::array {Json::object {{"type", "wait"}, {"seconds", -1}}}}};
+        invalid.m_instanced_components = {Json::object {
+            {"$typeName", "BehaviourComponent"}, {"$context", Json::object {{"rules", Json::array {invalid_rule}}}}}};
+        check(level->createObject(invalid) == k_invalid_gobject_id, "Level accepted an invalid behavior wait");
+        check(world.saveCurrentLevel() && world.reloadCurrentLevel(), "Behavior rules did not survive save/reload");
+        level = world.getCurrentActiveLevel().lock();
+        g_is_editor_mode = false;
+        level->tick(0.f);
+        inspect(*level, 0, "Pull", "lever");
+        level->tick(0.125f);
+        check(calls == 0 && !level->isAlternateLayer(), "Behavior wait completed too early");
+        level->tick(0.125f);
+        check(calls == 1 && level->isAlternateLayer(), "Behavior sequence lost its event or skipped actions");
+        level->setAlternateLayer(false);
+        inspect(*level, 0, "Pull", "lever");
+        level->tick(0.25f);
+        check(calls == 1 && !level->isAlternateLayer(), "Behavior flag failed to gate a repeated interaction");
+        g_is_editor_mode = true;
+        level->tick(0.f);
+        g_is_editor_mode = false;
+        level->tick(0.f);
+        inspect(*level, 0, "Pull", "lever");
+        level->tick(0.25f);
+        check(calls == 2, "Behavior flags leaked across play sessions");
+        level->setAlternateLayer(false);
+        const auto panel = level->getGObjectByID(level->getObjectIDs().back()).lock();
+        level->getCurrentActiveCharacter().lock()->setPosition({4, 0, 0});
+        auto& input = *g_runtime_global_context.m_input_system;
+        input.onKey(GLFW_KEY_E, 0, GLFW_PRESS, 0);
+        input.onKey(GLFW_KEY_E, 0, GLFW_RELEASE, 0);
+        level->tick(0.f);
+        check(panel->tryGetComponent(WorldLayerComponent)->m_alternate && level->isAlternateLayer() &&
+                  level->getInteractionEvents().size() == 1 && level->getInteractionEvents().front().id == "panel",
+              "Legacy Lua and JSON behavior did not both handle the interaction");
+        g_is_editor_mode = true;
+        level->tick(0.f);
+    }
+
     void checkPointLights(Level& level)
     {
         auto& swap = g_runtime_global_context.m_render_system->getSwapContext();
@@ -474,6 +561,7 @@ int main()
               "Leaving play retained the runtime door transform or collision");
     }
 
+    checkBehaviorRules(*world, root);
     std::ofstream(root / "test.level.json") << R"({"objects":[]})";
     check(world->reloadCurrentLevel(), "Cannot reload an empty level");
     level = world->getCurrentActiveLevel().lock();

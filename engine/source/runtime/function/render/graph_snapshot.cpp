@@ -55,12 +55,15 @@ namespace Piccolo
                     writers.emplace(resource, index);
                     writes.emplace_back(resourceName(resource));
                 }
-                passes.emplace_back(Json::object {{"index", index}, {"name", pass.name},
-                                                  {"writes", std::move(writes)}, {"resize", bool(pass.resize)}});
+                Json::object node {{"index", index}, {"name", pass.name},
+                                   {"writes", std::move(writes)}, {"resize", bool(pass.resize)}};
+                if (!graph.lastCpuMs().empty()) node["cpuMs"] = graph.lastCpuMs()[index];
+                passes.emplace_back(std::move(node));
             }
             for (auto output : graph.outputs())
                 outputs.emplace_back(resourceName(output));
-            return Json::object {{"passes", std::move(passes)}, {"edges", std::move(edges)}, {"outputs", std::move(outputs)}};
+            return Json::object {{"passes", std::move(passes)}, {"edges", std::move(edges)},
+                                 {"pruned", graph.pruned()}, {"outputs", std::move(outputs)}};
         }
 
         // json11's int constructor is signed. A double preserves all uint32_t flag bits.
@@ -102,9 +105,11 @@ namespace Piccolo
                     {"srcStages", number(dep.srcStageMask)}, {"dstStages", number(dep.dstStageMask)},
                     {"srcAccess", number(dep.srcAccessMask)}, {"dstAccess", number(dep.dstAccessMask)},
                     {"flags", number(dep.dependencyFlags)}});
+            Json::array pruned;
+            for (auto id : graph.pruned()) pruned.emplace_back(names.at(id));
             return Json::object {{"passes", std::move(passes)}, {"edges", std::move(edges)},
                 {"attachments", std::move(attachments)}, {"dependencies", std::move(dependencies)},
-                {"exports", std::move(exports)}};
+                {"pruned", std::move(pruned)}, {"exports", std::move(exports)}};
         }
     } // namespace
 
@@ -119,7 +124,7 @@ namespace Piccolo
         Json::object graphs;
         graphs["camera"] = renderJson(camera,
             {"Base pass", "Deferred lighting", "Forward lighting", "Tone mapping", "Color grading", "FXAA", "UI", "Combine UI"},
-            {"GBuffer A", "GBuffer B", "GBuffer C", "HDR / FXAA", "Tone mapped", "Graded", "UI", "Depth", "Swapchain"},
+            {"GBuffer A", "GBuffer B", "GBuffer C", "HDR / FXAA", "Tone mapped", "Graded", "UI", "Collision depth", "Depth", "Swapchain"},
             {{resourceName(R::SceneColor), number(camera.input(_main_camera_subpass_combine_ui))},
              {resourceName(R::Depth), _main_camera_pass_depth}, {resourceName(R::Normals), _main_camera_pass_gbuffer_a},
              {resourceName(R::Composite), _main_camera_pass_swap_chain_image}});

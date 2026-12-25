@@ -2,6 +2,7 @@
 
 #include "runtime/function/render/render_pipeline_base.h"
 #include "runtime/function/render/frame_graph.h"
+#include "runtime/core/meta/json.h"
 
 #include <optional>
 
@@ -23,7 +24,8 @@ namespace Piccolo
 
         virtual uint32_t getGuidOfPickedMesh(const Vector2& picked_uv) override final;
 
-        std::string graphSnapshot(RENDER_PIPELINE_TYPE type, bool directional, bool point) const;
+        Json graphSnapshot(RENDER_PIPELINE_TYPE type, bool directional, bool point) const;
+        void setGraphProfiling(bool enabled);
 
         void setAxisVisibleState(bool state);
 

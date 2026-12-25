@@ -13,11 +13,12 @@ namespace Piccolo
         _main_camera_pass_backup_buffer_even            = 4,
         _main_camera_pass_post_process_buffer_odd       = 5,
         _main_camera_pass_post_process_buffer_even      = 6,
-        _main_camera_pass_depth                         = 7,
-        _main_camera_pass_swap_chain_image              = 8,
+        _main_camera_pass_collision_depth               = 7,
+        _main_camera_pass_depth                         = 8,
+        _main_camera_pass_swap_chain_image              = 9,
         _main_camera_pass_custom_attachment_count       = 5,
         _main_camera_pass_post_process_attachment_count = 2,
-        _main_camera_pass_attachment_count              = 9,
+        _main_camera_pass_attachment_count              = 10,
     };
 
     // Symbolic pass IDs. The graph assigns Vulkan subpass indices after pruning.

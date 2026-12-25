@@ -80,19 +80,18 @@ namespace Piccolo
         }
     } // namespace
 
-    void LevelDebugger::drawCollisions(const Level& level, DebugDrawGroup& group, bool solid)
+    void LevelDebugger::drawCollisions(const Level& level, DebugDrawGroup& group, RenderDebugConfig::Collisions mode)
     {
         group.clear();
         const auto scene = level.getPhysicsScene().lock();
         if (!scene) return;
         scene->collectDebugShapes(m_shapes);
-        const Vector4 world(.12f, .92f, 1.f, solid ? .09f : .65f);
-        const Vector4 npc(1.f, .52f, .08f, solid ? .20f : 1.f);
+        using Mode = RenderDebugConfig::Collisions;
+        const bool solid = mode != Mode::Wireframe;
+        const Vector4 world(.12f, .86f, 1.f, mode == Mode::Solid ? .32f : solid ? 1.f : .65f);
+        const Vector4 npc(1.f, .52f, .08f, mode == Mode::Solid ? .56f : 1.f);
         for (const auto& shape : m_shapes)
-            if (!shape.resident) group.addCollisionShape(shape, world, solid);
-        // Draw characters last so translucent walls don't wash them out.
-        for (const auto& shape : m_shapes)
-            if (shape.resident) group.addCollisionShape(shape, npc, solid);
+            group.addCollisionShape(shape, shape.resident ? npc : world, solid);
 
         // The player's controller sweeps a virtual capsule, not a persistent Jolt body.
         const auto player = level.getCurrentActiveCharacter().lock();
@@ -105,7 +104,7 @@ namespace Piccolo
         const auto foot = object->tryGetComponentConst(TransformComponent)->getPosition();
         group.addCollisionShape({CollisionDebugShape::Type::Capsule, foot + local.m_position, local.m_rotation,
                                  {capsule.m_radius, capsule.m_half_height, 0}},
-                                {.28f, 1.f, .24f, solid ? .20f : 1.f}, solid);
+                                {.28f, 1.f, .24f, mode == Mode::Solid ? .56f : 1.f}, solid);
     }
 
     void LevelDebugger::tick(const std::shared_ptr<Level>& level)
@@ -113,10 +112,10 @@ namespace Piccolo
         const auto& config = g_runtime_global_context.m_render_debug_config;
         const auto& debug = g_runtime_global_context.m_debugdraw_manager;
         if (!config || !debug) return;
+        debug->setPhysicsOnly(config->collisions == RenderDebugConfig::Collisions::PhysicsOnly);
         if (config->collisions != RenderDebugConfig::Collisions::Off)
-            drawCollisions(*level, *debug->tryGetOrCreateDebugDrawGroup("collisions"),
-                           config->collisions == RenderDebugConfig::Collisions::Solid);
-        if (g_is_editor_mode) return;
+            drawCollisions(*level, *debug->tryGetOrCreateDebugDrawGroup("collisions"), config->collisions);
+        if (g_is_editor_mode || debug->physicsOnly()) return;
 
         // Labels and lines share a single iteration over animated entities and bones.
         if (config->animation.show_skeleton || config->animation.show_bone_name)

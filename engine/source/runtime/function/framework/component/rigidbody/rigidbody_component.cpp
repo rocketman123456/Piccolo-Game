@@ -27,6 +27,43 @@ namespace Piccolo
         createRigidBody(parent_transform->getTransformConst());
     }
 
+    bool RigidBodyComponent::validateResource() const
+    {
+        const auto positive = [](const Vector3& v) { return v.x > 0 && v.y > 0 && v.z > 0; };
+        for (const auto& shape : m_rigidbody_res.m_shapes)
+        {
+            const auto* geometry = shape.m_geometry.getPtr();
+            const auto* box = dynamic_cast<const Box*>(geometry);
+            const auto* sphere = dynamic_cast<const Sphere*>(geometry);
+            const auto* capsule = dynamic_cast<const Capsule*>(geometry);
+            if (!positive(shape.m_local_transform.m_scale) ||
+                !((box && positive(box->m_half_extents)) || (sphere && sphere->m_radius > 0) ||
+                  (capsule && capsule->m_radius > 0 && capsule->m_half_height > 0)))
+                return false;
+        }
+        return !m_rigidbody_res.m_shapes.empty();
+    }
+
+    bool RigidBodyComponent::applyResourceEdit(const Reflection::FieldDescriptor& spec, std::string& error)
+    {
+        if (!Component::applyResourceEdit(spec, error))
+            return false;
+        auto scene = m_physics_scene.lock();
+        auto object = m_parent_object.lock();
+        if (!scene || !object || !m_enabled)
+            return true;
+        const auto& pose = object->tryGetComponent(TransformComponent)->getTransformConst();
+        const auto next = scene->createRigidBody(pose, m_rigidbody_res);
+        if (next == s_invalid_rigidbody_id)
+        {
+            error += "Cannot rebuild collision body";
+            return false;
+        }
+        removeRigidBody();
+        m_rigidbody_id = next;
+        return true;
+    }
+
     RigidBodyComponent::~RigidBodyComponent()
     {
         if (auto scene = m_physics_scene.lock(); scene && m_rigidbody_id != s_invalid_rigidbody_id)

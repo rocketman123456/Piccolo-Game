@@ -1,7 +1,11 @@
 #pragma once
 
-#include "editor/include/editor_asset_tool.h"
+#include "editor/include/editor_registry.h"
+#include "editor/include/asset_browser.h"
+#include "editor/include/render_graph_viewer.h"
+#include "editor/include/property_panel.h"
 #include "editor/include/editor_file_service.h"
+#include "editor/include/navigation_overlay.h"
 #include "editor/include/scene_history.h"
 #include "editor/include/story_editor.h"
 #include "runtime/function/ui/window_ui.h"
@@ -22,7 +26,8 @@ namespace Piccolo
     {
     public:
         std::function<bool(float,float,float,float)> gameOverlay;
-        std::unique_ptr<EditorAssetTool> assetTool;
+        EditorRegistry registry;
+        PropertyWidgets propertyWidgets;
         void initialize(WindowUIInitInfo init_info) override;
         void preRender() override;
         void beforeTick();
@@ -85,6 +90,8 @@ namespace Piccolo
         bool             m_show_hierarchy {true}, m_show_scene {true}, m_show_inspector {true}, m_show_assets {true};
         bool             m_scene_in_main_window {};
         bool             m_show_triggers {};
+        bool             m_show_navigation {};
+        NavigationOverlay m_navigation;
         bool             m_load_pending {};
         bool             m_open_picker {};
         unsigned int     m_tool_dock {};
@@ -110,7 +117,8 @@ namespace Piccolo
         double            m_next_scan {};
         char              m_asset_search[128] {};
         std::string       m_folder, m_selected_path;
-        bool              m_objects_only {};
+        AssetBrowserState m_browser;
+        RenderGraphViewer m_graph_viewer;
 
         std::string m_smoke_origin, m_smoke_target;
         bool m_smoke {}, m_smoke_passed {}, m_smoke_complete {};

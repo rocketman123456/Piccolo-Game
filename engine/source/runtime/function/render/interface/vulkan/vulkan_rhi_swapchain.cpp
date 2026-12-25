@@ -147,7 +147,7 @@ namespace Piccolo
 #ifdef __APPLE__
         // Allow the initial dock layout to settle before showing the window.
         if ((present_result == VK_SUCCESS || present_result == VK_SUBOPTIMAL_KHR) &&
-            m_startup_presents < 2 && ++m_startup_presents == 2)
+            m_startup_presents && --m_startup_presents == 0)
         {
             vkQueueWaitIdle(m_present_queue);
             glfwShowWindow(m_window);

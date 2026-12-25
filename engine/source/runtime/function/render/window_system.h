@@ -15,6 +15,7 @@ namespace Piccolo
         int         height {720};
         const char* title {"Piccolo"};
         bool        is_fullscreen {false};
+        bool        hidden {false};
     };
 
     class WindowSystem
@@ -62,6 +63,7 @@ namespace Piccolo
             }
             return glfwGetMouseButton(m_window, button) == GLFW_PRESS;
         }
+        bool hidden() const { return m_hidden; }
         bool getFocusMode() const { return m_is_focus_mode; }
         void setFocusMode(bool mode);
 
@@ -199,6 +201,7 @@ namespace Piccolo
         int         m_height {0};
 
         bool m_is_focus_mode {false};
+        bool m_hidden {false};
 
         std::vector<onResetFunc>       m_onResetFunc;
         std::vector<onKeyFunc>         m_onKeyFunc;

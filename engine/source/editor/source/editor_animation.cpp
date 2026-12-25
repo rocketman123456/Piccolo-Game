@@ -1,5 +1,7 @@
 #include "editor/include/editor_ui.h"
 #include "editor/include/animation_edit.h"
+#include "animation_machine_panel.h"
+#include "editor/include/asset_picker.h"
 #include "editor/include/editor_global_context.h"
 #include "editor/include/editor_scene_manager.h"
 #include "editor/include/editor_widgets.h"
@@ -8,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <imgui_internal.h>
 #include <string_view>
 
 namespace Piccolo
@@ -44,7 +47,7 @@ namespace Piccolo
                 ImGui::SameLine();
             if (ImGui::SmallButton(scene->axisHidden() ? "Show axes" : "Hide axes"))
                 scene->setAxisHidden(!scene->axisHidden());
-            ImGui::SetItemTooltip("Hide the transform gizmo while inspecting a pose. T, R or C restores it.");
+            ImGui::SetItemTooltip("Hide the transform gizmo while inspecting a pose. Select an axis tool to restore it.");
 
             const int solo = animation.soloLayer();
             if (locomotion)
@@ -176,6 +179,8 @@ namespace Piccolo
             const auto id = g_editor_global_context.m_scene_manager->getSelectedObjectID();
             m_history.record(m_history.target(id), label, gesture, std::move(edit));
         };
+        if (auto machine = drawAnimationMachine(animation))
+            commit("Animation state machine", ImGui::GetActiveID(), {std::move(*machine)});
         auto blend = [&](const char* label, BlendState edited, bool locomotion) {
             commit(label, 0, {AnimationEdit::Blend {{state, res.locomotion}, {std::move(edited), locomotion}}});
         };
@@ -205,38 +210,15 @@ namespace Piccolo
             ImGui::SetItemTooltip("Layer %d: %s", i + 1, path.c_str());
             if (open)
             {
-                if (ImGui::GetTime() >= m_next_scan)
-                {
-                    m_files.buildEngineFileTree();
-                    m_next_scan = ImGui::GetTime() + 3;
-                }
                 auto picker = [&](const char* label, const char* type, auto field) {
-                    const auto& current = (state.*field)[i];
                     ImGui::TextDisabled("%s", label);
                     ImGui::SetNextItemWidth(-1);
                     ImGui::PushID(label);
-                    if (ImGui::BeginCombo("##asset", filename(current)))
+                    if (const auto* selected = drawAssetPicker(m_files.registry(), type, (state.*field)[i], false))
                     {
-                        for (const auto& file : m_files.getFiles())
-                        {
-                            if (file->m_file_type != type)
-                                continue;
-                            const bool selected = current == file->m_file_path;
-                            ImGui::PushID(file->m_file_path.c_str());
-                            if (ImGui::Selectable(file->m_file_name.c_str(), selected) && !selected)
-                            {
-                                auto edited = state;
-                                (edited.*field)[i] = file->m_file_path;
-                                blend(label, std::move(edited), locomotion);
-                                ImGui::PopID();
-                                break;
-                            }
-                            if (selected)
-                                ImGui::SetItemDefaultFocus();
-                            ImGui::SetItemTooltip("%s", file->m_file_path.c_str());
-                            ImGui::PopID();
-                        }
-                        ImGui::EndCombo();
+                        auto edited = state;
+                        (edited.*field)[i] = *selected;
+                        blend(label, std::move(edited), locomotion);
                     }
                     ImGui::PopID();
                 };
@@ -250,7 +232,7 @@ namespace Piccolo
                 ImGui::PushItemWidth(-1);
                 if (ImGui::DragFloat("##duration", &timing.duration, .01f, .001f, 3600.f, "Duration   %.3f s", ImGuiSliderFlags_AlwaysClamp))
                     updateTiming("Layer duration");
-                if (ImGui::DragFloat("##weight", &timing.weight, .01f, 0.f, 100.f, "Weight   %.2f", ImGuiSliderFlags_AlwaysClamp))
+                if (!animation.machineEnabled() && ImGui::DragFloat("##weight", &timing.weight, .01f, 0.f, 100.f, "Weight   %.2f", ImGuiSliderFlags_AlwaysClamp))
                     updateTiming("Layer weight");
                 if (!locomotion || i != 2)
                 {
@@ -271,8 +253,12 @@ namespace Piccolo
                 {
                     const bool duplicate = ImGui::Button("Duplicate");
                     ImGui::SameLine();
-                    ImGui::BeginDisabled(state.clip_count == 1);
+                    const auto& states = res.state_machine.states;
+                    const bool referenced = std::any_of(states.begin(), states.end(), [i](const auto& s) { return s.layer >= i; });
+                    ImGui::BeginDisabled(state.clip_count == 1 || referenced);
                     const bool remove = ImGui::Button("Remove");
+                    if (referenced && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                        ImGui::SetTooltip("Reassign states using this or later layer indices before removing it.");
                     ImGui::EndDisabled();
                     if (duplicate || remove)
                     {

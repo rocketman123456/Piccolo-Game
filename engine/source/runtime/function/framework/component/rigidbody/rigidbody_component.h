@@ -17,7 +17,10 @@ namespace Piccolo
         RigidBodyComponent() = default;
         ~RigidBodyComponent() override;
 
+        bool validateResource() const override;
+        const char* resourceConstraint() const override { return "Provide a collision shape with positive dimensions"; }
         void postLoadResource(std::weak_ptr<GObject> parent_object) override;
+        bool applyResourceEdit(const Reflection::FieldDescriptor&, std::string& error) override;
 
         void setEnabled(bool enabled, const Transform& pose);
         uint32_t getBodyID() const { return m_rigidbody_id; }

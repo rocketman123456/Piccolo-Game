@@ -6,6 +6,7 @@
 #include <deferred_lighting_frag.h>
 #include <deferred_lighting_vert.h>
 #include <mesh_frag.h>
+#include <mesh_blend_frag.h>
 #include <mesh_gbuffer_frag.h>
 #include <mesh_vert.h>
 #include <skybox_frag.h>
@@ -39,6 +40,10 @@ namespace Piccolo
 
         createScenePipeline(*m_rhi, m_render_pipelines[_render_pipeline_type_mesh_lighting], pass, forward, mesh,
                             MESH_VERT, MESH_FRAG, {Geometry::Mesh, Depth::ReadWrite}, "mesh lighting");
+        ScenePipelineState blend {Geometry::Mesh, Depth::ReadOnly, RHI_CULL_MODE_NONE};
+        blend.premultiplied_alpha = true;
+        createScenePipeline(*m_rhi, m_render_pipelines[_render_pipeline_type_mesh_blend], pass, forward, mesh,
+                            MESH_VERT, MESH_BLEND_FRAG, blend, "unlit translucent mesh");
         createScenePipeline(*m_rhi, m_render_pipelines[_render_pipeline_type_skybox], pass, forward,
                             {sets[_skybox].layout}, SKYBOX_VERT, SKYBOX_FRAG,
                             {Geometry::Generated, Depth::ReadWrite}, "skybox");

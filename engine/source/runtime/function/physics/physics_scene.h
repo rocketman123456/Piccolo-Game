@@ -50,6 +50,7 @@ namespace Piccolo
         virtual ~PhysicsScene();
 
         const Vector3& getGravity() const { return m_config.m_gravity; }
+        size_t geometryRevision() const { return m_geometry_revision; }
 
         uint32_t createRigidBody(const Transform& global_transform, const RigidBodyComponentRes& rigidbody_actor_res);
         void     removeRigidBody(uint32_t body_id);
@@ -107,6 +108,7 @@ namespace Piccolo
             size_t   owners;
         };
         std::unordered_map<size_t, ResidentBody> m_residents;
+        size_t m_geometry_revision {};
 
         friend class RigidBodyComponent;
         void removeRigidBodyNow(uint32_t body_id);

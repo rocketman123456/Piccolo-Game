@@ -41,6 +41,20 @@ namespace Piccolo
                !frame.m_emitter_transform_request && frame.m_point_lights.empty();
     }
 
+    void RenderSwapData::cancelGameObjectDeletion(GObjectID id)
+    {
+        // Only component composition can restore a mesh with the same ID before the next swap.
+        if (m_game_object_to_delete)
+        {
+            auto& removed = m_game_object_to_delete->m_game_object_descs;
+            removed.erase(std::remove_if(removed.begin(), removed.end(), [&](const GameObjectDesc& previous) {
+                return previous.getId() == id;
+            }), removed.end());
+            if (removed.empty())
+                m_game_object_to_delete.reset();
+        }
+    }
+
     void RenderSwapData::addDirtyGameObject(GameObjectDesc desc)
     {
         if (!m_game_object_resource_desc)

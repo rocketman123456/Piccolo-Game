@@ -21,7 +21,10 @@ namespace Piccolo
         void updateAfterRecreateSwapchain();
         DebugDrawGroup* tryGetOrCreateDebugDrawGroup(const std::string& name);
         
-        void drawCollisions(const DebugDrawPipelineBase& lines, const DebugDrawPipelineBase& faces);
+        void setPhysicsOnly(bool enabled) { m_physics_only = enabled; }
+        bool physicsOnly() const { return m_physics_only; }
+        void drawCollisions(const DebugDrawPipelineBase& depth, const DebugDrawPipelineBase& faces,
+                            const DebugDrawPipelineBase& edges);
         void draw(uint32_t current_swapchain_image_index);
         ~DebugDrawManager();
 
@@ -60,6 +63,7 @@ namespace Piccolo
         size_t m_no_depth_test_triangle_end_offset;
         size_t m_text_start_offset;
         size_t m_text_end_offset;
+        bool m_physics_only {};
         size_t m_collision_faces_offset {};
         size_t m_collision_end_offset {};
     };

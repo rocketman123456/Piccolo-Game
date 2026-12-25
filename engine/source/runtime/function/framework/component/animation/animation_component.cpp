@@ -8,16 +8,121 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
+#include <string_view>
 
 namespace Piccolo
 {
+    bool AnimationMachine::validate(int layers, std::string& error) const
+    {
+        error.clear();
+        const auto valid = [&](int id) { return id >= 0 && size_t(id) < states.size(); };
+        if (states.empty() ? entry != 0 || !transitions.empty() : !valid(entry))
+            error = "The animation state machine needs a valid entry state";
+        std::set<std::string_view> names;
+        for (const auto& state : states)
+        {
+            if (state.name.empty() || !names.insert(state.name).second)
+                error = "Animation state names must be nonempty and unique";
+            if (state.layer < 0 || state.layer >= layers)
+                error = "Invalid layer for state: " + state.name;
+        }
+        for (const auto& edge : transitions)
+        {
+            const auto& op = edge.comparison;
+            if (!valid(edge.from) || !valid(edge.to) || edge.from == edge.to || edge.parameter.empty() ||
+                (op != "<" && op != ">" && op != "<=" && op != ">=" && op != "==" && op != "!=") ||
+                !std::isfinite(edge.threshold) || !std::isfinite(edge.blend_seconds) || edge.blend_seconds < 0.f)
+                error = "Invalid animation transition: check endpoints, condition and blend duration";
+        }
+        return error.empty();
+    }
+
+    bool AnimationComponent::setMachine(AnimationMachine machine, std::string& error)
+    {
+        if (!machine.validate(m_animation_res.blend_state.clip_count, error)) return false;
+        m_animation_res.state_machine = std::move(machine);
+        m_solo = -1;
+        resetMachine();
+        samplePose();
+        return true;
+    }
+
+    void AnimationComponent::resetMachine()
+    {
+        const auto& machine = m_animation_res.state_machine;
+        m_current = machineEnabled() ? machine.entry : -1;
+        m_previous = -1;
+        m_progress = 1.f;
+        m_state_time = 0.f;
+        m_grounded = true;
+        m_parameters.clear();
+        for (const auto& edge : machine.transitions)
+            if (edge.parameter != "gait" && edge.parameter != "grounded" && edge.parameter != "time")
+                m_parameters.emplace(edge.parameter, 0.f);
+    }
+
+    bool AnimationComponent::setParameter(const std::string& name, float value)
+    {
+        const auto it = m_parameters.find(name);
+        if (it == m_parameters.end() || !std::isfinite(value)) return false;
+        it->second = value;
+        return true;
+    }
+
+    float AnimationComponent::parameter(const std::string& name) const
+    {
+        if (name == "gait") return m_gait;
+        if (name == "grounded") return m_grounded ? 1.f : 0.f;
+        if (name == "time") return m_state_time;
+        const auto it = m_parameters.find(name);
+        return it == m_parameters.end() ? 0.f : it->second;
+    }
+
+    void AnimationComponent::advanceMachine(float dt, const MotorComponent* motor)
+    {
+        const auto& machine = m_animation_res.state_machine;
+        m_grounded = !motor || motor->isGrounded();
+        m_state_time += dt;
+        // Finish an in-flight transition before checking the destination's edges. One edge per tick
+        // bounds work even when two instantaneous transitions have overlapping conditions.
+        if (m_previous < 0)
+            for (const auto& edge : machine.transitions)
+            {
+                if (edge.from != m_current) continue;
+                const float x = parameter(edge.parameter), y = edge.threshold;
+                const auto& op = edge.comparison;
+                if (!(op == "<" ? x < y : op == ">" ? x > y : op == "<=" ? x <= y : op == ">=" ? x >= y :
+                      op == "==" ? x == y : x != y)) continue;
+                m_previous = m_current;
+                m_current = edge.to;
+                m_state_time = 0;
+                m_duration = edge.blend_seconds;
+                m_progress = 0;
+                const int layer = machine.states[m_current].layer;
+                // Keep the walk/run stride synchronized and never restart a layer shared by both states.
+                if (layer != machine.states[m_previous].layer && (!locomotionEnabled() || layer == 0))
+                {
+                    const float start = m_animation_res.frame_position + m_animation_res.blend_state.blend_ratio[layer];
+                    m_layers[layer].phase = start > 1.f ? start - 1.f : start;
+                }
+                break;
+            }
+        if (m_previous >= 0)
+        {
+            m_progress = m_duration > 0.f ? std::min(1.f, m_progress + dt / m_duration) : 1.f;
+            if (m_progress == 1.f) m_previous = -1;
+        }
+    }
+
     bool AnimationComponent::validateResource() const
     {
         const auto& res = m_animation_res;
         std::string error;
         if (!std::isfinite(res.frame_position) || res.frame_position < 0.f || res.frame_position > 1.f)
             error = "Invalid animation start position";
-        else if (AnimationManager::loadBlendLayers(res.blend_state, res.skeleton_file_path, res.locomotion, error))
+        else if (res.state_machine.validate(res.blend_state.clip_count, error) &&
+                 AnimationManager::loadBlendLayers(res.blend_state, res.skeleton_file_path, res.locomotion, error))
             return true;
         LOG_ERROR("{}", error);
         return false;
@@ -28,7 +133,8 @@ namespace Piccolo
         m_parent_object = parent_object;
         const auto& res = m_animation_res;
         std::string error;
-        if (!AnimationManager::loadBlendLayers(res.blend_state, res.skeleton_file_path, res.locomotion, error, &m_layers))
+        if (!res.state_machine.validate(res.blend_state.clip_count, error) ||
+            !AnimationManager::loadBlendLayers(res.blend_state, res.skeleton_file_path, res.locomotion, error, &m_layers))
         {
             LOG_ERROR("{}", error);
             m_layers.clear();
@@ -42,7 +148,8 @@ namespace Piccolo
     bool AnimationComponent::setBlend(BlendState state, bool locomotion, std::string& error)
     {
         std::vector<AnimationLayer> layers;
-        if (!AnimationManager::loadBlendLayers(state, m_animation_res.skeleton_file_path, locomotion, error, &layers))
+        if (!m_animation_res.state_machine.validate(state.clip_count, error) ||
+            !AnimationManager::loadBlendLayers(state, m_animation_res.skeleton_file_path, locomotion, error, &layers))
             return false;
         const bool same_timing = layers.size() == m_layers.size() && locomotion == m_animation_res.locomotion &&
                                  state.blend_ratio == m_animation_res.blend_state.blend_ratio;
@@ -104,6 +211,7 @@ namespace Piccolo
         m_manual_gait = m_paused = false;
         m_solo = -1;
         m_speed = 1.f;
+        resetMachine();
         resetPhases();
         samplePose();
     }
@@ -139,7 +247,7 @@ namespace Piccolo
 
     void AnimationComponent::previewGait(float gait)
     {
-        if (!m_animation_res.locomotion || !std::isfinite(gait))
+        if ((!m_animation_res.locomotion && !machineEnabled()) || !std::isfinite(gait))
             return;
         m_solo = -1;
         m_manual_gait = true;
@@ -162,21 +270,21 @@ namespace Piccolo
                 phase = 0.f;
             return cycles;
         };
+        const auto parent = locomotionEnabled() || machineEnabled() ? m_parent_object.lock() : nullptr;
+        const auto* motor = parent ? parent->tryGetComponentConst(MotorComponent) : nullptr;
+        const float target = motor ? (motor->getIsMoving() ? motor->getSpeedRatio() : 0.f) : m_external_gait;
+        if (!m_manual_gait && (locomotionEnabled() || machineEnabled()))
+        {
+            const float difference = std::clamp(target, 0.f, 2.f) - m_gait;
+            m_gait += std::abs(difference) < .0001f ? difference : difference * (1.f - std::exp(-18.f * delta_time));
+        }
+        if (machineEnabled() && m_solo < 0 && elapsed > 0) advanceMachine(float(elapsed), motor);
         if (!locomotionEnabled())
         {
             for (size_t i = 0; i < m_layers.size(); ++i)
                 advance(m_layers[i].phase, 1.0 / lengths[i]);
             samplePose();
             return;
-        }
-
-        const auto parent = m_parent_object.lock();
-        const auto* motor = parent ? parent->tryGetComponentConst(MotorComponent) : nullptr;
-        const float target = motor ? (motor->getIsMoving() ? motor->getSpeedRatio() : 0.f) : m_external_gait;
-        if (!m_manual_gait)
-        {
-            const float difference = std::clamp(target, 0.f, 2.f) - m_gait;
-            m_gait += std::abs(difference) < .0001f ? difference : difference * (1.f - std::exp(-18.f * delta_time));
         }
         advance(m_layers[0].phase, 1.0 / lengths[0]);
         // The two clips share one stride. Contact is at 0 (left) and 0.5 (right).
@@ -201,6 +309,20 @@ namespace Piccolo
             script->footstep(phase < .5f ? "left" : "right", m_gait, landed);
     }
 
+    void AnimationComponent::poseGesture(const std::shared_ptr<const AnimationClip>& clip,float phase)
+    {
+        if (m_layers.empty() || clip->node_channels.size()!=m_layers.front().map->convert.size()) return;
+        auto original=m_layers.front();
+        m_layers.front().clip=clip;
+        m_layers.front().phase=phase;
+        const int solo=m_solo;
+        m_solo=0;
+        samplePose();
+        m_solo=solo;
+        m_layers.front()=std::move(original);
+        m_paused=true;
+    }
+
     void AnimationComponent::samplePose()
     {
         for (int i = 0; i < static_cast<int>(m_layers.size()); ++i)
@@ -208,6 +330,12 @@ namespace Piccolo
             float gain = m_animation_res.blend_state.blend_weight[i];
             if (m_solo >= 0)
                 gain = i == m_solo ? 1.f : 0.f;
+            else if (m_current >= 0)
+            {
+                const auto& states = m_animation_res.state_machine.states;
+                gain = states[m_current].layer == i ? m_progress : 0.f;
+                if (m_previous >= 0 && states[m_previous].layer == i) gain += 1.f - m_progress;
+            }
             else if (locomotionEnabled())
                 gain *= std::max(0.f, 1.f - std::abs(m_gait - i));
             m_layers[i].gain = gain;

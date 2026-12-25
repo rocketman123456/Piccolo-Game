@@ -17,6 +17,7 @@ namespace Piccolo
         RHIFrontFace front = RHI_FRONT_FACE_COUNTER_CLOCKWISE;
         uint32_t color_count = 1;
         RHICompareOp compare = RHI_COMPARE_OP_LESS;
+        bool premultiplied_alpha = false;
     };
 
     void createScenePipeline(RHI& rhi, RenderPass::RenderPipelineBase& pipeline, RHIRenderPass* pass,
