@@ -26,7 +26,7 @@ cmake -E chdir build-engine ctest -C Debug --output-on-failure
 
 手动启动 `bin/PiccoloEditor`（Windows 为 `bin\PiccoloEditor.exe`）。编辑器读取同目录的 `PiccoloEditor.ini`，从 `DefaultWorld` 加载默认场景。需要窗口和 Vulkan 设备的测试需另行启用 `-DPICCOLO_EDITOR_GPU_TESTS=ON`。
 
-> **重新构建前请备份或发布关卡修改。** 不同构建目录共用仓库下的 `bin/` 和生成代码。只保存在运行目录的资源可能被下次部署覆盖。
+> **重新构建前请备份或发布关卡修改。** 默认共用仓库下的 `bin/` 和生成代码。只保存在运行目录的资源可能被下次部署覆盖。并行维护多个项目或验证构建时，可为各构建目录指定不同的 `-DPICCOLO_OUTPUT_DIR=/absolute/path/to/output`，隔离运行资源和可执行文件。
 
 ## 第一次编辑场景
 
@@ -38,10 +38,10 @@ cmake -E chdir build-engine ctest -C Debug --output-on-failure
 
 | 模块 | 能力与代码入口 |
 | --- | --- |
-| [编辑器](engine/source/editor/) | 场景视口、资源浏览、属性检查、动画预览、试玩与编辑历史 |
+| [编辑器](engine/source/editor/) | 场景视口、[资产浏览器、Prefab 与材质编辑](engine/README.md#资产与属性编辑)、[行为图](engine/README.md#事件规则)、[渲染图查看器](engine/README.md#查看与导出渲染图)、试玩与编辑历史 |
 | [运行时](engine/source/runtime/function/framework/) | EnTT 实体组件、关卡加载与保存、世界层切换、Lua 组件 |
 | [渲染](engine/source/runtime/function/render/) | 帧图与 Vulkan 子通道、前向和延迟 PBR、分簇点光源、阴影图集、调色和 FXAA |
-| [动画](engine/source/runtime/function/animation/) | 骨骼动画、姿态混合、遮罩和动画资源缓存 |
+| [动画](engine/source/runtime/function/animation/) | 骨骼动画、[状态机与过渡](engine/README.md#动画状态机)、姿态混合、遮罩和动画资源缓存 |
 | [回归测试](engine/source/test/) | 场景与编辑历史、反射、渲染图、物理、音频和动画测试 |
 
 ## 接入自己的项目

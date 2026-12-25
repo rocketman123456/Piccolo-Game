@@ -16,7 +16,8 @@ endif()
 
 set(PICCOLO_ROOT_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
 set(CMAKE_INSTALL_PREFIX "${PICCOLO_ROOT_DIR}/bin")
-set(BINARY_ROOT_DIR "${CMAKE_INSTALL_PREFIX}/")
+set(PICCOLO_OUTPUT_DIR "${CMAKE_INSTALL_PREFIX}" CACHE PATH "Deployment directory for editor, game and editable assets")
+set(BINARY_ROOT_DIR "${PICCOLO_OUTPUT_DIR}/")
 
 
 set(default_game_dir "")

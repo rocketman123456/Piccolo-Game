@@ -59,12 +59,22 @@ add_custom_command(TARGET PiccoloAssets POST_BUILD
   COMMAND ${CMAKE_COMMAND} "-DSOURCE=${config_root}" "-DOUTPUT=${BINARY_ROOT_DIR}"
           -P "${CMAKE_CURRENT_SOURCE_DIR}/seed_asset_catalog.cmake"
   COMMAND ${CMAKE_COMMAND} -E copy_if_different "${config_root}/${DEPLOY_CONFIG_DIR}/${TARGET_NAME}.ini" "${BINARY_ROOT_DIR}"
+  VERBATIM)
+add_dependencies(${TARGET_NAME} PiccoloAssets)
+set(PICCOLO_EDITOR_HEADS "${EDITOR_HEADERS}" PARENT_SCOPE)
+
+if(CMAKE_GENERATOR STREQUAL "Xcode")
+  # Xcode signs after POST_BUILD. Sign the deployed executable in place.
+  set_target_properties(${TARGET_NAME} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<1:${BINARY_ROOT_DIR}>")
+  return()
+endif()
+
+add_custom_command(TARGET PiccoloAssets POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${TARGET_NAME}>"
   COMMAND ${CMAKE_COMMAND} "-DINPUT=${config_root}/${DEVELOP_CONFIG_DIR}/${TARGET_NAME}.ini"
           "-DOUTPUT_DIR=$<TARGET_FILE_DIR:${TARGET_NAME}>" "-DASSET_ROOT=${BINARY_ROOT_DIR}"
           -P "${CMAKE_CURRENT_SOURCE_DIR}/configure_editor.cmake"
   VERBATIM)
-add_dependencies(${TARGET_NAME} PiccoloAssets)
 
 set(POST_BUILD_COMMANDS
   COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:${TARGET_NAME}>" "${BINARY_ROOT_DIR}"
@@ -78,7 +88,3 @@ if(ENABLE_PHYSICS_DEBUG_RENDERER)
 endif()
 
 add_custom_command(TARGET ${TARGET_NAME} POST_BUILD ${POST_BUILD_COMMANDS})
-
-#precompile
-#set global vari used by precompile
-set(PICCOLO_EDITOR_HEADS "${EDITOR_HEADERS}" PARENT_SCOPE)
