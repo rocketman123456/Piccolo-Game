@@ -1,0 +1,8 @@
+{
+  "type":"Panel", "height":"100%", "radius":9, "background":"$panel", "padding":[16,0,16,0],
+  "children":[
+    {"type":"Text", "y":12, "text":"$title", "color":"$accent"},
+    {"type":"List", "y":41, "pointerOnly":true, "onSelect":"buy", "bind":"stock", "row":{"type":"Text", "height":32, "padding":[0,5,0,0], "fontSize":16, "wrap":false}},
+    {"type":"Text", "y":"$footer", "text":"$keys", "color":"$muted", "fontSize":14}
+  ]
+}

@@ -102,7 +102,11 @@ int main(int argc, char** argv)
     const auto& interactions = world.level->interactions();
     for (size_t i=0; i<interactions.size(); ++i)
         if (interactions.config(i).m_offset.squaredLength()>0)
-            world.level->requestPassage(interactions.config(i).m_center);
+        {
+            const auto& door = interactions.config(i);
+            const auto inward = door.m_offset.crossProduct(Vector3::UNIT_Z).normalisedCopy();
+            world.level->requestPassage({door.m_center-inward*.8f, inward, world.scene.get()});
+        }
     for (int i=0; i<20; ++i) tick();
     std::set<std::string> reached {"crossing"};
     std::vector<std::string> pending {"crossing"};

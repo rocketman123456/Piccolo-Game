@@ -88,6 +88,34 @@ def gesture(action, spec, t):
     return pose
 
 
+def farm_pose(action, t):
+    # Keep feet planted while the hips descend. Reach out, then draw the harvest in.
+    f = (1-cos(t))*.5
+    lift = sin(t)**2 if t < pi else 0
+    pull = sin(t)**2 if t > pi else 0
+    bend, squat = {'strike': (.68,.39), 'sow': (.85,.65),
+                   'water': (.38,.23), 'harvest': (1.03,.86)}[action]
+    bend, squat = bend*f, squat*f
+    pose = {'hips': (0,0,0,-.784*(1-cos(squat))),
+            'chest': (bend-.15*lift,0,(.24*lift-.18*f) if action=='strike' else .1*f,0),
+            'head': (.22*f-bend*.35,0,0,0)}
+    for side,sign in [('R',-1),('L',1)]:
+        pose[side+'Thigh'] = (-squat,0,0,0)
+        pose[side+'Knee'] = (2*squat,0,0,0)
+        pose[side+'Shoe'] = (-squat,0,0,0)
+        if action == 'strike':
+            arm, elbow, roll = -1.22*f-1.55*lift, -.34*f-.81*lift, .32*f
+        elif action == 'water':
+            arm, elbow, roll = -1.37*f, -.5*f, (.23+.19*sin(2*t))*f
+        elif action == 'sow':
+            arm, elbow, roll = (-1.32*f,-.26*f,.39*f*sin(2*t)) if side=='R' else (-.58*f,-1.16*f,.16*f)
+        else:
+            arm, elbow, roll = -1.19*f-.29*pull, -.16*f-1.28*pull, .21*f
+        pose[side+'Arm'] = (arm,sign*roll,0,0)
+        pose[side+'Elbow'] = (elbow,0,0,0)
+    return pose
+
+
 def bake_clip(sample, bones=BONES, skeleton='asset/objects/narusaka/Ritsu.skeleton.json'):
     channels = [dict(name=b['name'],rotation_keys=[],position_keys=[],scaling_keys=[]) for b in bones]
     for frame in range(25):
@@ -117,6 +145,8 @@ def library(catalog):
         profile = catalog['gaits'][gait]
         for slot, (stem, _) in enumerate(motion_set(dict(gait=gait, action='default'), catalog)):
             result[stem] = bake_clip(lambda t: locomotion(gait, profile, slot, t))
+    for action in ('strike','sow','water','harvest'):
+        result['farm_'+action] = bake_clip(lambda t: farm_pose(action, t))
     for action, spec in catalog['gestures'].items():
         for bone,keys in spec.get('tracks',{}).items():
             if (bone not in {node['name'] for node in BONES} or len(keys)<2 or

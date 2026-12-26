@@ -70,12 +70,15 @@ namespace Narusaka
     void StreetDemo::stopPoses()
     {
         for (auto& person:m_people)
+        {
             if (person.posing)
             {
                 if (auto obj=person.object.lock())
                     if (auto* anim=obj->tryGetComponent(AnimationComponent)) anim->resetPlayback();
                 person.posing=false;
             }
+            releaseSeat(person);
+        }
     }
 
     bool StreetDemo::travel(Resident& person,Level& level,size_t index,const Vector3& goal,float distance)
@@ -88,12 +91,12 @@ namespace Narusaka
         while (!waypoints.empty() && (waypoints.back()-p).length()<.04f) waypoints.pop_back();
         if (waypoints.empty()) return true;
         const auto target=waypoints.back();
-        level.requestPassage(p);
         auto delta=target-p;
         delta.z=0;
         const float length=delta.length();
         if (length<.0001f) return false;
         const auto direction=delta/length;
+        level.requestPassage({p, direction, scene.get(), person.body});
         const float stride=std::min({distance,length,.22f});
         // Probe every step rather than assuming the authored floor height. Never step
         // across an unsupported edge or onto a counter. Keep the capsule off the ramp.

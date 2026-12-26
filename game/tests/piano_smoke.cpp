@@ -43,7 +43,34 @@ int main(int argc, char** argv)
     const Vector3 pos(.85f, -2.15f, 0.f);
     world.player->getObject().lock()->tryGetComponent(TransformComponent)->setPosition(pos);
     world.player->setPosition(pos);
+    // A nearer point behind us must not steal focus from a visible point ahead.
+    InteractionSystem probes;
+    ProximityRes probe;
+    probe.m_radius = 3;
+    probe.m_prompt = "Inspect";
+    probe.m_center = {-4,-3.4f,0};
+    probe.m_id = "behind";
+    probes.add(probe, {});
+    probe.m_center = {-4,-5,0};
+    probe.m_id = "behind-door";
+    probes.add(probe, {});
+    const InteractionView view {{-4,-3.6f,0}, Vector3::NEGATIVE_UNIT_Y, world.scene.get()};
+    probes.tick(view, true, 0, false);
+    if (!probes.events().empty() || !probes.prompt().empty()) throw std::runtime_error("Reached through closed door");
+    probe.m_center = {-4,-4,0};
+    probe.m_id = "front";
+    probes.add(probe, {});
+    probes.tick(view, true, 0, false);
+    if (probes.events().size()!=1 || probes.events().front().id!="front") throw std::runtime_error("Wrong focus");
     tick();
+    tick();
+    for (const auto rotation : {world.player->getRotation(), Quaternion(0,0,0,1)})
+    {
+        world.player->setRotation(rotation);
+        press();
+        if (!level.getInteractionPrompt().empty() || audio->soundCount()) throw std::runtime_error("Played side or rear piano");
+    }
+    world.player->setRotation(Quaternion::IDENTITY);
     tick();
     if (level.getInteractionPrompt().find("[E]  Play") != 0)
         throw std::runtime_error("Missing piano prompt");

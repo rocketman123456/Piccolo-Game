@@ -328,9 +328,14 @@ namespace Piccolo
         m_minute = end;
     }
 
+    bool StoryRuntime::canAdvance(int minutes) const
+    {
+        return m_definition.is_object() && !m_timeline.active() && m_speaker.empty() && minutes >= 0 && m_minute + minutes < endTime;
+    }
+
     bool StoryRuntime::advance(int minutes)
     {
-        if (!m_definition.is_object() || m_timeline.active() || !m_speaker.empty() || minutes < 0 || m_minute + minutes >= endTime)
+        if (!canAdvance(minutes))
             return false;
         if (minutes > 0)
             runUntil(m_minute + minutes);

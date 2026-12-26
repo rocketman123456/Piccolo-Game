@@ -6,7 +6,7 @@ from palette import VARIANTS, colors
 from character_asset import bake, read_look, catalog, component, url, mesh
 from geometry import box, collider, drape, face, faces, night_start, puff, rings, shapes, signs, tiles, transform, vec
 from environment_models import street_tree
-from district import FRONT, lanes, junction, waterfront, night_details, footprint, lot_bounds, map_areas, navigation
+from district import FRONT, lanes, junction, waterfront, night_details, footprint, lot_bounds, tree_spaces, map_areas, navigation
 from facade import glazing, panes, patterns, street_facade
 from interiors import street_rooms, pendants
 from market_square import bake_market
@@ -27,32 +27,19 @@ def save(path, data, compact=False):
 
 if not structures:
     from PIL import Image, ImageDraw, ImageFont
-    from surfaces import bake_surfaces
+    from surfaces import bake_grade, bake_surfaces, painted_tile
+    bake_grade(root/'texture/narusaka_grade.png')
     # Shared painted swatches. Leave a wide border for mipmaps.
     font=ImageFont.truetype(sys.argv[1] if len(sys.argv)>1 else str(next(Path('/System/Library/Fonts').glob('* W7.ttc'))),49)
     atlas=Image.new('RGB',(2048,2048))
     for i,(key,color) in enumerate(list(colors.items())+[(k,colors[v]) for k,v in signs.items()]):
-        tile=Image.new('RGB',(256,256),'#'+color)
+        tile=painted_tile(key,color)
         draw=ImageDraw.Draw(tile)
-        rng=random.Random(key)
-        for j in range(2200):
-            x,y=rng.randrange(256),rng.randrange(256)
-            d=rng.randrange(-12,13) if key=='road' else rng.randrange(-5,6)
-            draw.line((x,y,x+rng.randrange(2,17),y),tuple(c+d for c in tile.getpixel((x,y))),2)
-        if key in ('road','stone','leaf','pine','lime','grass','sea','wood','cedar','beam','hair','glass','glint'):
-            # Paint in chunky clusters rather than adding tiny meshes to every surface.
-            for j in range(140 if key!='road' else 290):
-                x,y=rng.randrange(64)*4,rng.randrange(64)*4
-                w,h=(rng.randrange(1,6),rng.randrange(1,4))
-                if key in ('wood','cedar','beam','sea'): w,h=w*4,1
-                if key=='hair': w,h=1,h*3
-                d=rng.choice((-20,-12,10,17))
-                draw.rectangle((x,y,x+w*4-1,y+h*4-1),tuple(max(0,min(255,c+d)) for c in tile.getpixel((x,y))))
-            if key in ('glass','glint'):
-                for step in range(36):
-                    for offset,width in ((0,28),(42,8)):
-                        x,y=24+step*4+offset,184-step*4
-                        draw.rectangle((x,y,x+width,y+3),'#82b6c2' if key=='glass' else '#c5e1d6')
+        if key in ('glass','glint'):
+            for step in range(36):
+                for offset,width in ((0,28),(42,8)):
+                    x,y=24+step*4+offset,184-step*4
+                    draw.rectangle((x,y,x+width,y+3),'#82b6c2' if key=='glass' else '#c5e1d6')
         if key in signs:
             for j,c in enumerate(key):
                 draw.text((128,128+(j-(len(key)-1)/2)*44),c,font=font,anchor='mm',fill='#ca3024' if key=='氷' else '#fff8df')
@@ -219,6 +206,7 @@ for s in [-1,1]:
     side='North' if s>0 else 'South'
     block=0
     bounds=lot_bounds(lots)
+    spaces=tree_spaces(lots)
     for kind,x,*style in lots:
         if kind=='lane':
             junction(x,s,layout['heights'][str(s)])
@@ -237,7 +225,8 @@ for s in [-1,1]:
             jamb=x+edge*plan.width/2
             box((jamb+boundary)/2,s*4.23,.48,abs(boundary-jamb),.22,.96,'stone')
         house(x,s,*style)
-        street_tree(prefabs['environment']['StreetTree'],x+4.35,s*5.7,random.uniform(.75,1.25))
+        tree_x,clearance=spaces[x]
+        street_tree(prefabs['environment']['StreetTree'],tree_x,s*5.7,random.uniform(.75,1.25),clearance=clearance)
         flush(side+'Block'+str(block))
         block+=1
         street_rooms(plan,x,s*FRONT,s,layout['shops'].get(style[-1],['Residence','home'])[1])
@@ -468,4 +457,6 @@ if not structures:
     bake_animals(root)
 
 bake_market(root,save,export_mesh,glazing,prefabs,structures)
+from room_assets import bake as bake_rooms
+bake_rooms(root.parent,layout,prefabs,structures)
 

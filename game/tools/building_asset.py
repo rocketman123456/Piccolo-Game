@@ -212,14 +212,21 @@ def bake(project,stage,group,index,layout,config,roots,levels):
         raise ValueError('生成失败：'+(result.stderr.strip() or result.stdout.strip())[-500:])
     scene='market' if group in ('shops','stalls') else 'narusaka'
     models=set()
+    tree_models=set()
     lights=[]
     if group=='environment':
         models={model for model,_ in lots(layout)} if index=='StreetTree' else {index}
     elif group in ('lots','buildings'):
+        # Each tree belongs to the house on the left of the shared gap.
+        by_lot={(model.split('Block')[0],row['x']):model for model,row in lots(layout)}
         for model,row in lots(layout):
             if (model if group=='lots' else row['prefab'])!=index:
                 continue
             side=model.split('Block')[0]
+            street=sorted(layout[side.lower()],key=lambda r:r['x'] if isinstance(r,dict) else r[1])
+            pos=street.index(row)
+            if pos and isinstance(street[pos-1],dict):
+                tree_models.add(by_lot[side,street[pos-1]['x']])
             models.update((model,side+'Interior'+str(row['x']),'NightWindows',
                            'NorthOrchard' if side=='North' else 'SouthMarket'))
             lights.append('Room'+side.lower()+str(layout[side.lower()].index(row)))
@@ -231,9 +238,9 @@ def bake(project,stage,group,index,layout,config,roots,levels):
     else:
         models.add('NorthShrine' if index=='shrine' else 'SouthMarket')
     files={}
-    for model in models:
+    for model in models|tree_models:
         base=Path('objects/narusaka')/model
-        for suffix in (('.obj',) if group=='environment' else ('.obj','.object.json','Glass.obj')):
+        for suffix in (('.obj',) if group=='environment' or model not in models else ('.obj','.object.json','Glass.obj')):
             relative=base.with_name(model+suffix)
             path=stage/'asset'/relative
             if suffix=='Glass.obj' and not path.exists():
@@ -242,6 +249,8 @@ def bake(project,stage,group,index,layout,config,roots,levels):
             for root in roots:
                 files[root/relative]=data
     if group in ('lots','buildings','shops') and models:
+        for root in roots:
+            files[root/'rooms/catalog.json']=(stage/'asset/rooms/catalog.json').read_bytes()
         relative=Path('maps')/(scene+'.minimap.json')
         for root in roots:
             files[root/relative]=(stage/'asset'/relative).read_bytes()

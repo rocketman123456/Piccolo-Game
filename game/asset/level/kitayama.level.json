@@ -6790,6 +6790,16 @@
               }
             }
           }
+        },
+        {
+          "$typeName":"AudioSourceComponent",
+          "$context":{
+            "clip":"asset/audio/kitayama_night_theme_v1.flac",
+            "play_on_start":false,
+            "loop":true,
+            "volume":0.28,
+            "spatial":false
+          }
         }
       ]
     },
@@ -16030,29 +16040,96 @@
           }
         }
       ]
+    },
+    {
+      "name":"KitayamaSaleBox",
+      "definition":"asset/objects/narusaka/KitayamaSaleBox.object.json",
+      "instanced_components":[
+        {
+          "$typeName":"TransformComponent",
+          "$context":{
+            "transform":{
+              "position":{
+                "x":3.6,
+                "y":5.8,
+                "z":0
+              },
+              "rotation":{
+                "w":1,
+                "x":0,
+                "y":0,
+                "z":0
+              },
+              "scale":{
+                "x":1,
+                "y":1,
+                "z":1
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name":"KitayamaSaleLid",
+      "definition":"asset/objects/narusaka/KitayamaSaleLid.object.json",
+      "instanced_components":[
+        {
+          "$typeName":"TransformComponent",
+          "$context":{
+            "transform":{
+              "position":{
+                "x":3.6,
+                "y":6.26,
+                "z":0.83
+              },
+              "rotation":{
+                "w":1,
+                "x":0,
+                "y":0,
+                "z":0
+              },
+              "scale":{
+                "x":1,
+                "y":1,
+                "z":1
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name":"KitayamaHeldTool",
+      "definition":"asset/objects/narusaka/KitayamaPlotSoil.object.json",
+      "instanced_components":[
+        {
+          "$typeName":"TransformComponent",
+          "$context":{
+            "transform":{
+              "position":{
+                "x":0,
+                "y":0,
+                "z":-20
+              },
+              "rotation":{
+                "w":1,
+                "x":0,
+                "y":0,
+                "z":0
+              },
+              "scale":{
+                "x":1,
+                "y":1,
+                "z":1
+              }
+            }
+          }
+        }
+      ]
     }
   ],
   "triggers":[
-    {
-      "center":{
-        "x":-12,
-        "y":-8,
-        "z":0
-      },
-      "radius":9,
-      "prompt":"荒地  /  枯枝与碎石间长满了茅草。",
-      "id":""
-    },
-    {
-      "center":{
-        "x":12,
-        "y":-8,
-        "z":0
-      },
-      "radius":9,
-      "prompt":"荒地  /  枯枝与碎石间长满了茅草。",
-      "id":""
-    },
     {
       "center":{
         "x":-4.8,
@@ -16060,7 +16137,7 @@
         "z":0
       },
       "radius":2,
-      "prompt":"工具架  /  旧斧、锄头和铁锹。",
+      "prompt":"[E]  工具架 · 补领种子",
       "id":"kitayama.tools"
     },
     {
@@ -16123,6 +16200,16 @@
       "radius":1.6,
       "prompt":"[E]  检查借伞架",
       "id":"kitayama.umbrellas"
+    },
+    {
+      "center":{
+        "x":3.6,
+        "y":4.55,
+        "z":0
+      },
+      "radius":1.75,
+      "prompt":"[E]  打开售卖箱",
+      "id":"kitayama.sale"
     }
   ],
   "generated_instances":[
@@ -16677,29 +16764,12 @@
     "KitayamaRabbitEast",
     "KitayamaRoster",
     "KitayamaLedger",
-    "KitayamaUmbrellas"
+    "KitayamaUmbrellas",
+    "KitayamaSaleBox",
+    "KitayamaSaleLid",
+    "KitayamaHeldTool"
   ],
   "generated_triggers":[
-    {
-      "center":{
-        "x":-12,
-        "y":-8,
-        "z":0
-      },
-      "radius":9,
-      "prompt":"荒地  /  枯枝与碎石间长满了茅草。",
-      "id":""
-    },
-    {
-      "center":{
-        "x":12,
-        "y":-8,
-        "z":0
-      },
-      "radius":9,
-      "prompt":"荒地  /  枯枝与碎石间长满了茅草。",
-      "id":""
-    },
     {
       "center":{
         "x":-4.8,
@@ -16707,7 +16777,7 @@
         "z":0
       },
       "radius":2,
-      "prompt":"工具架  /  旧斧、锄头和铁锹。",
+      "prompt":"[E]  工具架 · 补领种子",
       "id":"kitayama.tools"
     },
     {
@@ -16770,6 +16840,16 @@
       "radius":1.6,
       "prompt":"[E]  检查借伞架",
       "id":"kitayama.umbrellas"
+    },
+    {
+      "center":{
+        "x":3.6,
+        "y":4.55,
+        "z":0
+      },
+      "radius":1.75,
+      "prompt":"[E]  打开售卖箱",
+      "id":"kitayama.sale"
     }
   ],
   "routes_url":"asset/scripts/kitayama_routes.json",

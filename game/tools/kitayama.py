@@ -6,7 +6,7 @@ from pathlib import Path
 
 from buildings import sloped_panel
 from character_asset import component, mesh, url
-from geometry import box, collider, face, faces, puff, rings, shapes, transform, vec, write_obj
+from geometry import box, collider, face, faces, puff, rings, shapes, sway, transform, vec, write_obj
 from environment_models import emit
 from level_bake import merge_level
 
@@ -122,6 +122,48 @@ def fixtures():
     rings(0,0,[(1.78,.63,.63),(2,.17,.17),(2.17,.09,.09)],'road',4)
     collider(0,0,1,.61,.61,2)
     export('Lantern')
+
+
+def farm_models():
+    box(0,0,.13,1.52,.9,.2,'beam')
+    box(0,0,.24,1.4,.8,.03,'hair')
+    for sign in (-1,1):
+        for i in range(3):
+            box(0,sign*.43,.32+i*.2,1.5,.08,.19,'cedar' if i!=1 else 'wood')
+            box(sign*.71,0,.32+i*.2,.08,.8,.19,'wood')
+        for y in (-.44,.44):
+            box(sign*.65,y,.44,.14,.12,.8,'beam')
+            for z in (.2,.7): box(sign*.65,y*1.15,z,.045,.025,.045,'brass')
+        box(sign*.42,.46,.83,.22,.12,.1,'steel')
+    box(0,-.49,.52,.53,.06,.35,'cream')
+    rings(0,-.54,[(.39,.03,.02),(.58,.1,.02)],'clay')
+    for s in (-1,1): puff(s*.07,-.54,.62,.1,.025,.05,'leaf')
+    collider(0,0,.46,1.5,.95,.92)
+    export('SaleBox')
+    for i in range(4): box(0,-.125-i*.25,.07,1.58,.245,.14,'cedar' if i%2 else 'wood')
+    for s in (-1,1): box(s*.65,-.5,.07,.135,1.03,.18,'beam')
+    box(0,-1,.025,.2,.06,.23,'brass')
+    box(0,-1.04,0,.07,.03,.06,'ink')
+    export('SaleLid')
+    for stage in ('Dry','Wet','SeedDry','SeedWet','SproutDry','SproutWet','Turnip','Carrot'):
+        wet=stage.endswith('Wet')
+        box(0,0,.013,1.96,1.96,.06,'hair' if wet else 'wood')
+        for x in (-.64,0,.64):
+            box(x,0,.053,.54,1.86,.065,'beam' if wet else 'cedar')
+            for y in (-.55,0,.55):
+                if wet: box(x+.19,y,.087,.025,.18,.008,'glint')
+                if stage.startswith('Seed'): puff(x,y,.09,.08,.055,.04,'cream')
+                if stage.startswith('Sprout') or stage in ('Turnip','Carrot'):
+                    z=.12
+                    if stage=='Turnip':
+                        puff(x,y,.19,.19,.19,.17,'chalk')
+                        z=.35
+                    elif stage=='Carrot':
+                        rings(x,y,[(.07,.08,.08),(.28,.145,.145),(.32,.11,.11)],'clay')
+                        z=.32
+                    for s in (-1,1): puff(x+s*.085,y,z+.05,.12,.06,.08,'lime' if s==1 else 'leaf')
+                    if z>.2: puff(x,y,z+.13,.06,.07,.16,'leaf')
+        export('Farm'+stage)
 
 
 class Map:
@@ -244,6 +286,28 @@ def keepsakes(m):
     m.hint(6.6,5.45,'[E]  检查借伞架','kitayama.umbrellas',1.6)
 
 
+def trail_verge():
+    # Separate stream: decoration must not reshuffle field contents or trees.
+    rng=random.Random('kitayama-verge')
+    for side in (-1,1):
+        for _ in range(86):
+            x,y=side*rng.uniform(1.46,2.86),rng.uniform(-26,5)
+            if abs(y+3)<.65 or abs(y-1)<.55 or abs(y+10)<.55: continue
+            h=rng.uniform(.09,.23)
+            wind=sway(0,h,.035)
+            for i in range(5):
+                a=i*2.4
+                u,v=cos(a),sin(a)
+                face(('grass','lime','leaf')[i%3],(x-v*.05,y+u*.05,-.01),(x+v*.05,y-u*.05,-.01),
+                     (x+.15*u,y+.15*v,h*(1-.12*i)),wind=wind)
+            if rng.random()<.28:
+                rings(x,y,[(0,.013,.013),(h,.013,.013)],'pine',4,wind=wind)
+                for i in range(5):
+                    a=i*2*pi/5
+                    rings(x+.048*cos(a),y+.048*sin(a),[(h,.03,.03),(h+.04,.04,.04)],'chalk',4,wind=wind)
+                rings(x,y,[(h+.02,.04,.04),(h+.055,.032,.032)],'gold',5,wind=wind)
+
+
 def surface():
     m=Map('kitayama',(0,-7))
     r=m.rng
@@ -253,12 +317,25 @@ def surface():
     collider(0,0,-.53,56,56,1)
     m.forest(half)
     m.block('Grove')
+    m.objects[-1]['instanced_components'].append(component('AudioSource',
+        clip='asset/audio/kitayama_night_theme_v1.flac',play_on_start=False,loop=True,volume=.28,spatial=False))
     m.place('Ruin',0,11)
     m.objects[-1]['instanced_components'].append(component('AudioSource',
         clip='asset/audio/narusaka_theme_v1.flac',play_on_start=True,loop=True,volume=.28,spatial=False))
     m.place('Gate',0,-3)
     for i in range(42):
-        box(r.uniform(-.06,.06),5.6-i*.82,.008,r.uniform(2.4,2.72),.77,.055,'stone' if i%5 else 'road')
+        x,y,w=r.uniform(-.06,.06),5.6-i*.82,r.uniform(2.4,2.72)/2
+        pigment='stone' if i%5 else 'road'
+        # Recess the corners and bevel the lip, keeping the walking plane unchanged.
+        lower=[(x+u,y+v,.008) for u,v in ((-w+.09,-.385),(w-.09,-.385),(w,-.30),(w,.30),
+                                          (w-.09,.385),(-w+.09,.385),(-w,.30),(-w,-.30))]
+        top=[(x+.98*(a-x),y+.93*(b-y),.0355) for a,b,_ in lower]
+        face(pigment,*top)
+        for j in range(8):
+            a,b=lower[j-1],lower[j]
+            face(pigment,a,b,top[j],top[j-1])
+            face(pigment,(*a[:2],-.02),(*b[:2],-.02),b,a)
+    trail_verge()
     for x in range(5,15): box(x,9,0,.93,1.52,.05,'road')
     areas=[('trail',-1.35,-half,1.35,7),('trail',4,8,14,10),('shrine',-4.4,8,4.4,14)]
     for s in (-1,1):
@@ -279,7 +356,6 @@ def surface():
             m.place('Cedar'+str(i%3),x,y)
             collider(x,y,2,.72,.72,4)
             puff(x,y,.15,.91,.8,.51,'grass')
-        m.hint(12*s,-8,'荒地  /  枯枝与碎石间长满了茅草。',radius=9)
     # Tool rack and a collapsed fence at the edge of the clearing.
     for x in (-5.6,-4): box(x,5,.62,.14,.16,1.24,'beam')
     for z in (.31,.9): box(-4.8,5,z,2,.15,.14,'cedar')
@@ -292,7 +368,7 @@ def surface():
     for x in range(6,14,2):
         box(x,-21,.42,.16,.2,.91,'wood')
         if x!=10: box(x+1,-21,.62,2.08,.14,.16,'cedar')
-    m.hint(-4.8,4,'工具架  /  旧斧、锄头和铁锹。','kitayama.tools')
+    m.hint(-4.8,4,'[E]  工具架 · 补领种子','kitayama.tools')
     m.hint(0,5.5,'北山废神社  /  铃绳已经磨断，屋顶还缺了几片瓦。','kitayama.shrine')
     m.hint(0,-26,'南侧石阶  /  通往旧住宅区 · 本版未开放','kitayama.south')
     m.portal(12,10,9,'kitayama.enter','沿神社旁的旧路进入里世界',2.6)
@@ -301,6 +377,12 @@ def surface():
                                 ('Rabbit','West',-7,6.6),('Rabbit','East',-6.3,6.15)]:
         m.place(species,x,y,'Kitayama'+species+suffix,shared=True)
     keepsakes(m)
+    m.place('SaleBox',3.6,5.8,'KitayamaSaleBox')
+    m.place('SaleLid',3.6,6.26,'KitayamaSaleLid')
+    m.objects[-1]['instanced_components'][0]['$context']['transform']['position']['z']=.83
+    m.hint(3.6,4.55,'[E]  打开售卖箱','kitayama.sale',1.75)
+    m.place('PlotSoil',0,0,'KitayamaHeldTool')
+    m.objects[-1]['instanced_components'][0]['$context']['transform']['position']['z']=-20
     m.minimap(half,areas,[(0,17,'废神社'),(-13,-8,'西荒地'),(13,-8,'东荒地'),
                           (12,14,'旧路'),(-6,6,'工具架'),(0,-24,'南出口')])
     m.finish(15.6,(-7,-28,20),(0,-1,0))
@@ -314,6 +396,8 @@ def inner():
     m.forest(half)
     m.block('MistWood')
     m.place('Hall',-8,2)
+    m.objects[-1]['instanced_components'].append(component('AudioSource',
+        clip='asset/audio/kitayama_inner_theme_v1.flac',play_on_start=True,loop=True,volume=.28,spatial=False))
     m.portal(-8,-12,-12,'kitayama.return','穿过鸟居，回到表世界',2.4)
     m.hint(-8,-2.5,'旧神社  /  风停了，铃绳却还在摇。')
     # A dogleg trail between two rocky spurs leads to the northeast camp.
@@ -340,6 +424,9 @@ def inner():
 
 if __name__=='__main__':
     fixtures()
+    from farm_tools import bake_tools
+    bake_tools(out)
+    farm_models()
     catalog=json.loads((root.parent/'data/prefabs.json').read_bytes())
     for name,spec in catalog['environment'].items():
         if name.startswith('Kitayama'):

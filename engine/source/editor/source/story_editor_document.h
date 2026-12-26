@@ -12,7 +12,7 @@ namespace Piccolo
     class StoryDocument
     {
     public:
-        enum class Kind { Story, Table, Prefab, Material };
+        enum class Kind { Story, Table, Prefab, Material, UI };
         StoryDocument() = default;
         explicit StoryDocument(Kind kind) : m_kind(kind) {}
         bool load(const std::string& url, Json& draft, std::string& message);

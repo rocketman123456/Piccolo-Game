@@ -55,7 +55,7 @@ namespace Piccolo
         void                     setAlternateLayer(bool alternate) { m_alternate = alternate; }
         bool                     isAlternateLayer() const { return m_alternate; }
         const InteractionSystem& interactions() const { return m_interactions; }
-        void requestPassage(const Vector3& foot) { m_interactions.requestPassage(foot); }
+        void requestPassage(const InteractionView& actor) { m_interactions.requestPassage(actor, m_alternate); }
         bool restoreDoors(const Json& doors, std::string& error) { return m_interactions.restoreDoors(doors, error); }
         const std::string&       getInteractionPrompt() const { return m_interactions.prompt(); }
         const auto&              getInteractionEvents() const { return m_interactions.events(); }

@@ -1,6 +1,7 @@
 {
   "clock":{"start":"1996-04-06 15:36","seconds_per_minute":6,"night_hour":20},
   "initial":"rounds",
+  "items":{"hoe":"锄头","axe":"斧头","pick":"十字镐","can":"洒水壶","turnip_seed":"白萝卜种子","carrot_seed":"胡萝卜种子","turnip":"白萝卜","carrot":"胡萝卜","wood":"木材","stone":"石材","apron":"围裙","soup":"蔬菜汤"},
   "minimap":"asset/maps/kitayama.minimap.json",
   "residents":{
     "KitayamaCat":{"label":"神社猫","speed":0.65,"range":1.45,"width":1.5,"wait":0.4,"routine":[{"id":"rounds","label":"往返散步","start":"00:00","end":"00:00","behavior":"patrol",
@@ -13,7 +14,7 @@
   },
   "navigation":[
     ["kitayama.shrine","神社石阶"], ["kitayama.roster","旧值日牌"],
-    ["kitayama.tools","工具架"], ["kitayama.ledger","修缮簿"],
+    ["kitayama.tools","工具架"], ["kitayama.sale","售卖箱"], ["kitayama.ledger","修缮簿"],
     ["kitayama.umbrellas","借伞架"], ["kitayama.enter","里世界入口"], ["kitayama.south","南侧石阶"],
     ["KitayamaCat","神社猫"], ["KitayamaDog","看门犬"], ["KitayamaFox","山狐"], ["KitayamaRabbitWest","西侧白兔"], ["KitayamaRabbitEast","东侧白兔"]
   ],
@@ -39,6 +40,7 @@
   },
   "conditions":{"all_found":{"state":"rounds","clues":["kitayama.roster","kitayama.ledger","kitayama.umbrellas"]}},
   "rules":{
+    "farm_start":{"trigger":"script","target":"farm.start","once":"ever","effects":{"items":{"hoe":1,"axe":1,"pick":1,"can":1,"turnip_seed":8,"carrot_seed":6}}},
     "return_echo":{"trigger":"script","target":"kitayama.return","once":"ever","when":{"quests":{"rounds":"active"},"clues":["kitayama.roster"]},"effects":{"flags":{"roster_echo":true}}},
     "collect_roster":{"trigger":"inspect","target":"kitayama.roster","once":"ever","effects":{"clues":["kitayama.roster"]}},
     "collect_ledger":{"trigger":"inspect","target":"kitayama.ledger","once":"ever","effects":{"clues":["kitayama.ledger"]}},

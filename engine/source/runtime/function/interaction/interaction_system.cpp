@@ -1,6 +1,8 @@
 #include "runtime/function/interaction/interaction_system.h"
 #include "runtime/function/framework/component/door/door_component.h"
 #include "runtime/function/framework/component/lua/lua_component.h"
+#include "runtime/function/framework/component/rigidbody/rigidbody_component.h"
+#include "runtime/function/physics/physics_scene.h"
 #include "runtime/function/framework/component/transform/transform_component.h"
 #include "runtime/function/framework/component/world_layer_component.h"
 #include <algorithm>
@@ -43,7 +45,8 @@ namespace Piccolo
         ++m_session;
         for (auto& binding : m_doors)
         {
-            binding.requested=false;
+            binding.requested = SIZE_MAX;
+            binding.occupied = false;
             binding.driver = binding.triggers.front();
             if (auto target = m_triggers[binding.driver].target.lock())
             {
@@ -122,6 +125,8 @@ namespace Piccolo
         beginFrame();
         for (size_t i = 0; i < m_doors.size(); ++i)
         {
+            m_doors[i].requested = SIZE_MAX;
+            m_doors[i].occupied = false;
             m_doors[i].driver = drivers[i];
             const auto& trigger = m_triggers[drivers[i]];
             const auto& state = doors[trigger.config.m_target];
@@ -164,25 +169,50 @@ namespace Piccolo
         return trigger.active(alternate, trigger.target.lock());
     }
 
-    void InteractionSystem::requestPassage(const Vector3& foot)
+    bool InteractionView::faces(const Vector3& point) const
     {
-        for (auto& binding:m_doors)
-        {
-            const auto& config=m_triggers[binding.driver].config;
-            if ((foot-config.m_center).squaredLength()<config.m_radius*config.m_radius) binding.requested=true;
-        }
+        const auto d = point - foot;
+        // Horizontal 90-degree cone, independent of pitch or floor elevation.
+        const float ahead = forward.x * d.x + forward.y * d.y;
+        return ahead > 0.f && ahead >= std::abs(forward.x * d.y - forward.y * d.x);
     }
 
-    void InteractionSystem::tick(const Vector3& player, bool pressed, float dt, bool alternate)
+    bool InteractionView::visible(const Vector3& point, uint32_t target) const
+    {
+        return !scene || !scene->obstructed(foot + Vector3::UNIT_Z, point - foot, body, target);
+    }
+
+    bool InteractionSystem::Trigger::reachable(const InteractionView& actor, bool alternate) const
+    {
+        const auto object = target.lock();
+        if (!active(alternate, object) || !actor.faces(config.m_center)) return false;
+        const auto* rigid = object ? object->tryGetComponent(RigidBodyComponent) : nullptr;
+        return actor.visible(config.m_center, rigid ? rigid->getBodyID() : s_invalid_rigidbody_id);
+    }
+
+    void InteractionSystem::requestPassage(const InteractionView& actor, bool alternate)
+    {
+        for (auto& binding : m_doors)
+            for (size_t index : binding.triggers)
+            {
+                const auto& trigger = m_triggers[index];
+                const auto& config = trigger.config;
+                binding.occupied |= DoorComponent::occupied(config, actor.foot);
+                if (binding.requested == SIZE_MAX && (actor.foot - config.m_center).squaredLength() < config.m_radius * config.m_radius &&
+                    trigger.reachable(actor, alternate))
+                    binding.requested = index;
+            }
+    }
+
+    void InteractionSystem::tick(const InteractionView& player, bool pressed, float dt, bool alternate)
     {
         Trigger* nearest = nullptr;
         float    best    = std::numeric_limits<float>::max();
         for (auto& trigger : m_triggers)
         {
             const auto& config   = trigger.config;
-            const float distance = (player - config.m_center).squaredLength();
-            if (distance < best && distance <= config.m_radius * config.m_radius &&
-                trigger.active(alternate, trigger.target.lock()))
+            const float distance = (player.foot - config.m_center).squaredLength();
+            if (distance < best && distance <= config.m_radius * config.m_radius && trigger.reachable(player, alternate))
             {
                 nearest = &trigger;
                 best    = distance;
@@ -218,9 +248,11 @@ namespace Piccolo
                 continue;
             // All active sides guard the doorway. Keep the opening side's travel
             // and timing even when the player closes the door from the other side.
-            const bool passage=binding.requested;
-            binding.requested=false;
-            bool   occupied = passage;
+            const auto requested = binding.requested;
+            binding.requested = SIZE_MAX;
+            const bool passage = requested != SIZE_MAX && m_triggers[requested].active(alternate, target);
+            bool   occupied = passage || binding.occupied;
+            binding.occupied = false;
             size_t focus    = m_triggers.size();
             bool   active   = false;
             for (size_t index : binding.triggers)
@@ -231,7 +263,7 @@ namespace Piccolo
                 active = true;
                 if (&trigger == nearest)
                     focus = index;
-                occupied = occupied || DoorComponent::occupied(trigger.config, player);
+                occupied = occupied || DoorComponent::occupied(trigger.config, player.foot);
             }
             if (!active)
                 continue;
@@ -248,6 +280,7 @@ namespace Piccolo
                 if (activate && !door->open())
                     binding.driver = focus;
             }
+            if (passage && !activate && !door->open()) binding.driver = requested;
             const auto& motion = m_triggers[binding.driver].config;
             if (door->update(motion, *transform, occupied, activate || (passage && !door->open()), dt))
             {

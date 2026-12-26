@@ -17,6 +17,7 @@ namespace Narusaka
         void draw(float x, float y, float width, float height) const;
         bool modal() const { return m_resume || m_journal || m_shopping || m_demo.talking(); }
         bool talking() const { return m_demo.talking(); }
+        StreetDemo& demo() { return m_demo; }
         const StreetDemo& demo() const { return m_demo; }
         void checkpoint(const Piccolo::Level& level);
 
@@ -31,6 +32,7 @@ namespace Narusaka
         float m_poll {};
         std::string m_shop;
         int m_product {};
+        mutable int m_clickedProduct {-1};
         bool m_shopping {};
         StreetDemo m_demo;
         std::uint64_t m_revision {};
@@ -41,6 +43,11 @@ namespace Narusaka
         int m_slot {1};
         bool m_slot_used {};
         mutable int m_page {};
+        mutable int m_wheelOffset=-1,m_wheelPage=-1;
+        mutable std::uint64_t m_bookVersion=~std::uint64_t{},m_shopVersion=~std::uint64_t{};
+        mutable std::string m_entries,m_stockShop;
+        mutable int m_stockProduct=-1,m_stockRows=0;
+        mutable Json m_stockRowsData;
         std::string m_notice;
         float m_timeout {};
     };

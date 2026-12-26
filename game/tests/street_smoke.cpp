@@ -174,7 +174,13 @@ int main(int argc, char** argv)
                 throw std::runtime_error(obj->getName() + " " + message + " y=" + std::to_string(player->getPosition().y)
                                          + " prompt=" + level->getInteractionPrompt());
         };
+        const auto face = [&](float sign) {
+            const auto rotation = sign > 0 ? Quaternion(0,0,0,1) : Quaternion::IDENTITY;
+            player->setRotation(rotation);
+            player->getObject().lock()->tryGetComponent(TransformComponent)->setRotation(rotation);
+        };
         const auto place = [&](float offset) {
+            face(offset > 0 ? -side : side);
             Vector3 pos = start + Vector3(0, side * offset, 0);
             player->getObject().lock()->tryGetComponent(TransformComponent)->setPosition(pos);
             player->setPosition(pos);
@@ -186,14 +192,17 @@ int main(int argc, char** argv)
         };
         place(-1.3f);
         check(shut() && level->getInteractionPrompt().find("[E]  Open") == 0, "initial state");
-        press(side > 0 ? GLFW_KEY_A : GLFW_KEY_D, 60);
+        press(GLFW_KEY_W, 60);
         check(side * (player->getPosition().y - start.y) < -0.3f, "crossed closed door");
         press(GLFW_KEY_E, 36);
         check(!shut(), "door still blocking");
         if (count == 0)
             check(openings == 1 && closings == 0, "one press must emit exactly one opening event");
-        press(side > 0 ? GLFW_KEY_A : GLFW_KEY_D, 60);
+        press(GLFW_KEY_W, 60);
         check(side * (player->getPosition().y - start.y) > .6f, "could not enter");
+        check(level->getInteractionPrompt().empty(), "door behind player still focused");
+        face(-side);
+        tick(2);
         check(level->getInteractionPrompt().find("[E]  Close") == 0, "inside prompt");
         place(0);
         press(GLFW_KEY_E, 36);
@@ -204,7 +213,7 @@ int main(int argc, char** argv)
         press(GLFW_KEY_E, 36);
         check(shut(), "inside close");
         press(GLFW_KEY_E, 36);
-        press(side > 0 ? GLFW_KEY_D : GLFW_KEY_A, 92);
+        press(GLFW_KEY_W, 92);
         check(side * (player->getPosition().y - start.y) < -.5f, "could not exit");
         place(-3.1f);
         check(level->getInteractionPrompt().empty(), "stale prompt");
@@ -226,15 +235,17 @@ int main(int argc, char** argv)
         }
         ++count;
     }
-    player->setPosition(Vector3(39.f, -3.f, 0.f));
+    player->setRotation(Quaternion::IDENTITY);
+    player->setPosition(Vector3(39.f, -2.f, 0.f));
     tick(1);
     if (level->getInteractionPrompt().find("Next bus") == std::string::npos)
         throw std::runtime_error("Missing bus stop hint");
-    player->setPosition(Vector3(39.f, -3.f, 0.f));
+    player->setPosition(Vector3(39.f, -2.f, 0.f));
     press(GLFW_KEY_E, 1);
     if (inspections != 1 || closings < count)
         throw std::runtime_error("Missing interaction events");
     // Exit while a known door is moving, independently of iteration order.
+    player->setRotation(Quaternion(0,0,0,1));
     player->setPosition(Vector3(5.f, 3.18f, 0.f));
     press(GLFW_KEY_E, 12);
     g_editor_tick_component_types.insert({"TransformComponent", "AnimationComponent", "MeshComponent"});
@@ -317,7 +328,8 @@ int main(int argc, char** argv)
     });
     g_is_editor_mode = false;
     copy->tick(.016f);
-    copy->getCurrentActiveCharacter().lock()->setPosition({39.f, -3.f, 0.f});
+    copy->getCurrentActiveCharacter().lock()->setRotation(Quaternion::IDENTITY);
+    copy->getCurrentActiveCharacter().lock()->setPosition({39.f, -2.f, 0.f});
     ctx.m_input_system->onKey(GLFW_KEY_E, 0, GLFW_PRESS, 0);
     copy->tick(.016f);
     ctx.m_input_system->onKey(GLFW_KEY_E, 0, GLFW_RELEASE, 0);

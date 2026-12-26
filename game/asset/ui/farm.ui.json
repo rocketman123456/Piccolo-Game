@@ -1,0 +1,43 @@
+{
+  "type":"Panel", "width":"100%", "height":"100%", "theme":"farm.theme.json",
+  "children":[
+    {"type":"Panel","visible":"$hud","style":"panel","radius":12,"anchor":"bottom-center","y":-8,"width":656,"height":92,
+      "children":[{"type":"List","id":"belt","template":"farm.slot.ui.json","bind":"slots","layout":"grid","columns":8,"x":8,"y":6,"width":640,"height":80}]},
+    {"type":"Panel","visible":"$hud","style":"panel","radius":6,"anchor":"bottom-center","y":-104,"width":640,"height":36,
+      "children":[
+        {"type":"Text","style":"mint","text":"B 背包","width":114,"height":36},
+        {"type":"Text","style":"label","bind":"hint","anchor":"center","width":412,"height":36,"fontSize":17},
+        {"type":"Text","style":"gold","bind":"wallet","anchor":"right","width":128,"height":36,"fontSize":16},
+        {"type":"Text","visible":"$hasNotice","style":"gold","bind":"notice","background":[33,47,49,248],"anchor":"center","width":412,"height":36,"fontSize":17}
+      ]},
+    {"type":"Popup","visible":"$bagOpen","width":"100%","height":"100%","background":[12,24,30,149],
+      "children":[
+        {"type":"Panel","style":"panel","anchor":"center","y":"$panelOffset","width":688,"height":"$panelHeight",
+          "children":[
+            {"type":"Text","style":"label","bind":"title","x":10,"y":10,"width":120,"height":42,"fontSize":22},
+            {"type":"Text","style":"gold","bind":"wallet","x":424,"y":10,"width":168,"height":42},
+            {"type":"Button","id":"close","style":"close","pointerOnly":true,"onPress":"close","text":"Esc 关闭","x":590,"y":10,"width":84,"height":40},
+            {"type":"Text","style":"mint","bind":"page","x":140,"y":10,"width":180,"height":42},
+            {"type":"Button","id":"filter","visible":"$backpackOpen","style":"close","pointerOnly":true,"onClick":"filter","bind":"filterName","x":326,"y":10,"width":94,"height":42},
+            {"type":"Text","visible":"$backpackOpen","style":"mint","bind":"actions","x":24,"y":60,"width":640,"height":36},
+            {"type":"Text","visible":"$backpackOpen","style":"muted","bind":"craft","x":24,"y":96,"width":640,"height":36},
+            {"type":"List","visible":"$storage","id":"chest","template":"farm.slot.ui.json","bind":"chest","layout":"grid","columns":8,"x":24,"y":60,"width":640,"height":240},
+            {"type":"Text","visible":"$storage","style":"mint","text":"随身背包   /   Shift + 左键快速存取","x":24,"y":304,"width":640,"height":36},
+            {"type":"Panel","visible":"$saleOpen","x":18,"y":62,"width":332,"height":94,"radius":6,"background":[24,39,40],
+              "children":[{"type":"List","id":"tray","template":"farm.slot.ui.json","bind":"tray","layout":"grid","columns":4,"x":6,"y":7,"width":320,"height":80}]},
+            {"type":"Text","visible":"$saleOpen","style":"gold","bind":"total","x":364,"y":83,"width":160,"height":52},
+            {"type":"Text","visible":"$saleOpen","style":"sellDisabled","text":"出售","x":539,"y":83,"width":110,"height":52},
+            {"type":"Button","id":"sell","visible":"$sellActive","style":"sell","pointerOnly":true,"onClick":"sell","text":"出售","x":539,"y":83,"width":110,"height":52},
+            {"type":"Text","visible":"$saleOpen","style":"mint","text":"背包 · 快捷栏","x":18,"y":164,"width":152,"height":36,"fontSize":17},
+            {"type":"Button","id":"minus","style":"close","visible":"$saleOpen","pointerOnly":true,"onClick":"minus","text":"−","x":370,"y":162,"width":56,"height":38},
+            {"type":"Text","style":"gold","visible":"$saleOpen","bind":"quantity","x":430,"y":162,"width":132,"height":38},
+            {"type":"Button","id":"plus","style":"close","visible":"$saleOpen","pointerOnly":true,"onClick":"plus","text":"+","x":566,"y":162,"width":56,"height":38},
+            {"type":"List","id":"backpack","template":"farm.slot.ui.json","bind":"slots","layout":"grid","columns":8,"x":24,"y":"$gridY","width":640,"height":240},
+            {"type":"Text","visible":"$backpackOpen","style":"muted","bind":"description","x":24,"y":398,"width":640,"height":36},
+            {"type":"Text","style":"mint","bind":"detail","anchor":"bottom-center","y":-4,"width":640,"height":28},
+            {"type":"Text","visible":"$hasNotice","style":"gold","bind":"notice","background":[33,47,49,255],"anchor":"bottom-center","y":-4,"width":640,"height":28,"fontSize":16}
+          ]},
+        {"type":"Custom","id":"ghost.icon","visible":"$showGhost","style":"panel","radius":6,"x":"$ghostX","y":"$ghostY","width":44,"height":44}
+      ]}
+  ]
+}

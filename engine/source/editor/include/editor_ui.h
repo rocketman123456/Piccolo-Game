@@ -32,10 +32,12 @@ namespace Piccolo
         void preRender() override;
         void beforeTick();
         bool canClose();
-        void setSmokeTest(bool enabled, const std::string& target)
+        void setStartup(bool smoke, const std::string& target, const std::string& tool, const std::string& asset)
         {
-            m_smoke = enabled;
+            m_smoke = smoke;
             m_smoke_target = target;
+            m_startup_tool = tool;
+            m_startup_asset = asset;
         }
         bool smokePassed() const { return m_smoke_passed && m_smoke_complete; }
 
@@ -120,7 +122,8 @@ namespace Piccolo
         AssetBrowserState m_browser;
         RenderGraphViewer m_graph_viewer;
 
-        std::string m_smoke_origin, m_smoke_target;
+        std::string m_smoke_origin, m_smoke_target, m_startup_tool, m_startup_asset;
+        bool m_ui_opened {};
         bool m_smoke {}, m_smoke_passed {}, m_smoke_complete {};
         int  m_smoke_frame {};
         int  m_smoke_width {}, m_smoke_height {};

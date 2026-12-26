@@ -128,7 +128,7 @@ namespace
     {
         auto character = level.getCurrentActiveCharacter().lock();
         check(character != nullptr, "Player is missing");
-        character->setPosition({x, 0, 0});
+        character->setPosition({x, .5f, 0});
         auto& input = *g_runtime_global_context.m_input_system;
         input.onKey(GLFW_KEY_E, 0, GLFW_PRESS, 0);
         input.onKey(GLFW_KEY_E, 0, GLFW_RELEASE, 0);
@@ -246,10 +246,10 @@ namespace
         const auto* pose   = object->tryGetComponent(TransformComponent);
         check(door && mesh && pose, "Layer door was not bound");
         auto player = level.getCurrentActiveCharacter().lock();
-        player->setPosition({8, 0, 0});
+        player->setPosition({8, .1f, 0});
         level.tick(0.f);
         check(level.getInteractionPrompt() == "[E]  Open B", "Alternate door prompt was ignored");
-        player->setPosition({8, 0, 0});
+        player->setPosition({8, .1f, 0});
         auto& input = *g_runtime_global_context.m_input_system;
         input.onKey(GLFW_KEY_E, 0, GLFW_PRESS, 0);
         input.onKey(GLFW_KEY_E, 0, GLFW_RELEASE, 0);
@@ -268,7 +268,7 @@ namespace
         check(!door->open() && pose->getPosition().x == 8.f && events.size() == 1 &&
                   events.front().kind == InteractionEvent::Kind::Closing && events.front().id == "gate",
               "Shared door did not auto-close once after its full delay");
-        player->setPosition({6.5f, 0, 0});
+        player->setPosition({6, .5f, 0});
         input.onKey(GLFW_KEY_E, 0, GLFW_PRESS, 0);
         input.onKey(GLFW_KEY_E, 0, GLFW_RELEASE, 0);
         level.tick(0.2f);
@@ -276,18 +276,18 @@ namespace
                   events.front().id == "inside" && level.getInteractionPrompt() == "[E]  Close inside" &&
                   pose->getPosition().x == 10.f,
               "The second trigger lost its prompt, event or ability to operate the shared door");
-        player->setPosition({6, 0, 0});
+        player->setPosition({6, .1f, 0});
         level.tick(0.6f);
         check(door->open() && events.empty() && level.getInteractionPrompt() == "Stand clear",
               "The first trigger closed the door on a player occupying the second side");
-        player->setPosition({8, 0, 0});
+        player->setPosition({8, .1f, 0});
         input.onKey(GLFW_KEY_E, 0, GLFW_PRESS, 0);
         input.onKey(GLFW_KEY_E, 0, GLFW_RELEASE, 0);
         level.tick(0.1f);
         check(!door->open() && pose->getPosition().x == 9.f && events.size() == 1 &&
                   events.front().kind == InteractionEvent::Kind::Closing && events.front().id == "gate",
               "Closing from the opposite side lost the initiating trigger or advanced twice");
-        player->setPosition({6, 0, 0});
+        player->setPosition({6, .1f, 0});
         level.tick(0.1f);
         check(door->open() && pose->getPosition().x == 10.f && events.size() == 1 &&
                   events.front().kind == InteractionEvent::Kind::Opening,
@@ -387,7 +387,7 @@ namespace
         check(calls == 2, "Behavior flags leaked across play sessions");
         level->setAlternateLayer(false);
         const auto panel = level->getGObjectByID(level->getObjectIDs().back()).lock();
-        level->getCurrentActiveCharacter().lock()->setPosition({4, 0, 0});
+        level->getCurrentActiveCharacter().lock()->setPosition({4, .5f, 0});
         auto& input = *g_runtime_global_context.m_input_system;
         input.onKey(GLFW_KEY_E, 0, GLFW_PRESS, 0);
         input.onKey(GLFW_KEY_E, 0, GLFW_RELEASE, 0);

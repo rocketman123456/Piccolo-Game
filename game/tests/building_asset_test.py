@@ -99,6 +99,9 @@ class BuildingAssets(unittest.TestCase):
         lot=self.open('NorthBlock1')
         recipe=lot['presets']['NarrowHouse']
         self.assertTrue(self.save(lot,prefab='NarrowHouse',**recipe)['reload'])
+        neighbor='objects/narusaka/NorthBlock0.obj'
+        self.assertEqual((self.runtime/neighbor).read_bytes(),(self.root/'asset'/neighbor).read_bytes())
+        self.assertNotEqual((self.runtime/neighbor).read_bytes(),(GAME/'asset'/neighbor).read_bytes())
         self.assertEqual(self.open('NorthBlock1')['spec'],dict(recipe,prefab='NarrowHouse'))
         self.assertEqual(self.open('NorthBlock2')['spec']['sign'],'牛乳')
         changed=json.loads(target.read_bytes())

@@ -4,6 +4,7 @@
 #include "editor/include/editor_history.h"
 #include "runtime/core/meta/json.h"
 #include <filesystem>
+#include <functional>
 
 namespace Narusaka
 {
@@ -18,6 +19,8 @@ namespace Narusaka
         const char* publishMessage() const override { return m_status.c_str(); }
         bool supports(const Piccolo::GObject& object) const override;
         void openAsset(const std::string& path) override;
+        void openInstance(const std::string& path,const std::string& name) override;
+        std::function<void(const std::string&)> openRoom;
         void setSceneContext(const std::string& url, bool busy) override;
         bool reloadPublishedScene() const override { return m_reload; }
         bool draw(unsigned int dock) override;
@@ -48,6 +51,7 @@ namespace Narusaka
         bool affectsScene() const;
         const std::filesystem::path project;
         const bool environment;
+        std::string instance;
         Piccolo::EditHistory<Edit> m_history;
         BuildingPreview m_preview;
         Draft m_draft;

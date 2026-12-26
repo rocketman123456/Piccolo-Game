@@ -91,6 +91,18 @@ namespace Piccolo
         return start<end ? now>=start && now<end : now>=start || now<end;
     }
 
+    bool StoryRuntime::exchange(const Json::object& itemDeltas, int moneyDelta)
+    {
+        if (m_timeline.active() || !m_speaker.empty()) return false;
+        for (const auto& [id, delta] : itemDeltas)
+            if (!has(m_definition["items"], id) || !integer(delta, -std::numeric_limits<int>::max())) return false;
+        const Json changes = Json::object {{"items", itemDeltas}, {"money", moneyDelta}};
+        if (!canAct({}, Json::object {{"effects", changes}}, "", m_minute)) return false;
+        apply(changes);
+        ++m_revision;
+        return true;
+    }
+
     bool StoryRuntime::buy(const std::string& shop,const std::string& item,std::string& error)
     {
         const auto count=stock(shop,item);

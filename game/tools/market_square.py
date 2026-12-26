@@ -382,6 +382,10 @@ def bake_market(root,save,asset,glazing,catalog,structures=False):
             chatter.append(dict(a=a,b=b,lines=exchanges[kind]))
     story=dict(clock=dict(start='1996-04-06 16:50',seconds_per_minute=6,night_hour=20),initial='market',
                minimap='asset/maps/market.minimap.json',residents=residents,chatter=chatter,
+               world=dict(money=100),items=dict(meal='手作便当',soda='汽水',postcard='集市明信片'),
+               locations=dict(market_counter=dict(label='集市服务台',position=[17,0,0],links=[])),
+               goods=dict(soda=dict(label='汽水',price=6),postcard=dict(label='集市明信片',price=12)),
+               shops=dict(general=dict(label='集市商行',location='market_counter',open='06:00',close='23:00',stock=dict(soda=16,postcard=8))),
                legacy_no_doors=True,states=dict(market=opening))
     if not structures:
         save(root/'scripts/market_story.json',story)

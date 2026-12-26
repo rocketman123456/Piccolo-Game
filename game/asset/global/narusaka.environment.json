@@ -1,7 +1,7 @@
 {
   "ao_radius":0.62, "ao_bias":0.018, "ao_strength":2.35, "ao_max_pixels":44,
   "wind":{"x":0.68,"y":0.34,"z":0},
-  "fog_start":7, "fog_height":0, "fog_falloff":0.115, "aerial_density":0.0038,
+  "fog_start":9, "fog_height":0, "fog_falloff":0.115, "aerial_density":0.0032,
   "fade_emissive_overlays":true,
   "keys":[
     {"hour":4.5, "direction":{"x":0.84,"y":-0.22,"z":0.48},
@@ -20,7 +20,7 @@
      "fog_color":{"x":0.63,"y":0.88,"z":1.14}, "density":0.0015, "blend":0,"lamps":0,"sun_disk":1},
     {"hour":16.833333333333332, "direction":{"x":-0.69,"y":-0.41,"z":0.60},
      "direct":{"x":4.15,"y":3.48,"z":2.58}, "ambient":{"x":0.042,"y":0.047,"z":0.06},
-     "fog_color":{"x":0.71,"y":0.84,"z":1.02}, "density":0.0032, "blend":0,"lamps":0,"sun_disk":1},
+     "fog_color":{"x":0.55,"y":0.82,"z":1.12}, "density":0.0025, "blend":0,"lamps":0,"sun_disk":1},
     {"hour":17.55, "direction":{"x":-0.86,"y":-0.31,"z":0.38},
      "direct":{"x":4.1,"y":2.62,"z":1.43}, "ambient":{"x":0.053,"y":0.047,"z":0.067},
      "sky_tint":{"x":1.21,"y":0.88,"z":0.76}, "fog_color":{"x":0.87,"y":0.61,"z":0.45},

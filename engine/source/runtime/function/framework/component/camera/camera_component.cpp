@@ -40,7 +40,8 @@ namespace Piccolo
         m_up = Vector3::UNIT_Z;
         m_left = Vector3::UNIT_X;
         if (m_camera_res.m_parameter.getTypeName() == "ThirdPersonCameraParameter")
-            static_cast<ThirdPersonCameraParameter*>(m_camera_res.m_parameter)->m_cursor_pitch = Quaternion::IDENTITY;
+            static_cast<ThirdPersonCameraParameter*>(m_camera_res.m_parameter)->m_cursor_pitch =
+                Quaternion(m_initial_pitch, Vector3::UNIT_X);
     }
 
     void CameraComponent::postLoadResource(std::weak_ptr<GObject> parent_object)

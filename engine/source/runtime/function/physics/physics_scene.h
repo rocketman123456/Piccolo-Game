@@ -78,6 +78,9 @@ namespace Piccolo
         // delta_time is ignored: the step size is 1 / m_config.m_update_frequency.
         void tick(float delta_time);
 
+        // Includes residents, except the two endpoints of the interaction.
+        bool obstructed(const Vector3& origin, const Vector3& delta, uint32_t source, uint32_t target) const;
+
         /// cast a ray and find the hits
         /// @ray_origin: origin of ray
         /// @ray_direction: ray direction

@@ -33,18 +33,7 @@ namespace Narusaka
                 drawSoundSources(*ImGui::GetForegroundDrawList(), *ctx.m_audio_system,
                                  *ctx.m_render_system->getRenderCamera(), {}, viewport);
             game.drawDebugPanel();
-            if (game.drawStory(0,0,viewport.x,viewport.y))
-                return;
-            auto level = g_runtime_global_context.m_world_manager->getCurrentActiveLevel().lock();
-            if (level && !level->getInteractionPrompt().empty())
-            {
-                GameCanvas canvas;
-                const auto& text = level->getInteractionPrompt();
-                const auto size = canvas.measure(text);
-                const float x = (viewport.x - size.x) / 2.f, y = viewport.y - size.y - 48.f;
-                canvas.fill({x-16, y-9}, {x+size.x+16, y+size.y+9}, rgba(21,37,46,231), 9.f);
-                canvas.text({x,y}, rgba(255,234,168), text);
-            }
+            game.drawOverlay(0,0,viewport.x,viewport.y);
         }
     };
 }

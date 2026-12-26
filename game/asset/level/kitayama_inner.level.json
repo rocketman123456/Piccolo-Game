@@ -5891,6 +5891,16 @@
               }
             }
           }
+        },
+        {
+          "$typeName":"AudioSourceComponent",
+          "$context":{
+            "clip":"asset/audio/kitayama_inner_theme_v1.flac",
+            "play_on_start":true,
+            "loop":true,
+            "volume":0.28,
+            "spatial":false
+          }
         }
       ]
     },

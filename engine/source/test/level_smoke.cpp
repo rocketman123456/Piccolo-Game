@@ -354,7 +354,7 @@ int main()
     std::ofstream(path) << R"({
         "character_name":"Player",
         "generated_instances":["Door"],
-        "generated_triggers":[{"target":"Door","prompt":"Open","center":{"z":7},"offset":{"x":1},"duration":0.2}],
+        "generated_triggers":[{"target":"Door","prompt":"Open","center":{"y":-0.5,"z":7},"offset":{"x":1},"duration":0.2}],
         "objects":[
             {"name":"Player","definition":"empty.object.json","instanced_components":[
                 {"$typeName":"TransformComponent","$context":{"transform":{"position":{"z":7}}}}
@@ -362,7 +362,7 @@ int main()
             {"name":"Prop","definition":"empty.object.json"},
             {"name":"Door","definition":"door.object.json"}
         ],
-        "triggers":[{"target":"Door","prompt":"Open","center":{"z":7},"offset":{"x":1},"duration":0.2}]
+        "triggers":[{"target":"Door","prompt":"Open","center":{"y":-0.5,"z":7},"offset":{"x":1},"duration":0.2}]
     })";
 
     Reflection::TypeMetaRegister::metaRegister();

@@ -359,7 +359,46 @@ Story Studio 只做两件事。**故事进展决定说什么**，选「写台词
 
 ## 游戏界面
 
-游戏用 [GameCanvas](source/runtime/function/ui/game_canvas.h) 的逻辑像素、文本测量、图元和作用域裁剪绘制界面。布局、输入和翻页由游戏控制；编辑器仍用 ImGui 控件，当前画布后端复用其字体和绘制列表。
+通过 **Window → UI 编辑器** 或资源浏览器中的 `.ui.json` 打开界面。也可用 `bin/PiccoloEditor --ui asset/ui/light.ui.json` 直接进入。输入项目资源路径后可打开或新建；从左侧拖入控件，在画布移动、调整尺寸，或选中层级节点修改属性和绑定。右侧「示例数据」填绑定名到值的 JSON 对象，切换分辨率检查换行与裁剪。「动画」编辑关键帧，「JSON」可以直接修改资源。
+
+「保存并发布」校验资源并同步项目源文件和运行目录。运行中的游戏自动重载文档、主题和模板；解析失败继续显示上次成功的界面。示例数据只用于预览，游戏逻辑、事件回调和自绘内容由游戏提供。
+
+游戏用 [UIDocument](source/runtime/function/ui/ui_document.h) 加载 `.ui.json`。每个常驻界面保留一份文档，`load(文件绝对路径)` 后用 `set(绑定名, Json值)` 更新数据、`on(事件名, 回调)` 接收动作，在 UI 帧内调用 `draw(视口左上角, 视口大小)`。根文件、主题和模板按各自文件所在目录解析；运行中修改会自动重载。解析失败保留上一次可用画面，`error()` 返回原因。编辑中的内存草稿用 `build(根对象, 文件路径)`，不监视磁盘。
+
+```json
+{
+  "type":"Panel", "id":"card", "anchor":"bottom-center", "width":"80%", "maxWidth":680,
+  "padding":16, "layout":"vertical", "spacing":8, "background":[16,30,40,235],
+  "children":[
+    {"type":"Text", "id":"title", "bind":"title", "color":[255,210,115]},
+    {"type":"Scroll", "id":"view", "maxHeight":180, "children":[
+      {"type":"List", "id":"choices", "bind":"items", "onSelect":"choose"}
+    ]}
+  ]
+}
+```
+
+- `id` 在文档内应唯一。`theme` 指向样式名到属性对象的 JSON，`style` 引用样式，节点属性优先。`template` 引用可复用控件，列表上表示行模板。属性值 `"$key"` 引用绑定；列表绑定字符串或属性对象数组，`enabled:false` 禁用行，`selected:true` 高亮。`pageSize` 和从 0 开始的 `page` 可按页显示，事件传原数组下标。
+- `layout` 选 `overlay`、`vertical`、`horizontal` 或 `grid`（`columns` 列）。宽高用逻辑像素、百分比或 `auto`；默认宽度填满、高度随内容。`anchor` 例如 `top-right`、`center`；`x/y` 向右、向下为正。`padding`、`margin` 可用单值或左上右下四值，根 `safeArea` 用四值。`draw` 第四参数是缩放倍率，`rect(id)` 和 `hit(point)` 使用屏幕绝对逻辑像素。
+- `Text`、`Input`、`Button` 支持 `font`、`fontSize`、`wrap`、`align`；`Image` 用 `image` 和九宫格边宽 `slice`。颜色用 RGB 或 RGBA 数组。`Progress` 绑定 0–1 数值。`Scroll` 裁剪内容，支持滚轮、翻页、`scrollTo` 和 `reveal("choices.2")`。`Popup` 阻止同文档下层接收点击和导航。
+- `onClick`、`onPress`、`onFocus`、`onChange`、`onDrag` 回调接收 `index`，`onDrop` 接收来源下标，输入框用 `get(绑定名)` 取值。方向键、Tab、手柄方向键移动焦点，回车或手柄确认。`pointerOnly:true` 留给游戏自行处理按键，纯展示用 `draw` 第三个参数 `false`。
+- 根 `animations` 按名称保存关键帧数组，`time` 为递增秒数，支持 `x/y`、`scale`、`opacity`、`color` 插值。`show()`、`hide()` 使用 `enter`、`exit`，退出期间继续绘制直到 `visible()` 为假。`selected` 在控件获得焦点或变为选中状态时播放，其他动画用 `play(名称)`。
+- `custom(id, 回调)` 在控件位置接入 [GameCanvas](source/runtime/function/ui/game_canvas.h)，用于地图、手绘图标等特殊内容。世界空间标签可用 [projectLabel](source/runtime/function/ui/world_overlay.h) 将世界坐标投影到当前视口，投影不可见时跳过绘制，否则将位置传给气泡控件。
+
+设计画布用滚轮缩放、中键平移，点「适配」复位。Shift 点选多个控件，或按 Alt 拖框；可整体移动、左对齐、顶对齐及沿两轴分布。拖动八个控制点调整大小。「吸附」按 8 个设计单位移动并提示对齐线。「交互」切换到运行时输入；「动画」可定位时间和填写缓动；「调试」查看选中节点、裁剪区域和当前帧统计。
+### 控件组合
+
+- 在主题的 `variables` 中定义颜色、尺寸等值，用 `"color":"@accent"` 引用。重复使用同一模板时为各实例指定不同 `id`，例如 `header` 模板中的 `caption` 用 `header.caption` 查询。`List` 的 `key` 可指定业务标识字段，默认读取行对象的 `key`，没有时使用数组下标。
+- `layout:"flex"` 横向分配空间，固定尺寸之外的剩余宽度按 `flex` 权重分配；`Spacer` 默认权重 1。纵向使用 `vertical` 和 `flex` 权重。`RichText` 的 `spans` 接受字符串或带 `text`、`color`、`fontSize` 的行内片段。
+- `Checkbox`、`Toggle` 绑定布尔值；`Radio` 写入 `option`；`Slider`、`Stepper` 使用 `min`、`max`、`step`。`Tabs`、`Dropdown` 绑定 `options` 的下标，可与 `PageView` 共用同一 `bind` 来切页。`Tree` 使用带 `text` 和 `children` 的行，`Table` 接受二维数组。`Dialog`、`ContextMenu` 使用弹窗行为；`Tooltip` 和 `Toast` 由 `visible` 控制显示。
+- `Input` 支持 `placeholder`、`numeric`（数字）、`maxLength`（Unicode 码点）、`multiline`。支持鼠标拖选、Shift 扩展选区、平台剪贴板和撤销重做。
+
+### 大列表、输入与动画调试
+
+- 长列表使用固定行高，例如 `{"type":"List","id":"log","bind":"lines","height":240,"virtual":true,"rowHeight":24}`。网格可加 `"layout":"grid","columns":4`。`reveal("log.999")` 可以定位尚未绘制的行；`rect` 只查询已实例化的控件。`stats()` 给出本次绘制的节点、绑定、测量、排列、文本测量、绘制批次和 CPU 毫秒数；`inspect(id)` 显示解析后的属性、裁剪和交互状态。
+- 多个界面共用 [UIManager](source/runtime/function/ui/ui_manager.h) 时，每帧依次 `submit(文档, 层, 原点, 尺寸)`，最后 `draw()`。文档由调用方持有。层级从低到高为 `World`、`HUD`、`Window`、`Modal`、`Tooltip`、`Drag`、`Debug`；提示和拖拽图层不接收输入，模态层阻断下层。用 `capturesKeyboard()` 和 `capturesMouse()` 避免同时触发游戏操作。
+- `focus(id)` 定位焦点，`focused()` 读取当前控件。`Tab` 按文档顺序，方向键按位置；`"nav":{"right":"confirm"}` 可指定方向目标。`onCancel` 对应取消键；拖动源设置 `payload`，目标设置 `onDrop` 事件名，用文档 `onDrop(事件名, 回调)` 读取源、目标、两个下标、指针位置和载荷。
+- 关键帧 `ease` 控制到达此帧的曲线，可用 `linear`、`in`、`out`、`inOut`、`back`、`bounce`。控件可设 `delay`（秒）、`loop`、`pingPong`、`reverse`；`exit` 不循环。子控件的 `selected`、`hover`、`pressed`、`disabled` 可独立设置。`play(名称)` 从头播放，`seek(秒)` 暂停在指定位置，根 `onAnimationEnd` 接收非循环动画完成事件。
 
 ## 小地图
 
@@ -379,7 +418,7 @@ Story Studio 只做两件事。**故事进展决定说什么**，选「写台词
 }
 ```
 
-运行时按 E 操作范围内最近的有效触发点。未配置外部交互脚本的旧 `target` 对象会自动补上 DoorComponent。省略 `target` 可产生 Inspect 事件，`alternate_only: true` 限制在 B 层。用 `Level::getInteractionEvents()` 读取当前帧事件，下一帧开始时清空。详见 [InteractionSystem](source/runtime/function/interaction/interaction_system.cpp)。
+运行时按 E 操作范围内、正前方左右各 45° 且无遮挡的最近触发点。中心点按脚底高度配置，视线在两端上方 1 米处检测，忽略目标自身的碰撞体。未配置外部交互脚本的旧 `target` 对象会自动补上 DoorComponent。省略 `target` 可产生 Inspect 事件，`alternate_only: true` 限制在 B 层。用 `Level::getInteractionEvents()` 读取当前帧事件，下一帧开始时清空。详见 [InteractionSystem](source/runtime/function/interaction/interaction_system.cpp)。
 
 第三人称相机的 `camera_res.parameter` 使用 `ThirdPersonCameraParameter`。在其 `$context` 设置 `occlusion_fade_radius`（默认 1，单位为目标处的世界长度），并在遮挡物的 `MeshComponent.$context` 设置 `fade_when_obstructing` 为 `true`。相机与角色之间的对应网格会局部抖动渐隐，相机探测跳过同实体刚体，角色碰撞仍有效。未标记的实体墙仍会推近镜头。半径设为 0 可关闭渐隐。见 [相机关卡示例](source/test/camera_occlusion_smoke.cpp)。
 

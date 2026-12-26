@@ -8,6 +8,22 @@
 namespace Piccolo
 {
     class GObject;
+    class PhysicsScene;
+
+    struct InteractionView
+    {
+        Vector3 foot;
+        Vector3 forward;
+        const PhysicsScene* scene;
+        uint32_t body {UINT32_MAX};
+
+        bool faces(const Vector3& point) const;
+        bool visible(const Vector3& point, uint32_t target = UINT32_MAX) const;
+        bool canReach(const Vector3& point, uint32_t target = UINT32_MAX) const
+        {
+            return faces(point) && visible(point, target);
+        }
+    };
 
     struct InteractionEvent
     {
@@ -28,7 +44,7 @@ namespace Piccolo
         void                add(const ProximityRes& config, std::shared_ptr<GObject> target);
         void                resetDoors();
         std::uint64_t        session() const { return m_session; }
-        void requestPassage(const Vector3& foot);
+        void                requestPassage(const InteractionView& actor, bool alternate);
         Json                snapshotDoors() const;
         bool                validateDoors(const Json& doors, std::string& error) const
         {
@@ -36,7 +52,7 @@ namespace Piccolo
         }
         bool                restoreDoors(const Json& doors, std::string& error);
         bool                references(const std::shared_ptr<GObject>& object) const;
-        void                tick(const Vector3& player, bool pressed, float dt, bool alternate);
+        void                tick(const InteractionView& player, bool pressed, float dt, bool alternate);
         bool                isActive(size_t index, bool alternate) const;
         size_t              size() const { return m_triggers.size(); }
         const ProximityRes& config(size_t index) const { return m_triggers.at(index).config; }
@@ -55,12 +71,14 @@ namespace Piccolo
             ProximityRes           config;
             std::weak_ptr<GObject> target;
             bool                   active(bool alternate, const std::shared_ptr<GObject>& object) const;
+            bool                   reachable(const InteractionView& actor, bool alternate) const;
         };
         struct DoorBinding
         {
             std::vector<size_t> triggers;
             size_t              driver;
-            bool requested {};
+            size_t              requested {SIZE_MAX};
+            bool                occupied {};
         };
         std::vector<Trigger>          m_triggers;
         std::vector<DoorBinding>      m_doors;

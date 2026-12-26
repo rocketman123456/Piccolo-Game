@@ -33,7 +33,8 @@ namespace Piccolo
 
     PropertyWidgets& PiccoloEditor::propertyWidgets() { return m_editor_ui->propertyWidgets; }
 
-    void PiccoloEditor::initialize(PiccoloEngine* engine_runtime, bool smoke, const std::string& target)
+    void PiccoloEditor::initialize(PiccoloEngine* engine_runtime, bool smoke, const std::string& target,
+                                   const std::string& tool, const std::string& asset)
     {
         assert(engine_runtime);
 
@@ -51,7 +52,7 @@ namespace Piccolo
         m_editor_ui                   = std::make_shared<EditorUI>();
         WindowUIInitInfo ui_init_info = {g_runtime_global_context.m_window_system,
                                          g_runtime_global_context.m_render_system};
-        m_editor_ui->setSmokeTest(smoke, target);
+        m_editor_ui->setStartup(smoke, target, tool, asset);
         m_editor_ui->initialize(ui_init_info);
     }
 

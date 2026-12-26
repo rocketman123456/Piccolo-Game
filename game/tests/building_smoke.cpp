@@ -27,7 +27,9 @@ int main(int argc, char** argv)
     for (size_t i=0; i<doors.size(); ++i)
         if (doors.config(i).m_offset.squaredLength()>0)
         {
-            level.requestPassage(doors.config(i).m_center);
+            const auto& door = doors.config(i);
+            const auto inward = door.m_offset.crossProduct(Vector3::UNIT_Z).normalisedCopy();
+            level.requestPassage({door.m_center-inward*.8f, inward, &scene});
             entrances.insert(i);
         }
     for (int i=0; i<20; ++i)

@@ -215,6 +215,23 @@ namespace Piccolo
         body_interface.DestroyBody(JPH::BodyID(body_id));
     }
 
+    bool PhysicsScene::obstructed(const Vector3& origin, const Vector3& delta, uint32_t source, uint32_t target) const
+    {
+        struct ExcludeEndpoints final : JPH::BodyFilter
+        {
+            uint32_t a, b;
+            ExcludeEndpoints(uint32_t a, uint32_t b) : a(a), b(b) {}
+            bool ShouldCollide(const JPH::BodyID& body) const override
+            {
+                const auto id = body.GetIndexAndSequenceNumber();
+                return id != a && id != b;
+            }
+        };
+        JPH::RayCastResult hit;
+        const auto& query = m_physics.m_jolt_physics_system->GetNarrowPhaseQuery();
+        return query.CastRay({toVec3(origin), toVec3(delta)}, hit, {}, {}, ExcludeEndpoints(source, target));
+    }
+
     bool PhysicsScene::raycast(Vector3                      ray_origin,
                                Vector3                      ray_directory,
                                float                        ray_length,

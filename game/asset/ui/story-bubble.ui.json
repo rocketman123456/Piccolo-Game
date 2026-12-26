@@ -1,0 +1,8 @@
+{
+  "type":"Panel", "height":"100%",
+  "children":[
+    {"type":"Custom", "id":"tail", "height":"100%"},
+    {"type":"Panel", "x":"$left", "width":"$width", "height":"$height", "background":"$background", "radius":10,
+     "padding":[13,8,13,8], "children":[{"type":"Text", "width":"$wrapWidth", "maxWidth":"$wrapWidth", "text":"$text", "color":"$color", "fontSize":17}]}
+  ]
+}

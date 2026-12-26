@@ -68,7 +68,7 @@ struct Street : Level
 
     void stepDoor(bool press)
     {
-        m_interactions.tick(Vector3(-5, 0, 0), press, .5f, false);
+        m_interactions.tick({{-5, .5f, 0}, Vector3::NEGATIVE_UNIT_Y, nullptr}, press, .5f, false);
         door->tryGetComponent(TransformComponent)->tick(.5f);
     }
 };

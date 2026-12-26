@@ -1,0 +1,10 @@
+{
+  "type":"Panel", "height":"100%", "background":[15,30,43,255], "radius":7,
+  "padding":[6,0,6,6], "children":[
+    {"type":"Panel", "y":9, "width":4, "height":12, "background":[85,247,210]},
+    {"type":"Text", "x":10, "y":8, "text":"$zone", "fontSize":"$fontSize", "color":[250,245,223], "wrap":false},
+    {"type":"Text", "x":44, "y":8, "text":"$floor", "fontSize":"$fontSize", "color":[85,247,210]},
+    {"type":"Text", "anchor":"top-right", "width":48, "y":8, "text":"$hint", "fontSize":"$fontSize", "color":[85,247,210], "wrap":false},
+    {"type":"Custom", "id":"terrain", "y":30, "height":"$mapHeight"}
+  ]
+}

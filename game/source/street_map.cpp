@@ -17,6 +17,7 @@ namespace Narusaka
         Json data;
         if (!g_runtime_global_context.m_asset_manager->loadJson(url, data))
             return;
+        m_ui.load(g_runtime_global_context.m_asset_manager->getFullPath("asset/ui/map.ui.json"));
         constexpr std::array<std::string_view,14> kinds {
             "street","ridge","quay","ramp","home","shop","blossom","stall","shrine","tower","square","forest","trail","field"};
         for (const auto& row : data["areas"].array_items())
@@ -174,7 +175,7 @@ namespace Narusaka
         return distance;
     }
 
-    void StreetMap::draw(GameCanvas& draw, float x, float y, float width, float height, float taskWidth,
+    void StreetMap::draw(float x, float y, float width, float height, float taskWidth,
                          const std::vector<Vector3>& positions) const
     {
         if (m_areas.empty() || width < 320 || height < 260)
@@ -187,7 +188,19 @@ namespace Narusaka
         if (size < 142.f) return;
         const float mapHeight = size / aspect;
         const float left = x + (m_overview ? (width-size)*.5f : width-size-24);
-        const float right = left+size, bottom = top+mapHeight;
+        m_ui.set("zone", m_overview ? (woodland() ? "北山全图" : "街区地图") : m_zone);
+        m_ui.set("floor", !m_overview && m_floors ? std::to_string(m_floor)+"/"+std::to_string(m_floors)+"F" : "");
+        m_ui.set("hint", m_overview ? "M  收起" : "M  全图");
+        m_ui.set("fontSize", m_overview && size>480 ? 16 : 13);
+        m_ui.set("mapHeight", mapHeight);
+        m_ui.custom("terrain",[this,&positions](GameCanvas& draw, UIRect area) { terrain(draw,area,positions); });
+        m_ui.draw({left-6,top-30},{size+12,mapHeight+36},false);
+    }
+
+    void StreetMap::terrain(GameCanvas& draw, UIRect area, const std::vector<Vector3>& positions) const
+    {
+        const float left = area.pos.x, top = area.pos.y, size = area.size.x;
+        const float right = left+size, bottom = top+area.size.y;
         const MinimapView view(m_bounds, {{left,top},{right,bottom}}, m_player, m_overview || woodland() ? 1.f : 2.15f);
         const UIColor ink = rgba(15,30,43,255), paper = rgba(250,245,223,255);
         const UIColor gold = rgba(255,190,54,255), mint = rgba(85,247,210,255);
@@ -200,14 +213,6 @@ namespace Narusaka
         const auto text = [&](float a, float b, UIColor color, const char* value) {
             draw.text({std::round(a),std::round(b)}, color, value, 0, font);
         };
-        draw.fill({left-6,top-30}, {right+6,bottom+6}, ink, 7);
-        draw.fill({left,top-21}, {left+4,top-9}, mint);
-        text(left+10,top-22,paper,m_overview ? (woodland() ? "北山全图" : "街区地图") : m_zone);
-        if (!m_overview && m_floors)
-        {
-            const char floor[] = {char('0'+m_floor), '/', char('0'+m_floors), 'F', 0};
-            text(left+44,top-22,mint,floor);
-        }
         if (m_overview && size>352)
         {
             draw.triangle({left+92,top-21},{left+97,top-10},{left+87,top-10},mint);
@@ -224,7 +229,6 @@ namespace Narusaka
                 text(cx+10,top-22,gold,"目标");
             }
         }
-        text(right-48,top-22,mint,m_overview ? "M  收起" : "M  全图");
         draw.fill({left,top},{right,bottom},land);
         MinimapCanvas canvas(draw,view);
         if (m_coastal)

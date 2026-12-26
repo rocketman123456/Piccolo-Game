@@ -1,11 +1,15 @@
 #include "test_world.h"
 #include "runtime/function/audio/audio_system.h"
+#include "runtime/function/framework/component/audio/audio_source_component.h"
 #include "runtime/function/framework/component/lua/game_state.h"
 #include "sol/sol.hpp"
 #include "../source/street_demo.h"
+#include "../source/farm.h"
+#include "../source/shrine_music.h"
 #include "runtime/function/framework/component/animation/animation_component.h"
 #include "runtime/function/framework/component/motor/motor_component.h"
 #include <chrono>
+#include <fstream>
 #include <cmath>
 #include <iostream>
 
@@ -54,6 +58,10 @@ int main(int argc, char** argv)
         StreetDemo demo(*world.level,world.level->getStoryUrl(),1996);
         if (!demo.error().empty()) throw std::runtime_error(demo.error());
         auto& story = demo.story();
+        const auto initial=story.snapshot();
+        if (story.exchange({{"stone",-1},{"wood",2}},10) || story.exchange({{"unknown",1}}) ||
+            story.exchange({{"wood",.5}}) || story.snapshot()!=initial)
+            throw std::runtime_error("Rejected trade changed inventory or money");
         story.inspect("kitayama.umbrellas");
         story.inspect("kitayama.umbrellas");
         story.inspect("kitayama.roster");
@@ -74,6 +82,7 @@ int main(int argc, char** argv)
             {
                 foundCat = true;
                 world.player->setPosition({-1.85f,-6,0});
+                world.player->setRotation(Quaternion(0,0,0,1));
                 update();
                 if (!demo.map().arrived()) throw std::runtime_error("Missing cat arrival");
                 demo.tick(*world.level,0,StreetDemo::Action::Talk);
@@ -128,6 +137,112 @@ int main(int argc, char** argv)
         for (auto name : {"KitayamaRabbitWest","KitayamaRabbitEast"})
             if (pets.at(name).anim->gait()>.1f || !pets.at(name).anim->poseRevision()) throw std::runtime_error(name);
     }
+    {
+        Narusaka::StreetDemo demo(*world.level,world.level->getStoryUrl(),1996);
+        auto& story=demo.story();
+        Narusaka::Farm farm;
+        farm.bind(*world.level,story);
+        auto count=[&](const char* id) {
+            auto it=story.items().find(id);
+            return it==story.items().end()?0:it->second.int_value();
+        };
+        auto wait=[&](int n) { while (n--) farm.tick(*world.level,.1f); };
+        auto use=[&](int slot,bool accepted=true) {
+            farm.key(GLFW_KEY_1+slot-1);
+            farm.key(GLFW_KEY_R);
+            wait(3);
+            auto* anim=world.player->getObject().lock()->tryGetComponent(AnimationComponent);
+            if (anim->paused()!=accepted || farm.busy()!=accepted)
+                throw std::runtime_error("Unexpected farm action in slot "+std::to_string(slot));
+            wait(6);
+            if (anim->paused() || farm.busy()) throw std::runtime_error("Farm action locked locomotion");
+        };
+        world.player->setPosition({4,-10.15f,0});
+        use(1,false);
+        use(3);
+        use(3,false);
+        world.player->setPosition({-14,-12.15f,0});
+        use(2);
+        if (count("stone")!=1 || count("wood")!=1) throw std::runtime_error("Wrong clearing yield");
+        world.player->setPosition({4,-8.15f,0});
+        use(6,false);
+        use(1);
+        use(4);
+        use(6);
+        use(4,false);
+        use(5,false);
+        wait(60);
+        farm.detach();
+        farm.bind(*world.level,story);
+        wait(90);
+        use(1,false);
+        use(4);
+        wait(72);
+        use(1);
+        if (count("carrot_seed")!=5 || count("turnip_seed")!=8 || count("carrot")!=1)
+            throw std::runtime_error("Dry crop grew, reseeded or lost on return");
+        use(5);
+        wait(60);
+        use(4);
+        wait(42);
+        use(4);
+        wait(42);
+        use(1);
+        if (count("turnip")!=1 || count("turnip_seed")!=7) throw std::runtime_error("Replant failed");
+        farm.detach();
+        namespace fs=std::filesystem;
+        const auto saves=fs::temp_directory_path()/("farm-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        ctx.m_window_system=std::make_shared<WindowSystem>();
+        Narusaka::Farm game(saves);
+        game.bind(*world.level,story);
+        game.key(GLFW_KEY_B);
+        game.key(GLFW_KEY_U);
+        if (story.money()!=0 || !story.exchange({},105)) throw std::runtime_error("Invalid expansion charge");
+        game.key(GLFW_KEY_U);
+        game.key(GLFW_KEY_U);
+        game.key(GLFW_KEY_G);
+        if (count("apron")!=1 || count("stone") || count("wood") || story.money()!=5)
+            throw std::runtime_error("Crafting or one-time expansion failed");
+        game.key(GLFW_KEY_G);
+        game.key(GLFW_KEY_F);
+        if (count("apron") || count("soup")!=1 || count("carrot") || count("turnip"))
+            throw std::runtime_error("Equipment or cooking lost ingredients");
+        game.key(GLFW_KEY_X);
+        game.key(GLFW_KEY_ESCAPE);
+        if (count("soup")) throw std::runtime_error("Meal did not consume soup");
+        game.key(GLFW_KEY_1);
+        game.key(GLFW_KEY_R);
+        for (int i=0;i<9;++i) game.tick(*world.level,.1f);
+        game.scroll(1);
+        for (int i=0;i<5;++i) game.scroll(-1);
+        game.key(GLFW_KEY_R);
+        for (int i=0;i<9;++i) game.tick(*world.level,.1f);
+        if (count("turnip_seed")!=6 || !game.save()) throw std::runtime_error("Wheel selection or save failed");
+        game.detach();
+        const auto file=saves/"kitayama.json";
+        std::ifstream input(file);
+        std::string error;
+        const auto saved=Json::parse(std::string(std::istreambuf_iterator<char>(input),{}),error);
+        const auto& field=saved["plots"][0];
+        Narusaka::Inventory catalog;
+        if (!catalog.load(ctx.m_asset_manager->getFullPath("asset/items.json"),error) || !error.empty() ||
+            saved["inventory"]["slots"][0]["durability"].int_value()!=catalog.defs[Narusaka::Hoe].durability-1 ||
+            field["quality"].int_value()!=2 || saved["energy"].int_value()!=2)
+            throw std::runtime_error("Missing durability, crop quality or meal duration");
+        std::ofstream(file,std::ios::trunc)<<"{broken";
+        Narusaka::StreetDemo replay(*world.level,world.level->getStoryUrl(),1996);
+        Narusaka::Farm recovered(saves);
+        recovered.bind(*world.level,replay.story());
+        recovered.key(GLFW_KEY_B);
+        recovered.key(GLFW_KEY_G);
+        const auto& inventory=replay.story().items();
+        if (replay.story().money()!=5 || !inventory.count("apron") || inventory.at("apron").int_value()!=1 ||
+            inventory.at("turnip_seed").int_value()!=6) throw std::runtime_error("Backup lost inventory, equipment or money");
+        recovered.detach();
+        fs::remove_all(saves);
+        ctx.m_window_system.reset();
+        world.player->setPosition({0,-7,0});
+    }
     auto& manager = *ctx.m_world_manager;
     if (!manager.requestRoute("unknown") || manager.requestRoute("kitayama.enter"))
         throw std::runtime_error("Only the first request should be queued");
@@ -152,17 +267,55 @@ int main(int argc, char** argv)
             ctx.m_render_system->getSwapContext().getLogicSwapData().m_game_object_resource_desc.reset();
         };
         tick();
-        // Mix beyond the 85.7 s theme so short effects cannot mask a stopped loop.
-        float samples[2 * 4800];
-        double energy = 0;
-        for (int block = 0; block < (inner ? 20 : 880); ++block)
+        // Measure the last second after both themes have had time to loop.
+        auto mixEnergy = [&](int blocks) {
+            float samples[2 * 4800];
+            double energy = 0;
+            for (; blocks > 0; --blocks)
+            {
+                if (!ctx.m_audio_system->mix(samples, 4800)) throw std::runtime_error("Offline mix failed");
+                if (blocks <= 10)
+                    for (float sample : samples) energy += sample * sample;
+            }
+            return energy;
+        };
+        if (mixEnergy(920) < 1)
+            throw std::runtime_error(level->getLevelResUrl() + ": missing shrine music after loop");
+        if (!inner)
         {
-            if (!ctx.m_audio_system->mix(samples, 4800)) throw std::runtime_error("Offline mix failed");
-            if (block >= (inner ? 10 : 870))
-                for (float sample : samples) energy += sample * sample;
+            Narusaka::ShrineMusic music;
+            music.bind(*level, false);
+            auto playing = [&](const char* definition) {
+                for (const auto& [id,obj] : level->getAllGObjects())
+                    if (obj->getDefinition() == definition)
+                        if (auto* source = obj->tryGetComponent(AudioSourceComponent)) return source->isPlaying();
+                return false;
+            };
+            auto check = [&](bool day, bool night) {
+                if (playing("asset/objects/narusaka/KitayamaRuin.object.json") != day ||
+                    playing("asset/objects/narusaka/KitayamaGrove.object.json") != night)
+                    throw std::runtime_error("Wrong shrine themes during day/night transition");
+            };
+            check(true,false);
+            music.tick(true,1.f);
+            check(true,true);
+            music.tick(false,1.f);
+            check(true,false);
+            music.tick(true,2.f);
+            check(false,true);
+            if (mixEnergy(1100) < 1) throw std::runtime_error("Missing night music after loop");
+            music.tick(false,2.f);
+            check(true,false);
+            music.bind(*level,true);
+            tick();
+            check(false,true);
         }
-        if (inner ? energy > .001 : energy < 1)
-            throw std::runtime_error(inner ? "Surface music leaked into inner world" : "Missing shrine music after loop");
+        if (inner)
+        {
+            for (const auto& [id,obj] : level->getAllGObjects())
+                if (auto* source = obj->tryGetComponent(AudioSourceComponent)) source->stop();
+            if (mixEnergy(20) > .001) throw std::runtime_error("Surface music leaked into inner world");
+        }
         for (bool leave : {false, true})
         {
             const int key = leave ? GLFW_KEY_S : GLFW_KEY_W;

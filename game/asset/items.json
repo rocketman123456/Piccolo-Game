@@ -1,0 +1,14 @@
+[
+  {"id":"hoe","name":"锄头","category":"tool","description":"翻开空地，为播种做准备。","icon":"hoe","limit":1,"price":0,"durability":50},
+  {"id":"axe","name":"斧头","category":"tool","description":"清理树枝和树桩，收集木材。","icon":"axe","limit":1,"price":0,"durability":40},
+  {"id":"pick","name":"十字镐","category":"tool","description":"打碎田里的石块，收集石材。","icon":"pick","limit":1,"price":0,"durability":40},
+  {"id":"can","name":"洒水壶","category":"tool","description":"播种前后均可浇水，发芽后再浇一次。","icon":"can","limit":1,"price":0,"durability":80},
+  {"id":"turnip_seed","name":"白萝卜种子","category":"seed","description":"播入翻好的田地，每阶段生长 5 秒。","icon":"turnip_seed","limit":30,"price":0,"crop":"turnip"},
+  {"id":"carrot_seed","name":"胡萝卜种子","category":"seed","description":"播入翻好的田地，每阶段生长 8 秒。","icon":"carrot_seed","limit":30,"price":0,"crop":"carrot"},
+  {"id":"turnip","name":"白萝卜","category":"crop","description":"清甜多汁，和胡萝卜一起煮汤。","icon":"turnip","limit":20,"price":36},
+  {"id":"carrot","name":"胡萝卜","category":"crop","description":"香甜的根菜，也可用来煮汤。","icon":"carrot","limit":20,"price":58},
+  {"id":"wood","name":"木材","category":"material","description":"与石材一起制作围裙。","icon":"wood","limit":50,"price":8},
+  {"id":"stone","name":"石材","category":"material","description":"与木材一起制作围裙。","icon":"stone","limit":50,"price":5},
+  {"id":"apron","name":"围裙","category":"equipment","description":"按 G 穿脱，穿着播种提升一级品质。","icon":"apron","limit":1,"price":0},
+  {"id":"soup","name":"蔬菜汤","category":"food","description":"按 X 饮用，接下来三次播种提升一级品质。","icon":"soup","limit":10,"price":0}
+]

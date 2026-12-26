@@ -1,5 +1,8 @@
-add_library(GameRuntime STATIC source/game_runtime.cpp source/street_demo.cpp source/street_map.cpp
-                               source/story_session.cpp source/story_hud.cpp source/appearance_watch.cpp source/resident_route.cpp)
+add_library(GameRuntime STATIC source/game_runtime.cpp source/farm.cpp source/farm_ui.cpp source/street_demo.cpp source/street_map.cpp
+                               source/inventory.cpp source/item_catalog.cpp source/farm_inventory.cpp source/farm_save.cpp
+                               source/story_session.cpp source/story_hud.cpp source/appearance_watch.cpp source/resident_route.cpp
+                               source/room.cpp source/room_placement.cpp source/room_templates.cpp source/room_runtime.cpp
+                               source/room_interaction.cpp source/room_panel.cpp source/room_actor.cpp)
 target_include_directories(GameRuntime PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/source")
 target_link_libraries(GameRuntime PUBLIC PiccoloRuntime)
 
@@ -17,8 +20,8 @@ set_target_properties(Narusaka PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<1:${BINARY
 target_compile_definitions(PiccoloEditor PRIVATE PICCOLO_GAME_RUNTIME PICCOLO_GAME_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}")
 add_library(GameAssetEditors STATIC source/editor_job.cpp source/mesh_preview.cpp
             source/person_editor.cpp source/person_fields.cpp source/person_preview.cpp
-            source/building_editor.cpp source/building_preview.cpp)
-target_link_libraries(GameAssetEditors PUBLIC PiccoloRuntime)
+            source/building_editor.cpp source/building_preview.cpp source/item_editor.cpp source/room_editor.cpp)
+target_link_libraries(GameAssetEditors PUBLIC GameRuntime)
 target_include_directories(GameAssetEditors PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/source")
 target_link_libraries(PiccoloEditor GameRuntime GameAssetEditors)
 find_package(Python3 3.9 COMPONENTS Interpreter QUIET)
@@ -29,6 +32,12 @@ endif()
 if(PICCOLO_BUILD_TESTS)
     # The original daytime fixtures exercise the port, not the startup map.
     set(game_config "${BINARY_ROOT_DIR}/NarusakaStreet.ini")
+    add_executable(RoomSmoke tests/room_smoke.cpp)
+    target_link_libraries(RoomSmoke PRIVATE GameAssetEditors)
+    add_dependencies(RoomSmoke NarusakaConfig)
+    foreach(scene Street Night Market MarketNight)
+        add_test(NAME Room${scene}Smoke COMMAND RoomSmoke "${BINARY_ROOT_DIR}/Narusaka${scene}.ini")
+    endforeach()
     if(Python3_Interpreter_FOUND)
         add_test(NAME CharacterAssetSmoke COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/character_asset_test.py")
         add_test(NAME PrefabSmoke COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/prefab_test.py")
@@ -72,6 +81,9 @@ if(PICCOLO_BUILD_TESTS)
     foreach(scene NarusakaStreet NarusakaNight NarusakaMarket NarusakaMarketNight)
         add_test(NAME ${scene}BuildingWalkSmoke COMMAND BuildingWalkSmoke "${BINARY_ROOT_DIR}/${scene}.ini")
     endforeach()
+    add_executable(InventorySmoke tests/inventory_smoke.cpp)
+    target_link_libraries(InventorySmoke PRIVATE GameRuntime)
+    add_test(NAME InventorySmoke COMMAND InventorySmoke "${CMAKE_CURRENT_SOURCE_DIR}/asset/items.json")
     add_executable(KitayamaBuildingSmoke tests/kitayama_building_smoke.cpp)
     target_link_libraries(KitayamaBuildingSmoke PRIVATE GameRuntime)
     add_dependencies(KitayamaBuildingSmoke NarusakaConfig)

@@ -1,4 +1,6 @@
 #include "game_ui.h"
+#include "runtime/function/framework/component/animation/animation_component.h"
+#include "runtime/function/framework/component/mesh/mesh_component.h"
 #include "runtime/function/character/character.h"
 #include "runtime/function/input/input_system.h"
 #include "runtime/function/framework/component/motor/motor_component.h"
@@ -65,10 +67,11 @@ int main(int argc, char** argv)
             if (!level || level->getLevelResUrl() != expected || level->getCurrentActiveCharacter().expired())
                 throw std::runtime_error(std::string("Expected playable level: ") + expected);
         };
-        auto cross = [&](Vector3 p) {
+        auto cross = [&](Vector3 p, bool north = true) {
             auto level = ctx.m_world_manager->getCurrentActiveLevel().lock();
             auto player = level->getCurrentActiveCharacter().lock();
             auto object = player->getObject().lock();
+            player->setRotation(north ? Quaternion(0,0,0,1) : Quaternion::IDENTITY);
             player->setPosition(p);
             object->tryGetComponent(TransformComponent)->setPosition(p);
             object->tryGetComponent(MotorComponent)->resetMotion(p);
@@ -95,16 +98,16 @@ int main(int argc, char** argv)
         press(GLFW_KEY_F4);
         press(GLFW_KEY_LEFT_BRACKET);
         press(GLFW_KEY_N);
-        cross({-2.45f,3,0});
+        cross({-2.45f,2.5f,0});
         frames("asset/level/kitayama.level.json");
-        cross({12,9,0});
+        cross({12,8.5f,0});
         frames("asset/level/kitayama_inner.level.json");
         const auto inner = ctx.m_world_manager->gameState();
         if (!inner || !inner->hasClue("kitayama.roster") || inner->dateTime() != "1996-04-06 15:36")
             throw std::runtime_error("Lost progress or changed the clock during lighting preview");
         press(GLFW_KEY_M);
         press(GLFW_KEY_RIGHT_BRACKET);
-        cross({-8,-12,0});
+        cross({-8,-12.5f,0});
         frames("asset/level/kitayama.level.json");
         cross({-1.85f,-6,0});
         press(GLFW_KEY_T);
@@ -117,10 +120,10 @@ int main(int argc, char** argv)
         for (int i=0;i<3;++i) press(GLFW_KEY_N);
         press(GLFW_KEY_M);
         press(GLFW_KEY_M);
-        cross({-7.2f,4.1f,0});
+        cross({-7.2f,3.6f,0});
         frames("asset/level/kitayama.level.json");
         press(GLFW_KEY_N);
-        cross({6.6f,5.45f,0});
+        cross({6.6f,4.95f,0});
         frames("asset/level/kitayama.level.json");
         for (int i=0;i<3;++i) press(GLFW_KEY_N);
         g_is_editor_mode = true;
@@ -128,6 +131,7 @@ int main(int argc, char** argv)
         camera->setCurrentCameraType(RenderCameraType::Editor);
         camera->lookAt({-7,-32,30},{0,-4,0},Vector3::UNIT_Z);
         frames("asset/level/kitayama.level.json");
+        camera->setCurrentCameraType(RenderCameraType::Motor);
         camera.reset();
         if (ctx.m_world_manager->gameState()) throw std::runtime_error("State exposed outside play");
         g_is_editor_mode = false;
@@ -138,6 +142,139 @@ int main(int argc, char** argv)
         if (!ctx.m_world_manager->reloadCurrentLevel()) throw std::runtime_error("Reload failed");
         frames("asset/level/kitayama.level.json");
         if (!ctx.m_world_manager->gameState()->hasClue("kitayama.roster")) throw std::runtime_error("Reload lost progress");
+        auto advance=[&](int n) {
+            while (n--) if (!engine.tickOneFrame(.1f)) throw std::runtime_error("Farm frame failed");
+        };
+        const auto objectNamed=[&](const std::string& name) {
+            for (auto& [_,obj]:ctx.m_world_manager->getCurrentActiveLevel().lock()->getAllGObjects())
+                if (obj->getName()==name) return obj;
+            throw std::runtime_error("Missing object: "+name);
+        };
+        const auto count=[&](const char* id) {
+            const auto& items=ctx.m_world_manager->gameState()->items();
+            return items.count(id)?items.at(id).int_value():0;
+        };
+        auto work=[&](int slot,bool prop) {
+            press(GLFW_KEY_1+slot-1);
+            press(GLFW_KEY_R);
+            advance(3);
+            if (!objectNamed("Ritsu")->tryGetComponent(AnimationComponent)->paused() ||
+                objectNamed("KitayamaHeldTool")->tryGetComponent(MeshComponent)->isVisible()!=prop)
+                throw std::runtime_error("Missing farm pose or wrong hand prop: "+std::to_string(slot));
+            advance(5);
+        };
+        cross({4,-8.15f,0});
+        advance(2);
+        work(1,true);
+        work(5,false);
+        work(4,true);
+        advance(43);
+        work(4,true);
+        advance(43);
+        work(1,false);
+        if (count("turnip")!=1 || count("turnip_seed")!=7) throw std::runtime_error("Harvest failed");
+        cross({-4.8f,3.5f,0});
+        advance(2);
+        if (count("turnip_seed")!=8) throw std::runtime_error("Missing seed refill");
+        auto openChest=[&] {
+            cross({3.6f,4.8f,0},false);
+            advance(3);
+            auto* lid=objectNamed("KitayamaSaleLid")->tryGetComponent(TransformComponent);
+            const float opening=lid->getRotation().x;
+            if (opening>=-.05f || !ctx.m_window_system->getFocusMode()) throw std::runtime_error("Skipped lid animation");
+            advance(4);
+            if (lid->getRotation().x>=opening || !ui.game.farmMenu() || ctx.m_window_system->getFocusMode())
+                throw std::runtime_error("Sale panel did not open after lid");
+        };
+        auto& io=ImGui::GetIO();
+        auto drag=[&](ImVec2 from,ImVec2 to,int mouse=0) {
+            io.AddMousePosEvent(from.x,from.y);
+            advance(1);
+            io.AddMouseButtonEvent(mouse,true);
+            advance(1);
+            io.AddMousePosEvent(to.x,to.y);
+            advance(1);
+            io.AddMouseButtonEvent(mouse,false);
+            advance(1);
+        };
+        press(GLFW_KEY_B);
+        if (!ui.game.farmMenu() || ctx.m_window_system->getFocusMode()) throw std::runtime_error("Bag did not open");
+        const float scale=std::min({1.f,io.DisplaySize.x/712.f,io.DisplaySize.y/520.f});
+        auto point=[&](float x,float y) { return ImVec2(io.DisplaySize.x*.5f+x*scale,io.DisplaySize.y*.5f+y*scale); };
+        drag(point(200,-56),point(280,-56));
+        io.AddMousePosEvent(point(280,-56).x,point(280,-56).y);
+        advance(1);
+        io.AddMouseButtonEvent(0,true);
+        advance(1);
+        press(GLFW_KEY_ESCAPE);
+        io.AddMouseButtonEvent(0,false);
+        advance(1);
+        if (!ui.game.farmMenu()) throw std::runtime_error("Escape closed bag while dragging");
+        press(GLFW_KEY_C);
+        advance(3);
+        const float k=std::min({1.f,io.DisplaySize.x/712.f,io.DisplaySize.y/640.f});
+        const ImVec2 source(io.DisplaySize.x*.5f+280*k,io.DisplaySize.y*.5f+72*k);
+        const ImVec2 stored(io.DisplaySize.x*.5f-280*k,io.DisplaySize.y*.5f-212*k);
+        drag(source,stored);
+        if (count("turnip")) throw std::runtime_error("Stored goods counted as carried");
+        drag(stored,source);
+        if (count("turnip")!=1) throw std::runtime_error("Withdrawal lost crop");
+        press(GLFW_KEY_C);
+        press(GLFW_KEY_B);
+        openChest();
+        const auto crop=point(280,8),tray=point(-276,-131),button=point(250,-131);
+        const int before=ctx.m_world_manager->gameState()->money();
+        const auto lastCell=point(-40,-131);
+        drag(crop,lastCell);
+        drag(lastCell,tray);
+        drag(tray,crop);
+        drag(button,button);
+        drag(point(-280,8),tray);
+        drag(button,button);
+        if (count("turnip")!=1 || count("hoe")!=1 || ctx.m_world_manager->gameState()->money()!=before)
+            throw std::runtime_error("Withdrawal or tool protection failed");
+        drag(crop,tray);
+        press(GLFW_KEY_ESCAPE);
+        advance(6);
+        if (ui.game.farmMenu() || !ctx.m_window_system->getFocusMode() ||
+            std::abs(objectNamed("KitayamaSaleLid")->tryGetComponent(TransformComponent)->getRotation().x)>.001f)
+            throw std::runtime_error("Chest did not close");
+        if (count("turnip")!=1 || ctx.m_world_manager->gameState()->money()!=before)
+            throw std::runtime_error("Closing sold unconfirmed goods");
+        openChest();
+        drag(crop,lastCell);
+        drag(button,tray);
+        if (count("turnip")!=1 || ctx.m_world_manager->gameState()->money()!=before)
+            throw std::runtime_error("Staging or cancelling a click sold goods");
+        drag(button,button);
+        drag(button,button);
+        if (count("turnip")!=0 || ctx.m_world_manager->gameState()->money()!=before+36)
+            throw std::runtime_error("Sale did not settle exactly once");
+        if (!ctx.m_world_manager->gameState()->exchange({{"turnip",3}})) throw std::runtime_error("Missing crop grant");
+        advance(2);
+        drag(point(200,8),tray,1);
+        drag(button,button);
+        if (count("turnip")!=2 || ctx.m_world_manager->gameState()->money()!=before+72)
+            throw std::runtime_error("Right drag did not sell exactly one crop");
+        press(GLFW_KEY_B);
+        advance(6);
+        const int balance=ctx.m_world_manager->gameState()->money();
+        cross({12,8.5f,0});
+        frames("asset/level/kitayama_inner.level.json");
+        cross({-8,-12.5f,0});
+        frames("asset/level/kitayama.level.json");
+        if (ctx.m_world_manager->gameState()->money()!=balance || count("hoe")!=1)
+            throw std::runtime_error("Trade lost or starter kit duplicated on return");
+        cross({4,-8.15f,0});
+        advance(2);
+        work(6,false);
+        if (count("carrot_seed")!=5) throw std::runtime_error("Tilled soil lost on return");
+        g_is_editor_mode=true;
+        advance(2);
+        g_is_editor_mode=false;
+        advance(2);
+        if (count("carrot_seed")!=6 || ctx.m_world_manager->gameState()->money()!=0)
+            throw std::runtime_error("Farm inventory leaked into next playtest");
         engine.clear();
         engine.shutdownEngine();
         return 0;
@@ -246,6 +383,15 @@ int main(int argc, char** argv)
         if (frames == 66)
         {
             ctx.m_input_system->onKey(GLFW_KEY_W, 0, GLFW_RELEASE, 0);
+            auto level = ctx.m_world_manager->getCurrentActiveLevel().lock();
+            auto player = level->getCurrentActiveCharacter().lock();
+            for (const auto& [id, npc] : level->getAllGObjects())
+                if (npc->getName() == "Nao")
+                {
+                    const auto d = npc->tryGetComponent(TransformComponent)->getPosition() - player->getPosition();
+                    player->setRotation(Quaternion(Radian(std::atan2(d.x,-d.y)), Vector3::UNIT_Z));
+                    break;
+                }
             ui.game.queueAction(Narusaka::StreetDemo::Action::Talk);
         }
         if (frames == 88)
@@ -260,6 +406,9 @@ int main(int argc, char** argv)
             auto player = ctx.m_world_manager->getCurrentActiveLevel().lock()->getCurrentActiveCharacter().lock();
             const Vector3 start(30, 0, 0);
             auto object = player->getObject().lock();
+            const Quaternion east(Radian(std::atan2(1.f,0.f)), Vector3::UNIT_Z);
+            player->setRotation(east);
+            object->tryGetComponent(TransformComponent)->setRotation(east);
             player->setPosition(start);
             object->tryGetComponent(TransformComponent)->setPosition(start);
             object->tryGetComponent(MotorComponent)->resetMotion(start);

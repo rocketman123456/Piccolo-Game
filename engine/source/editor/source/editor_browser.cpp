@@ -149,7 +149,7 @@ namespace Piccolo
                             scene->focusSelection();
                         for (const auto& editor : registry.tools())
                             if (editor->supports(*object) && ImGui::MenuItem(editor->title(), nullptr, false, g_is_editor_mode))
-                                editor->openAsset(object->getDefinition());
+                                editor->openInstance(object->getDefinition(),object->getName());
                         if (ImGui::MenuItem(remove.label.c_str(), ImGui::GetKeyChordName(remove.key), false,
                                             g_is_editor_mode && active->canDeleteGObject(id)))
                             requestDelete();

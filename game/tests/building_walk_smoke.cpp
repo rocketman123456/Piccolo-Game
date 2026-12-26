@@ -71,20 +71,31 @@ int main(int argc, char** argv)
         const float entry=(config.m_center-front).dotProduct(right);
         auto across=[&](float u) { const auto p=front+right*u; walk(right.x!=0,right.x ? p.x : p.y); };
         auto along=[&](float v) { const auto p=front+inward*v; walk(inward.x!=0,inward.x ? p.x : p.y); };
-        const float street=market ? (inward.x ? -3.f : -2.35f) : -4.25f-.85f*inward.y;
+        // Stay between the outer shoppers' roaming strip (|y| <= 22.89) and the storefronts.
+        const float street=market ? (inward.x ? -3.f : -.79f) : -4.25f-.85f*inward.y;
         // The two recessed shops on each end are reached through the middle of the gate.
         const bool recessed=market && std::abs(front.x-17)>26;
         if (recessed) { walk(false,0); along(street); }
         across(entry);
-        along(-1.25f);
+        along(market && inward.y ? street : -1.25f);
         auto open=[&] {
+            const auto original = world.player->getRotation();
+            const auto d = config.m_center-pos();
+            world.player->setRotation(Quaternion(Radian(std::atan2(d.x,-d.y)),Vector3::UNIT_Z));
+            // A passing shopper can stand between the player and the handle.
+            for (int i=0; i<150; ++i)
+            {
+                step();
+                if (!level.getInteractionPrompt().empty()) break;
+            }
             const auto prompt=level.getInteractionPrompt();
             if (prompt.find("[E]  Open")!=0) fail("Expected open prompt, got "+prompt);
             key(GLFW_KEY_E,true);
             step();
             key(GLFW_KEY_E,false);
-            for (int i=0; i<18; ++i) step();
+            for (int i=0; i<17; ++i) step();
             if (level.getInteractionPrompt().find("[E]  Close")!=0) fail("Door did not open");
+            world.player->setRotation(original);
         };
         open();
         const int floors=b["floors"].int_value();
@@ -117,7 +128,17 @@ int main(int argc, char** argv)
         open(); // The door has automatically closed while we were upstairs.
         along(street);
         floorAt(0);
-        if (recessed) { walk(false,0); along(-7.f); }
+        if (recessed)
+        {
+            walk(false,0);
+            // On leaving the southeast shop, pass east of the gate posts and the sheep.
+            if (front.x>17 && front.y<0)
+            {
+                walk(true,40.1f);
+                walk(false,-5.3f);
+            }
+            along(-7.f);
+        }
         rooms+=floors;
     };
     if (market)
@@ -127,7 +148,7 @@ int main(int argc, char** argv)
         for (const auto side : {Vector3(-1,0,0),Vector3(0,1,0),Vector3(1,0,0),Vector3(0,-1,0)})
         {
             if (side.x) walk(true,17+side.x*21);
-            else walk(false,side.y*21.65f);
+            else walk(false,side.y*23.21f);
             for (int i=0; i<int(buildings.size()); ++i)
             {
                 const auto& b=buildings[side.x>0 || side.y<0 ? buildings.size()-1-i : i];

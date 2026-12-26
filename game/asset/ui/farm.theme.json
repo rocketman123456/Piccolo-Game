@@ -1,0 +1,12 @@
+{
+  "variables":{"panel":[33,47,49,248],"paper":[255,240,203],"gold":[255,199,94],"slate":[58,76,76]},
+  "panel": {"background":"@panel","radius":16},
+  "label": {"color":"@paper","fontSize":16,"align":"center","valign":"center","wrap":false},
+  "mint": {"color":[151,219,184],"fontSize":16,"align":"center","valign":"center","wrap":false},
+  "gold": {"color":"@gold","fontSize":18,"align":"center","valign":"center","wrap":false},
+  "muted": {"color":[177,193,182],"fontSize":16,"align":"center","valign":"center","wrap":false},
+  "slot": {"background":"@slate","border":[116,148,138],"color":"@paper","selectedColor":"@paper","fontSize":14,"align":"center","wrap":false},
+  "close": {"background":[33,47,49,248],"hover":[58,76,76],"color":[177,193,182],"radius":6,"fontSize":16,"align":"center"},
+  "sell": {"background":[255,199,94],"hover":[255,240,203],"pressed":[239,176,77],"color":[33,47,49],"radius":6,"fontSize":20,"align":"center"},
+  "sellDisabled": {"background":[58,76,76],"color":[177,193,182],"radius":6,"fontSize":20,"align":"center","valign":"center"}
+}

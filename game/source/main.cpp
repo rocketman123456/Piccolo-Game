@@ -48,8 +48,8 @@ int main(int argc, char** argv)
     std::string title = market ? "Narusaka  /  Market" : (street || night) ? "Narusaka" : "Narusaka  /  Kitayama  0.0.1";
     if (night) title += "  /  Night    [L] Lights";
     ctx.m_window_system->setTitle(title.c_str());
-    ctx.m_window_system->registerOnKeyFunc([window](int key, int, int action, int) {
-        if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS)
+    ctx.m_window_system->registerOnKeyFunc([window,&ui](int key, int, int action, int) {
+        if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS && !ui.game.ownsEscape())
             glfwSetWindowShouldClose(window, GLFW_TRUE);
     });
     auto resize = [](GLFWwindow*, int width, int height) {

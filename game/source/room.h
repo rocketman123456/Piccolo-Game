@@ -1,0 +1,64 @@
+#pragma once
+#include <filesystem>
+#include <map>
+#include <string>
+#include <vector>
+
+namespace Narusaka
+{
+    struct Furniture
+    {
+        std::string id, name, model, action, mount;
+        float w, d, h, seat, surface;
+        bool solid;
+        int stock;
+    };
+    struct Piece
+    {
+        std::string id, type, parent;
+        float x = 0, y = 0, angle = 0;
+        bool on = false;
+        std::map<std::string,int> contents;
+        std::string event;
+        bool locked = false;
+        bool npc = true;
+    };
+    struct Room
+    {
+        std::string id, building, scene, preset, style;
+        int floor = 1, stairs = 0;
+        float x = 0, y = 0, z = 0, yaw = 0, w = 0, d = 0, height = 0, door = 0;
+        bool editable = false;
+        std::string source;
+    };
+    struct Layout
+    {
+        std::vector<Piece> pieces;
+        std::map<std::string,int> stock;
+    };
+    struct RoomState { Room room; Layout layout; };
+    struct RoomPose { float x, y, z, angle; };
+    struct RoomCatalog
+    {
+        std::map<std::string,Furniture> furniture;
+        std::vector<Room> rooms;
+        std::map<std::string,std::string> styles, presets;
+        std::map<std::string,std::map<std::string,std::string>> variants;
+        std::map<std::string,Layout> templates;
+        std::map<std::string,Room> templateRooms;
+        std::filesystem::path root;
+        bool load(const std::filesystem::path& assetRoot);
+        Layout layout(const Room&) const;
+        Layout generate(const Room&, const std::string& preset, const std::string& style) const;
+        std::string validate(const Room&, const Layout&, const std::vector<RoomPose>& occupants = {}) const;
+        bool read(const std::filesystem::path&, RoomState&) const;
+        bool save(const std::filesystem::path&, const RoomState&) const;
+        bool blocked(const RoomState&, RoomPose local, float radius) const;
+    };
+    RoomPose localPose(const RoomCatalog&, const Room&, const Layout&, const Piece&);
+    RoomPose worldPose(const Room&, RoomPose local);
+    RoomPose roomLocal(const Room&, RoomPose world);
+    bool sameLayout(const Layout&, const Layout&);
+    bool mayEdit(const RoomState& before, const RoomState& after);
+    bool mayRestore(const RoomState& before, const RoomState& after);
+}

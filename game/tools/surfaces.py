@@ -2,12 +2,61 @@
 from math import hypot, sin
 from random import Random
 
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter
+
+
+def bake_grade(path):
+    # Display-space blue slices. Keep night blacks and lamp whites anchored.
+    n = 32
+    strip = Image.new('RGB', (n*n, n))
+    pixels = strip.load()
+    for b in range(n):
+        for g in range(n):
+            for r in range(n):
+                rgb = (r/(n-1), g/(n-1), b/(n-1))
+                y = .213*rgb[0] + .715*rgb[1] + .072*rgb[2]
+                mid = 4*y*(1-y)
+                value = y + mid*(.043 + .115*(y-.5))
+                chroma = 1 + .32*mid*(1-max(rgb)+min(rgb))
+                # Peach sunlight and a cooler, softer toe.
+                tint = (.024*y, .012, .023-.051*y)
+                pixels[b*n+r, g] = tuple(round(255*max(0, min(1, value + (c-y)*chroma + mid*t)))
+                                         for c,t in zip(rgb,tint))
+    strip.save(path)
+
+
+def painted_tile(key, color):
+    tile = Image.new('RGB', (256,256), '#'+color)
+    draw = ImageDraw.Draw(tile)
+    rng = Random(key)
+    base = tile.getpixel((0,0))
+    def shade(d):
+        # Shift highlights towards yellow, shadows towards blue-green.
+        return tuple(max(0, min(255, c+round(d*k))) for c,k in zip(base,(1.25,1,.65)))
+
+    foliage = key in ('leaf','pine','lime','grass','pink')
+    grain = key in ('wood','cedar','beam','sea')
+    mineral = key in ('road','stone','clay')
+    strength = 15 if foliage else 10 if grain or mineral else 4
+    for _ in range(110):
+        x,y = rng.randrange(64)*4,rng.randrange(64)*4
+        w,h = rng.randrange(2,7)*4,rng.randrange(1,4)*4
+        if grain: w,h = w*3,4
+        if key=='hair': w,h = 4,h*3
+        pigment = shade(rng.choice((-strength, -strength//2, strength//2, strength)))
+        draw.rectangle((x,y,x+w-1,y+h-1),pigment)
+        if foliage:
+            draw.rectangle((x+4,y-4,x+w-1,y),pigment)
+    if foliage:
+        for _ in range(28):
+            x,y = rng.randrange(64)*4,rng.randrange(64)*4
+            draw.polygon([(x,y),(x-4,y-8),(x+4,y-4),(x+12,y-12),(x+8,y)],shade(rng.choice((-20,25))))
+    return tile
 
 # Perceptual roughness, exposed metal, relief strength, surface pattern.
 # Paint, including paint over metal, is a dielectric. Only bare fittings conduct.
 SURFACES = {
-    'road': (.88, 0, .20, 'aggregate'), 'stone': (.79, 0, .14, 'aggregate'),
+    'road': (.86, 0, .10, 'aggregate'), 'stone': (.76, 0, .075, 'aggregate'),
     'chalk': (.84, 0, .06, 'plaster'), 'cream': (.81, 0, .055, 'plaster'),
     'mint': (.78, 0, .05, 'plaster'), 'wood': (.65, 0, .12, 'grain'),
     'cedar': (.52, 0, .09, 'grain'), 'beam': (.69, 0, .11, 'grain'),
@@ -50,7 +99,7 @@ def relief(kind, size):
                        for y in range(size) for x in range(size)])
         return Image.blend(waves, noise(48, 9), .25)
     if kind == 'aggregate':
-        return Image.blend(fine, noise(43, 43), .44)
+        return Image.blend(fine, noise(32, 32), .76)
     if kind == 'leather':
         return noise(60, 60)
     return Image.blend(fine.filter(ImageFilter.GaussianBlur(.7)), noise(14, 14), .4)

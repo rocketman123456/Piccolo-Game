@@ -130,6 +130,16 @@ class CharacterAssetTest(unittest.TestCase):
                     height=180, tempo=100)
         walks, runs, gestures = set(), set(), set()
         baked = library(studio.catalog)
+        for stem in ('farm_strike', 'farm_sow', 'farm_water', 'farm_harvest'):
+            clip = json.loads((ASSETS/FOLDER/(stem+'.animation_clip.json')).read_text())
+            self.assertEqual(clip, baked[stem])
+            channels = clip['clip_data']['node_channels']
+            self.assertEqual([c['name'] for c in channels], [b['name'] for b in BONES])
+            for channel in channels:
+                for track in ('rotation_keys', 'position_keys'):
+                    self.assertEqual(channel[track][0], channel[track][-1], (stem, channel['name']))
+            arm = next(c for c in channels if c['name'] == 'RArm')['rotation_keys']
+            self.assertNotEqual(arm[0], arm[len(arm)//2])
         for group in studio.catalog['options']['gait']:
             clips = studio.playback(dict(base, gait=group))
             self.assertEqual(len(clips), 3)

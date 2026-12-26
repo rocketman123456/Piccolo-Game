@@ -57,6 +57,7 @@ int main(int argc, char** argv)
     auto visit    = [&](Vector3 p) {
         poses.at("Ritsu")->setPosition(p);
         world.player->setPosition(p);
+        world.player->setRotation(Quaternion(0,0,0,1));
         level.tick(.016f);
     };
     const auto naoSpawn = position("Nao");
@@ -80,6 +81,11 @@ int main(int argc, char** argv)
         Demo demo(level, settings.story_url, 1996);
         const auto body = naoBody();
         checkBody(body, naoSpawn);
+        const InteractionView view {approach, Vector3::UNIT_Y, world.scene.get()};
+        check(view.canReach(naoSpawn, body), "Resident blocked their own conversation");
+        check(!view.canReach(naoSpawn + Vector3::UNIT_Y), "Reached through a bystander");
+        check(view.faces(approach + Vector3(1,1,0)) && !view.faces(approach + Vector3(1,.99f,0)),
+              "Incorrect interaction cone boundary");
         {
             Demo preview(level, settings.story_url, 1996);
             check(naoBody() == body, "Concurrent sessions replaced the same actor's body");
@@ -114,8 +120,13 @@ int main(int argc, char** argv)
         Demo story(level, settings.story_url, 1996);
         const auto body = naoBody();
         auto act   = [&](Action a) { story.tick(level, 0, a); };
+        visit(approach);
+        world.player->setRotation(Quaternion::IDENTITY);
+        act(Action::Talk);
+        check(!story.talking() && story.nearby() != "Nao", "Talk reached a resident behind the player");
         auto piano = [&] {
             visit({.85f, -2.15f, 0});
+            world.player->setRotation(Quaternion::IDENTITY);
             world.ctx.m_input_system->onKey(GLFW_KEY_E, 0, GLFW_PRESS, 0);
             level.tick(.016f);
             world.ctx.m_input_system->onKey(GLFW_KEY_E, 0, GLFW_RELEASE, 0);

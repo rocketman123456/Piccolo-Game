@@ -1,0 +1,4 @@
+{
+  "type":"Text", "id":"diagnostics", "bind":"report", "x":20, "y":110,
+  "width":"auto", "padding":10, "radius":6, "background":[17,26,34,225], "color":[230,245,242,255]
+}

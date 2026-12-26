@@ -36,6 +36,7 @@ static void checkShops(Tests::TestWorld& world, CharacterController& walker)
         tick(.3f);
         tick(.016f);
     };
+    const auto original = world.player->getRotation();
     auto& audio = *world.ctx.m_audio_system;
     std::vector<float> samples(2*36000);
     for (size_t i=0; i<doors.size(); ++i)
@@ -45,6 +46,7 @@ static void checkShops(Tests::TestWorld& world, CharacterController& walker)
         const auto outside = config.m_center-inward*1.26f;
         const auto inside = config.m_center+inward*3.f;
         const auto clear = [&] { return walker.canTraverse(*world.scene,outside,inside); };
+        world.player->setRotation(Quaternion(Radian(std::atan2(inward.x,-inward.y)),Vector3::UNIT_Z));
         place(outside);
         if (clear() || level.getInteractionPrompt().find("[E]  Open") != 0)
             throw std::runtime_error(config.m_target+": entrance unavailable");
@@ -68,10 +70,11 @@ static void checkShops(Tests::TestWorld& world, CharacterController& walker)
         checkSound("opening");
         if (walker.canTraverse(*world.scene,inside,inside+inward*1.8f))
             throw std::runtime_error(config.m_target+": walked through checkout");
-        place(config.m_center);
+        place(config.m_center-inward*.1f);
         press();
         if (!clear()) throw std::runtime_error(config.m_target+": door closed on player");
         if (doorSounds()) throw std::runtime_error(config.m_target+": blocked input replayed opening sound");
+        world.player->setRotation(Quaternion(Radian(std::atan2(-inward.x,inward.y)),Vector3::UNIT_Z));
         place(config.m_center+inward*1.25f);
         press();
         if (clear()) throw std::runtime_error(config.m_target+": cannot shut door from inside");
@@ -80,6 +83,7 @@ static void checkShops(Tests::TestWorld& world, CharacterController& walker)
         if (doorSounds() != 1) throw std::runtime_error(config.m_target+": silent reopening from inside");
         if (!walker.canTraverse(*world.scene,inside,outside))
             throw std::runtime_error(config.m_target+": cannot leave shop");
+        world.player->setRotation(Quaternion(Radian(std::atan2(inward.x,-inward.y)),Vector3::UNIT_Z));
         place(outside);
         press();
     }
@@ -91,6 +95,7 @@ static void checkShops(Tests::TestWorld& world, CharacterController& walker)
                 walker.canTraverse(*world.scene,{lane,s*10.7f,0},{x,s*10.7f,0}))
                 throw std::runtime_error("Tree collider missing or sidewalk blocked");
     }
+    world.player->setRotation(original);
     place({});
 }
 

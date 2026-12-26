@@ -5,6 +5,11 @@
     "night_hour":20
   },
   "initial":"market",
+  "world":{"money":100},
+  "items":{"meal":"手作便当","soda":"汽水","postcard":"集市明信片"},
+  "locations":{"market_counter":{"label":"集市服务台","position":[17,0,0],"links":[]}},
+  "goods":{"soda":{"label":"汽水","price":6},"postcard":{"label":"集市明信片","price":12}},
+  "shops":{"general":{"label":"集市商行","location":"market_counter","open":"06:00","close":"23:00","stock":{"soda":16,"postcard":8}}},
   "minimap":"asset/maps/market.minimap.json",
   "residents":{
     "Cat":{

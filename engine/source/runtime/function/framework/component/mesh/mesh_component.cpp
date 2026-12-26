@@ -175,6 +175,8 @@ namespace Piccolo
         auto parts = std::make_shared<MeshParts>(*m_parts);
         auto& part = parts->front();
         part.m_mesh_desc.m_mesh_file = g_runtime_global_context.m_asset_manager->getFullPath(skin.m_obj_file_ref).generic_string();
+        if (auto& render = g_runtime_global_context.m_render_system)
+            render->prepareMesh({part.m_mesh_desc.m_mesh_file});
         part.m_transform_desc.m_transform_matrix = skin.m_transform.getMatrix();
         m_parts = std::move(parts);
         if (m_visible) m_submitted = false;

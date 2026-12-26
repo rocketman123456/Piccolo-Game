@@ -99,6 +99,7 @@ int main(int argc, char** argv)
     const auto place = [&](Vector3 p) {
         world.player->getObject().lock()->tryGetComponent(TransformComponent)->setPosition(p);
         world.player->setPosition(p);
+        world.player->setRotation(Quaternion(0,0,0,1));
         level.tick(.016f);
     };
     auto act = [&](StorySession& session, Action action = Action::None) {
@@ -143,7 +144,7 @@ int main(int argc, char** argv)
         check(live.demo().story().current()["objective"]=="restored","Corrected chapter failed to reload");
     }
     {
-        place({5,6.3f,0});
+        place({5,5.8f,0});
         StorySession shopping(level,url,{});
         act(shopping);
         const auto& story=shopping.demo().story();
@@ -208,6 +209,7 @@ int main(int argc, char** argv)
         act(session,Action::First);
         check(session.demo().state()=="accepted", "Cannot continue restored dialogue");
         place({.85f,-2.15f,0});
+        world.player->setRotation(Quaternion::IDENTITY);
         world.ctx.m_input_system->onKey(GLFW_KEY_E,0,GLFW_PRESS,0);
         level.tick(.016f);
         world.ctx.m_input_system->onKey(GLFW_KEY_E,0,GLFW_RELEASE,0);

@@ -46,7 +46,7 @@ namespace
         std::ofstream(root / "empty.object.json") << R"({"components":[]})";
         std::ofstream(root / "asset/level/test.level.json") << R"json({
             "character_name":"Loop",
-            "triggers":[{"id":"bell","target":"Once","center":{"y":12}}],
+            "triggers":[{"id":"bell","target":"Once","center":{"y":11.5}}],
             "objects":[
                 {"name":"Loop","definition":"empty.object.json","instanced_components":[
                     {"$typeName":"AudioSourceComponent","$context":{

@@ -97,7 +97,10 @@ int main(int argc, char** argv)
     };
     const auto ground=floorLabel(0);
     check(floorLabel(4)!=ground && floorLabel(0)==ground,"Floor label did not follow ascent and descent");
+    const auto original = world.player->getRotation();
+    world.player->setRotation(Quaternion(0,0,0,1));
     frame({2.9f,.25f,0},1280,720,Demo::Action::Talk);
+    world.player->setRotation(original);
     // Both the map and scrollable dialogue use a nested scissor. Only the map draws the player arrow.
     check(demo.talking() && std::none_of(draw->VtxBuffer.begin(), draw->VtxBuffer.end(),
           [](const ImDrawVert& v) { return v.col == IM_COL32(85,247,210,255); }), "Map obscured dialogue");

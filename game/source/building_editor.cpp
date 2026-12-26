@@ -78,6 +78,13 @@ namespace Narusaka
         load(modelSource(path, environment));
     }
 
+    void BuildingEditor::openInstance(const std::string& path,const std::string& name)
+    {
+        if (dirty()) { focusDraft(); return; }
+        openAsset(path);
+        if (m_group=="shops") instance=name+"Interior";
+    }
+
     void BuildingEditor::focusDraft()
     {
         m_focus = m_visible = m_discard = true;
@@ -93,6 +100,7 @@ namespace Narusaka
 
     void BuildingEditor::load(const std::string& source)
     {
+        if (source!=m_source) instance.clear();
         m_source = source;
         m_history = {};
         m_pending = m_discard = false;
@@ -179,6 +187,12 @@ namespace Narusaka
     void BuildingEditor::fields()
     {
         ImGui::TextWrapped("%s",m_scope.c_str());
+        if (openRoom && (m_group=="lots" || m_group=="shops"))
+        {
+            ImGui::BeginDisabled(dirty());
+            if (ImGui::Button("编辑室内布置")) openRoom(instance.empty()?m_source:instance);
+            ImGui::EndDisabled();
+        }
         if (m_group == "lots")
         {
             ImGui::AlignTextToFramePadding();

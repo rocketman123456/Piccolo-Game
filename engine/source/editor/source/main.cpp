@@ -17,7 +17,14 @@ int main(int argc, char** argv)
     const bool smoke = argc >= 2 && std::string(argv[1]) == "--smoke-test";
     const bool test_switch = smoke && argc == 4 && std::string(argv[2]) == "--switch-level";
     engine.startEngine(config.generic_string(), test_switch);
-    editor.initialize(&engine, smoke, test_switch ? argv[3] : "");
+    const int ui_arg = smoke ? 2 : 1;
+    const bool open_ui = argc == ui_arg + 2 && std::string(argv[ui_arg]) == "--ui";
+    std::string tool = open_ui ? "ui" : "";
+#ifdef PICCOLO_GAME_RUNTIME
+    if (argc == ui_arg + 1 && std::string(argv[ui_arg]) == "--items") tool = "items";
+    if (argc == ui_arg + 1 && std::string(argv[ui_arg]) == "--rooms") tool = "room";
+#endif
+    editor.initialize(&engine, smoke, test_switch ? argv[3] : "", tool, open_ui ? argv[ui_arg + 1] : "");
 #ifdef PICCOLO_GAME_RUNTIME
     Piccolo::EditorProject project(engine, editor);
 #endif

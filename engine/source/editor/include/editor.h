@@ -24,7 +24,8 @@ namespace Piccolo
         PiccoloEditor();
         virtual ~PiccoloEditor();
 
-        void initialize(PiccoloEngine* engine_runtime, bool smoke = false, const std::string& target = {});
+        void initialize(PiccoloEngine* engine_runtime, bool smoke = false, const std::string& target = {},
+                        const std::string& tool = {}, const std::string& asset = {});
         bool smokePassed() const;
         void clear();
 

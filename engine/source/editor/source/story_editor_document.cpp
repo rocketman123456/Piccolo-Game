@@ -64,11 +64,12 @@ namespace Piccolo
         const fs::path relative(url);
         const bool standalone = m_kind != Kind::Story;
         const char* suffix = m_kind == Kind::Table ? ".table" : m_kind == Kind::Prefab ? ".object" : ".material";
-        message = standalone ? std::string("请从 Assets 打开 *") + suffix + ".json。" : "请先打开配置了剧情 JSON 的关卡。";
+        message = m_kind == Kind::UI ? "请选择 asset/ui 下的 JSON 文件。" :
+                  standalone ? std::string("请从 Assets 打开 *") + suffix + ".json。" : "请先打开配置了剧情 JSON 的关卡。";
         if (!context.m_asset_manager || !context.m_config_manager || relative.has_root_path() ||
             relative.extension() != ".json" || relative != relative.lexically_normal() || *relative.begin() == ".." ||
             url.find('\0') != std::string::npos ||
-            (standalone && relative.stem().extension() != suffix) ||
+            (standalone && m_kind != Kind::UI && relative.stem().extension() != suffix) ||
             context.m_config_manager->getAssetFolder().empty())
             return false;
         const auto deployedRoot = context.m_config_manager->getAssetFolder();

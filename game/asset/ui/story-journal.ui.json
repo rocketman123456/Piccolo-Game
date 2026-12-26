@@ -1,0 +1,10 @@
+{
+  "type":"Panel", "height":"100%", "radius":10, "background":"$panel", "padding":[20,0,20,0],
+  "children":[
+    {"type":"Text", "y":16, "text":"$title", "color":"$accent"},
+    {"type":"Scroll", "pointerOnly":true, "onScroll":"scroll", "y":52, "height":"$room", "scrollY":"$offset", "visible":"$entriesVisible", "children":[
+      {"type":"Text", "text":"$entries", "color":"$paper"}
+    ]},
+    {"type":"Text", "y":"$footer", "text":"$controls", "color":"$gold", "fontSize":15}
+  ]
+}

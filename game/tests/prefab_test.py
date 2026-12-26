@@ -6,6 +6,8 @@ import unittest
 GAME = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(GAME/'tools'))
 from buildings import Building, emit_building
+from district import tree_spaces
+from environment_models import street_tree
 from facade import glazing, panes
 from geometry import faces, shapes
 from market_square import shop, shop_plan
@@ -14,6 +16,22 @@ from prefabs import expand, instantiate
 
 
 class PrefabTest(unittest.TestCase):
+    def test_tree_between_houses(self):
+        spec=dict(json.loads((GAME/'data/prefabs.json').read_text())['environment']['StreetTree'],
+                  radius=1.7,wind=.45,height=5)
+        for distance,width in ((9,8),(10,7.2)):
+            lots=[('house',0,Building(8,11.6,1)),('house',distance,Building(width,11.6,2))]
+            x,clearance=tree_spaces(lots)[0]
+            try:
+                street_tree(spec,x,5.7,1.25,clearance=clearance)
+                self.assertTrue(faces)
+                for points,_,_,uv,_ in faces:
+                    for (px,_,_),(_,_,wind) in zip(points,uv):
+                        self.assertGreater(px-abs(wind),4.25)
+                        self.assertLess(px+abs(wind),distance-width/2-.25)
+            finally:
+                faces.clear()
+
     def test_stair_clearance(self):
         for floors in (0,6,1.5,True):
             with self.assertRaises(ValueError):

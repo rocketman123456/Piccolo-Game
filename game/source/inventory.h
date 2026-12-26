@@ -1,0 +1,52 @@
+#pragma once
+#include "runtime/core/meta/json.h"
+#include <array>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace Piccolo { class StoryRuntime; }
+namespace Narusaka
+{
+    enum Item : int { Hoe,Axe,Pick,Can,TurnipSeed,CarrotSeed,Turnip,Carrot,Wood,Stone,Apron,Soup,Empty=-1 };
+    struct ItemDef
+    {
+        std::string id,name,category,description,icon;
+        int limit=1,price=0,durability=0,grant=0;
+        std::string crop;
+    };
+    struct Stack
+    {
+        Item item=Empty;
+        int quantity=0,quality=0,durability=0;
+    };
+    struct Reservation { int slot=-1,quantity=0; };
+    struct Inventory
+    {
+        static constexpr int belt=8, page=24, maximum=48;
+        std::vector<ItemDef> defs;
+        std::array<Stack,maximum> slots {};
+        std::array<Stack,page> chest {};
+        std::array<Reservation,4> tray {};
+        Stack equipped;
+        int capacity=page,selected=0;
+        bool locked=true;
+        bool load(const std::filesystem::path& path,std::string& error);
+        int count(Item item) const;
+        int price(Stack stack) const;
+        bool add(Stack stack);
+        bool remove(int index,int quantity);
+        void refillBelt(int index,Item item);
+        // 0..47 backpack, 48..71 storage, 72..75 sale reservations.
+        Stack display(int index) const;
+        bool move(int from,int to,int quantity);
+        bool quick(int index,bool storage,bool selling);
+        void gather(int index);
+        void sort();
+        bool reserve(int row,int quantity);
+        int total() const;
+        bool sell(Piccolo::StoryRuntime& story);
+        Json snapshot() const;
+        bool restore(const Json& data);
+    };
+}

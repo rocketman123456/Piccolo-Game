@@ -21,8 +21,8 @@
     "positive_z_map":"asset/texture/narusaka_night/specular_Z+.hdr"
   },
   "brdf_map":"asset/texture/global/brdf_schilk.hdr",
-  "color_grading_strength":0.04,
-  "color_grading_map":"asset/texture/lut/color_grading_lut_01.png",
+  "color_grading_strength":0.92,
+  "color_grading_map":"asset/texture/narusaka_grade.png",
   "sky_color":{
     "r":0.02,
     "g":0.05,

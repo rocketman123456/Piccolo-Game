@@ -20,6 +20,7 @@ piccolo_runtime_test(AudioSourceSmoke audio_source_smoke.cpp)
 piccolo_runtime_test(PhysicsSmoke physics_smoke.cpp)
 piccolo_runtime_test(StorySmoke story_smoke.cpp)
 piccolo_runtime_test(TimelineSmoke timeline_smoke.cpp)
+piccolo_runtime_test(UIDocumentSmoke ui_document_smoke.cpp)
 piccolo_runtime_test(RoutineSmoke routine_smoke.cpp)
 piccolo_runtime_test(StorySavesSmoke story_saves_smoke.cpp)
 

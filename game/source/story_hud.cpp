@@ -1,5 +1,6 @@
 #include "story_session.h"
-#include "runtime/function/ui/game_canvas.h"
+#include "runtime/function/ui/ui_document.h"
+#include "runtime/resource/asset_manager/asset_manager.h"
 #include "runtime/function/ui/world_overlay.h"
 #include "runtime/function/render/render_camera.h"
 #include "runtime/function/render/render_system.h"
@@ -35,18 +36,55 @@ namespace Narusaka
             UIColor muted = color("muted",rgba(174,190,197));
         };
 
-        void badge(GameCanvas& canvas, Vector2 p, const std::string& text, UIColor color, float width, UIColor navy)
+        template<class Tag>
+        UIDocument& document(const char* asset)
         {
-            const auto extent = canvas.measure(text, width);
-            canvas.fill(p, p + extent + Vector2(28,18), navy, 6);
-            canvas.fill(p + Vector2(0,6), p + Vector2(3,extent.y+12), color, 3);
-            canvas.text(p + Vector2(14,9), color, text, width);
+            static UIDocument doc;
+            static std::filesystem::path loaded;
+            const auto path = g_runtime_global_context.m_asset_manager->getFullPath(asset);
+            if (loaded != path)
+            {
+                doc.load(path);
+                loaded = path;
+            }
+            return doc;
+        }
+
+        double ink(UIColor color) { return double(color); }
+
+        void palette(UIDocument& doc, const Theme& ui)
+        {
+            doc.set("panel",ink(ui.navy));
+            doc.set("accent",ink(ui.teal));
+            doc.set("paper",ink(ui.paper));
+            doc.set("gold",ink(ui.gold));
+            doc.set("muted",ink(ui.muted));
+        }
+
+        void badge(GameCanvas& canvas, Vector2 p, const std::string& text, UIColor color, float width, UIColor navy,
+                   bool stripe = true)
+        {
+            const float font = stripe ? canvas.fontSize() : 14.f;
+            const auto extent = canvas.measure(text, width, font);
+            auto& doc = document<struct Badge>("asset/ui/story-badge.ui.json");
+            doc.set("background",ink(navy));
+            doc.set("color",ink(color));
+            doc.set("text",text);
+            doc.set("fontSize",font);
+            doc.set("stripe",stripe);
+            doc.set("stripeHeight",extent.y+6);
+            doc.set("radius",stripe ? 6 : 4);
+            doc.set("textX",stripe ? 14 : 12);
+            doc.set("textY",stripe ? 9 : 5);
+            doc.set("textWidth",stripe ? width : extent.x+1);
+            doc.set("wrap",stripe);
+            doc.draw(p,{extent.x+(stripe ? 28.f : 24.f),stripe ? extent.y+18 : 24.f},false);
         }
     }
 
     void StreetDemo::drawChatter(RenderCamera& camera, Vector2 origin, Vector2 size) const
     {
-        if (!m_chat || talking() || m_map.overview() || size.x < 240 || size.y < 150) return;
+        if (!m_chat || !m_chat_ready || talking() || m_map.overview() || size.x < 240 || size.y < 150) return;
         const bool reply = m_line % 2;
         const auto head = m_positions[reply ? m_chat->b : m_chat->a] + Vector3(0,0,2.04f);
         const auto at = projectLabel(camera.getPersProjMatrix()*camera.getViewMatrix(),head,origin,size);
@@ -62,9 +100,19 @@ namespace Narusaka
         const float tail = std::clamp(at->x,left+12,left+box.x-12);
         const Theme ui {m_story.definition()["ui"]};
         const auto bg = reply ? ui.color("reply",rgba(208,244,233,248)) : ui.paper;
-        canvas.triangle({tail-7,at->y-10},{tail+7,at->y-10},*at,bg);
-        canvas.fill(corner,corner+box,bg,10);
-        canvas.text(corner+Vector2(13,8),ui.navy,text,wrap,17);
+        auto& doc = document<struct Bubble>("asset/ui/story-bubble.ui.json");
+        doc.set("width",box.x);
+        doc.set("height",box.y);
+        doc.set("wrapWidth",wrap);
+        doc.set("background",ink(bg));
+        doc.set("color",ink(ui.navy));
+        doc.set("text",text);
+        doc.custom("tail",[tail, tip = *at, bg](GameCanvas& paint, UIRect) {
+            paint.triangle({tail-7,tip.y-10},{tail+7,tip.y-10},tip,bg);
+        });
+        const Vector2 start(std::min(left,at->x),corner.y);
+        doc.set("left",left-start.x);
+        doc.draw(start,{std::max(left+box.x,at->x)-start.x,box.y+10},false);
     }
 
     void StreetDemo::draw(float x, float y, float width, float height) const
@@ -90,7 +138,7 @@ namespace Narusaka
         if (!talking() && !m_nearby.empty())
         {
             const auto hint = ui.text("talk","[T]  交谈    ") + labelFor(m_nearby);
-            badge(canvas,{x+(width-canvas.measure(hint,width-64).x-28)/2,y+height-118},hint,gold,width-64,navy);
+            badge(canvas,{x+(width-canvas.measure(hint,width-64).x-28)/2,y+height-(stops.empty()?118:176)},hint,gold,width-64,navy);
         }
         if (!stops.empty() && !talking())
         {
@@ -107,13 +155,13 @@ namespace Narusaka
             const auto count = std::count_if(clues.begin(),clues.end(),[&](const auto& c){return m_story.hasClue(c.first);});
             if (count) guide += "    线索 " + std::to_string(count) + "/" + std::to_string(clues.size());
             badge(canvas,{x+18,y+18},guide,gold,width-64,navy);
-            m_map.draw(canvas,x,y,width,height,canvas.measure(guide).x+64,m_positions);
             if (m_readTime>0 && !m_map.overview())
             {
                 auto line = m_observation;
                 if (count==clues.size()) line += "\n" + m_story.current()["objective"].string_value();
                 badge(canvas,{x+18,y+66},line,paper,std::min(460.f,width*.55f),navy);
             }
+            m_map.draw(x,y,width,height,canvas.measure(guide).x+64,m_positions);
             return;
         }
         if (!talking())
@@ -133,9 +181,8 @@ namespace Narusaka
             if (!task.empty()) badge(canvas,{x+18,y+18},task,teal,wrap,navy);
             const float top = y+18+(task.empty() ? 0 : size.y+24);
             const auto label = canvas.measure(clock,0,14);
-            canvas.fill({x+18,top},{x+42+label.x,top+24},navy,4);
-            canvas.text({x+30,top+5},paper,clock,0,14);
-            m_map.draw(canvas,x,y,width,height,std::max(size.x,label.x)+64,m_positions);
+            badge(canvas,{x+18,top},clock,paper,0,navy,false);
+            m_map.draw(x,y,width,height,std::max(size.x,label.x)+64,m_positions);
             return;
         }
 
@@ -143,9 +190,11 @@ namespace Narusaka
         const auto& timeline = m_story.timeline();
         if (timeline.active())
         {
-            if (timeline.opacity() > 0)
-                canvas.fill({x,y},{x+width,y+height},rgba(0,0,0,uint8_t(std::round(timeline.opacity()*255))));
-            canvas.text({x+width-142,y+14},muted,ui.text("skip","[Backspace] 跳过"),0,14);
+            auto& overlay = document<struct Timeline>("asset/ui/story-timeline.ui.json");
+            overlay.set("fade",ink(rgba(0,0,0,uint8_t(std::round(timeline.opacity()*255)))));
+            overlay.set("skip",ui.text("skip","[Backspace] 跳过"));
+            overlay.set("muted",ink(muted));
+            overlay.draw({x,y},{width,height},false);
             if (timeline.dialogue().is_null()) return;
         }
         const auto& line = timeline.active() ? timeline.dialogue() : m_story.dialogue();
@@ -159,36 +208,52 @@ namespace Narusaka
         for (int i=0; i<int(choices.size()); ++i)
         {
             if (i == m_choice) selected = content;
-            content += canvas.measure(option(i),wrap).y+6;
+            content += canvas.measure(option(i),wrap).y + (i+1 < int(choices.size()) ? 6 : 0);
         }
         const float bottom = y+height-16, h = std::min(height-32,content+80), top = bottom-h;
         const float room = h-80;
         const auto maxLines = int(std::ceil(std::max(0.f,content-room)/canvas.fontSize()));
         if (m_scroll < 0)
-            m_scroll = int(std::ceil(std::max(0.f,selected-room+canvas.fontSize()+8)/canvas.fontSize()));
+        {
+            const float rowHeight = m_choice >= 0 && m_choice < int(choices.size())
+                ? canvas.measure(option(m_choice),wrap).y : 0;
+            m_scroll = int(std::ceil(std::max(0.f,selected+rowHeight+8-room)/canvas.fontSize()));
+        }
         m_scroll = std::min(m_scroll,maxLines);
         const float focus = std::min(m_scroll*canvas.fontSize(),std::max(0.f,content-room));
-        canvas.fill({left,top},{left+w,bottom},navy,10);
-        canvas.fill({left+22,top},{left+92,top+3},teal,2);
+        auto& doc = document<struct Dialogue>("asset/ui/story-dialogue.ui.json");
+        palette(doc,ui);
         const auto& speaker = timeline.active() ? line["speaker"].string_value() : m_story.speaker();
-        canvas.text({left+22,top+12},teal,speaker.empty() ? ui.text("narrator","旁白") :
-                    speaker == "$player" ? ui.text("player","律") : labelFor(speaker));
+        doc.set("speaker",speaker.empty() ? ui.text("narrator","旁白") :
+                speaker == "$player" ? ui.text("player","律") : labelFor(speaker));
         std::string keys = timeline.active() || m_choice < 0 ? ui.text("continue","[T] 继续") :
                            ui.text("choose","[上下] 选择   [Enter] 确认");
         if (content > room) keys += "   [PgUp/PgDn] 翻页";
-        canvas.text({left+22,bottom-28},muted,keys,wrap,14);
-        GameCanvas::Clip lines({left,top+42},{left+w,bottom-38});
-        float at = top+42-focus;
-        canvas.text({left+22,at},paper,body,wrap);
-        at += canvas.measure(body,wrap).y+12;
-        for (int i=0; i<int(choices.size()); ++i)
+        doc.set("keys",keys);
+        doc.set("body",body);
+        doc.set("width",wrap);
+        doc.set("room",room);
+        doc.set("offset",focus);
+        doc.set("footer",h-28);
+        if (m_choiceIndex!=m_choice || m_choiceVersion!=m_story.revision() || m_choiceSource!=line["choices"])
         {
-            auto text = option(i);
-            const float row = canvas.measure(text,wrap).y;
-            if (at + row >= top+42 && at < bottom-38)
-                canvas.text({left+22,at}, i == m_choice ? gold : m_story.available(i) ? paper : muted,text,wrap);
-            at += row+6;
+            m_choiceIndex=m_choice; m_choiceVersion=m_story.revision(); m_choiceSource=line["choices"];
+            Json::array options;
+            options.reserve(choices.size());
+            for (int i=0; i<int(choices.size()); ++i)
+            {
+                const bool available=m_story.available(i);
+                options.emplace_back(Json::object{{"text",option(i)},{"enabled",available},{"disabledColor",ink(muted)},
+                    {"color",ink(i==m_choice ? gold : available ? paper : muted)},
+                    {"background",ink(i==m_choice ? rgba(100,75,39,224) : 0)}});
+            }
+            m_choiceRows=std::move(options);
         }
+        doc.set("choices",m_choiceRows);
+        doc.on("scroll",[this,lineHeight=canvas.fontSize()](int offset){ m_scroll=int(std::round(offset/lineHeight)); });
+        doc.on("choose",[this](int i) { m_clickedChoice = i; });
+        doc.on("continue",[this](int) { m_clickedChoice = m_choice; });
+        doc.draw({left,top},{w,h});
     }
 
     void StorySession::drawJournal(float x, float y, float width, float height) const
@@ -199,10 +264,15 @@ namespace Narusaka
         const Theme ui {book["ui"]};
         const float w = std::min(width-32,ui.width("journal",650.f)), h = std::min(height-32,620.f);
         const Vector2 p {x+(width-w)/2,y+(height-h)/2};
-        canvas.fill(p,p+Vector2(w,h),ui.navy,10);
-        canvas.text(p+Vector2(20,16),ui.teal,ui.text("journal","调查手册    ")+story.dateTime());
+        auto& doc = document<struct Journal>("asset/ui/story-journal.ui.json");
+        palette(doc,ui);
+        doc.set("title",ui.text("journal","调查手册    ")+story.dateTime());
         const float wrap = w-40;
-        std::string entries = story.current()["objective"].string_value();
+        auto& entries=m_entries;
+        if (m_bookVersion!=story.revision())
+        {
+        m_bookVersion=story.revision();
+        entries = story.current()["objective"].string_value();
         static const Json defaults = Json::array {"quests","clues","items","relationships"};
         const auto& blocks = book["ui"]["journal"].is_array() ? book["ui"]["journal"] : defaults;
         for (const auto& block : blocks.array_items())
@@ -241,26 +311,33 @@ namespace Narusaka
                 }
             }
         }
+        }
         std::string controls = "[J] 返回   [PgUp/PgDn] 翻页";
         if (m_saves)
             controls += "\n[1-3] 档位 " + std::to_string(m_slot) + (m_slot_used ? "  有存档" : "  空") +
                         "   [F6] 保存   [F9] 读取   [F8] 恢复自动存档";
         else controls += "\n编辑器试玩不写入玩家存档";
         const float footer = h-canvas.measure(controls,wrap,15).y-16;
-        canvas.text(p+Vector2(20,footer),ui.gold,controls,wrap,15);
-        if (footer <= 64) return;
         const float room = footer-64;
-        const float stride = std::max(1.f,room-canvas.fontSize());
-        const float end = std::max(0.f,canvas.measure(entries,wrap).y-room);
-        m_page = std::min(m_page,int(std::ceil(end/stride)));
-        const float offset = std::min(m_page*stride,end);
-        GameCanvas::Clip clip(p+Vector2(20,52),p+Vector2(w-20,footer-12));
-        canvas.text(p+Vector2(20,52-offset),ui.paper,entries,wrap);
+        doc.set("controls",controls);
+        doc.set("footer",footer);
+        doc.set("entriesVisible",room > 0);
+        if (room > 0)
+        {
+            const float stride = std::max(1.f,room-canvas.fontSize());
+            const float end = std::max(0.f,canvas.measure(entries,wrap).y-room);
+            m_page = std::min(m_page,int(std::ceil(end/stride)));
+            doc.on("scroll",[this,stride](int offset){ m_wheelOffset=offset; m_wheelPage=m_page=int(offset/stride); });
+            if (m_wheelPage!=m_page) m_wheelOffset=-1;
+            doc.set("offset",std::min(m_wheelOffset>=0 ? float(m_wheelOffset) : m_page*stride,end));
+            doc.set("entries",entries);
+            doc.set("room",room);
+        }
+        doc.draw(p,{w,h});
     }
 
     void StorySession::drawShop(float x, float y, float width, float height) const
     {
-        GameCanvas canvas;
         const auto& story = m_demo.story();
         const auto& data = story.definition();
         const Theme ui {data["ui"]};
@@ -271,22 +348,32 @@ namespace Narusaka
         const int first = std::max(0,m_product-rows+1);
         const float h = 88 + rows*32;
         const Vector2 p {x+(width-w)/2,y+(height-h)/2};
-        canvas.fill(p,p+Vector2(w,h),ui.navy,9);
-        canvas.text(p+Vector2(16,12),ui.teal,shop["label"].string_value()+"    "+std::to_string(story.money())+ui.text("unit"," 元"));
+        auto& doc = document<struct Shop>("asset/ui/story-shop.ui.json");
+        palette(doc,ui);
+        doc.set("title",shop["label"].string_value()+"    "+std::to_string(story.money())+ui.text("unit"," 元"));
+        if (m_stockShop!=m_shop || m_stockProduct!=m_product || m_stockRows!=rows || m_shopVersion!=story.revision())
+        {
+        m_stockShop=m_shop; m_stockProduct=m_product; m_stockRows=rows; m_shopVersion=story.revision();
+        Json::array items;
         int i=0;
         for (const auto& [id,_] : stock)
         {
             const int row = i++-first;
             if (row<0 || row>=rows) continue;
             const auto& good=data["goods"][id];
-            GameCanvas::Clip rowClip(p+Vector2(10,41+32*row),p+Vector2(w-10,72+32*row));
-            const auto at=p+Vector2(16,46+32*row);
             const bool current=i-1==m_product;
             const auto label=(current ? "> " : "  ")+good["label"].string_value()+"    "+
                 std::to_string(good["price"].int_value())+ui.text("unit"," 元")+"   x"+std::to_string(story.stock(m_shop,id));
-            canvas.text(at,current ? ui.gold : ui.paper,label,0,16);
+            items.emplace_back(Json::object{{"text",label},{"color",ink(current ? ui.gold : ui.paper)},
+                {"background",ink(current ? rgba(100,75,39,224) : 0)}});
         }
-        canvas.text(p+Vector2(16,h-29),ui.muted,ui.text("shopKeys","上下选择  Enter 购买  B 返回"),w-32,14);
+        m_stockRowsData=std::move(items);
+        }
+        doc.set("stock",m_stockRowsData);
+        doc.set("footer",h-29);
+        doc.set("keys",ui.text("shopKeys","上下选择  Enter 购买  B 返回"));
+        doc.on("buy",[this,first](int i) { m_clickedProduct = first+i; });
+        doc.draw(p,{w,h});
     }
 
     void StorySession::draw(float x, float y, float width, float height) const

@@ -45,7 +45,7 @@ namespace Narusaka
         if (m_resume)
         {
             if (key == GLFW_KEY_ENTER || key == GLFW_KEY_F8) m_request = Request::Resume;
-            if (key == GLFW_KEY_N) m_resume = false;
+            if (key == GLFW_KEY_N || key == GLFW_KEY_BACKSPACE) m_resume = false;
             return true;
         }
         if (m_shopping)
@@ -86,12 +86,13 @@ namespace Narusaka
             m_journal = !m_journal;
             m_pauseWalkers = m_journal;
             m_page = 0;
+            m_wheelOffset=-1;
             return true;
         }
         if (key == GLFW_KEY_PAGE_UP || key == GLFW_KEY_PAGE_DOWN)
         {
             int step = key == GLFW_KEY_PAGE_UP ? -1 : 1;
-            if (m_journal) m_page = std::max(0, m_page + step);
+            if (m_journal) { m_page = std::max(0, m_page + step); m_wheelOffset=-1; }
             else if (talking()) m_demo.scroll(step);
             return true;
         }
@@ -131,13 +132,15 @@ namespace Narusaka
         const auto& data = m_demo.story().definition();
         const auto player = level.getCurrentActiveCharacter().lock();
         if (!player) return;
+        const auto scene = level.getPhysicsScene().lock();
+        const InteractionView view {player->getPosition(), player->getRotation() * Vector3::NEGATIVE_UNIT_Y, scene.get()};
         float nearest = 1.5f * 1.5f;
         for (const auto& [id, shop] : data["shops"].object_items())
         {
             const auto& xyz = data["locations"][shop["location"].string_value()]["position"];
             const Vector3 point {float(xyz[0].number_value()),float(xyz[1].number_value()),float(xyz[2].number_value())};
             const float distance = (player->getPosition()-point).squaredLength();
-            if (distance < nearest)
+            if (distance < nearest && view.canReach(point))
             {
                 nearest = distance;
                 m_shop = id;
@@ -161,6 +164,12 @@ namespace Narusaka
     {
         m_timeout -= dt;
         if (!m_demo.error().empty()) return;
+        const int product = std::exchange(m_clickedProduct,-1);
+        if (m_shopping && product >= 0)
+        {
+            m_product = product;
+            key(GLFW_KEY_ENTER);
+        }
         const auto request = std::exchange(m_request, Request::None);
         if (request == Request::Load || request == Request::Resume)
         {

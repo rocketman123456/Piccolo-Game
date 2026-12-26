@@ -1,5 +1,6 @@
 #pragma once
 #include "runtime/function/ui/minimap.h"
+#include "runtime/function/ui/ui_document.h"
 #include "runtime/function/navigation/navigation_grid.h"
 #include <optional>
 #include <string>
@@ -21,10 +22,12 @@ namespace Narusaka
         float remaining() const;
         bool arrived() const { return m_arrived; }
         bool overview() const { return m_overview; }
-        void draw(Piccolo::GameCanvas& draw, float x, float y, float width, float height, float taskWidth,
+        void draw(float x, float y, float width, float height, float taskWidth,
                   const std::vector<Piccolo::Vector3>& positions) const;
 
     private:
+        mutable Piccolo::UIDocument m_ui;
+        void terrain(Piccolo::GameCanvas& draw, Piccolo::UIRect area, const std::vector<Piccolo::Vector3>& positions) const;
         enum class Kind { Street, Ridge, Quay, Ramp, Home, Shop, Blossom, Stall, Shrine, Tower, Square, Forest, Trail, Field };
         bool woodland() const { return !m_areas.empty() && m_areas.front().kind == Kind::Forest; }
         struct Area

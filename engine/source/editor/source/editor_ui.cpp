@@ -1,6 +1,7 @@
 #include "editor/include/editor_ui.h"
 #include "editor/include/data_table_editor.h"
 #include "editor/include/material_editor.h"
+#include "editor/include/ui_editor.h"
 #include "editor/include/prefab_editor.h"
 #include "editor/include/asset_reload.h"
 #include "runtime/resource/asset_manager/asset_manager.h"
@@ -67,6 +68,7 @@ namespace Piccolo
         registry.add(makeDataTableEditor());
         registry.add(makePrefabEditor());
         registry.add(makeMaterialEditor());
+        registry.add(makeUIEditor());
         registry.panels = {{"Hierarchy", &m_show_hierarchy, true}, {"Scene History", &m_show_history, false},
                            {"Scene", &m_show_scene, true}, {"Inspector", &m_show_inspector, true},
                            {"Assets", &m_show_assets, true}, {"Render Graph Viewer", &m_graph_viewer.visible, false}};
@@ -128,7 +130,7 @@ namespace Piccolo
 
     void EditorUI::beforeTick()
     {
-        if (m_smoke)
+        if (m_smoke && m_startup_tool.empty())
         {
             // Resize between frames, outside Vulkan command recording and ImGui callbacks.
             auto* handle = window()->getWindow();
@@ -220,9 +222,20 @@ namespace Piccolo
                         scene()->getEditorCamera()->setFOVx(camera->getFOVx());
             }
         }
-        if (m_smoke)
+        if (!m_startup_tool.empty() && !m_ui_opened)
+        {
+            registry.find(m_startup_tool)->openAsset(m_startup_asset);
+            m_ui_opened = true;
+        }
+        if (m_smoke && m_startup_tool.empty())
             runSmokeStep();
-        else
+        else if (m_smoke && ++m_smoke_frame == 12)
+        {
+            m_smoke_passed = registry.find(m_startup_tool)->previewReady();
+            m_smoke_complete = true;
+            glfwSetWindowShouldClose(window()->getWindow(), GLFW_TRUE);
+        }
+        else if (!m_smoke)
             handleShortcuts();
         drawWorkspace();
         drawHistory();

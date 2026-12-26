@@ -177,6 +177,78 @@ namespace Narusaka
             }
     }
 
+    void StreetDemo::releaseSeat(Resident& resident)
+    {
+        if (!resident.seat) return;
+        const auto person = size_t(&resident - m_people.data()) + 1;
+        if (resident.seatSeated)
+            if (auto object=resident.object.lock())
+            {
+                const auto& stand=resident.seat->stand;
+                const Vector3 foot(stand.x,stand.y,stand.z);
+                auto* pose=object->tryGetComponent(TransformComponent);
+                pose->setPosition(foot);
+                pose->tick(0);
+                object->tryGetComponent(AnimationComponent)->resetPlayback();
+                if (auto scene=m_scene.lock()) scene->moveResident(resident.body,walker(resident).collisionShape(),foot);
+                if (person<m_positions.size()) m_positions[person]=foot;
+                resident.posing=false;
+            }
+        resident.route.clear();
+        resident.seatTime=-8.f;
+        m_seats.release(person);
+        resident.seat = nullptr;
+        resident.seatSeated = false;
+    }
+
+    void StreetDemo::seatResidents(Level& level, size_t index, Resident& resident, float dt, float speed)
+    {
+        // Claim a nearby npc seat, walk to it, then sit and idle there.
+        auto object = resident.object.lock();
+        if (!object) return;
+        auto& p = m_positions[index];
+        resident.seatTime+=dt;
+        if (resident.seatTime>(resident.seatSeated?18.f:10.f)) { releaseSeat(resident); return; }
+        if (resident.seat && !resident.seatSeated)
+        {
+            // Walk to the approach point; sit on arrival.
+            const Vector3 goal {resident.seat->stand.x, resident.seat->stand.y, resident.seat->stand.z};
+            const Vector3 delta = goal - p;
+            if (delta.squaredLength() < .12f * .12f)
+            {
+                resident.seatSeated = true;
+                resident.seatTime=0;
+                resident.posing = false;
+            }
+            else
+            {
+                travel(resident, level, index, goal, dt * (speed > 0 ? speed : 1.2f));
+                return;
+            }
+        }
+        if (!resident.seatSeated) return;
+        // Sit: hold position and orientation at the seat, play the sit clip.
+        auto* anim = object->tryGetComponent(AnimationComponent);
+        auto* pose = object->tryGetComponent(TransformComponent);
+        if (!anim || !pose) return;
+        const auto& def = *resident.seat->def;
+        const auto& piece = *resident.seat->piece;
+        auto world = worldPose(resident.seat->state->room,
+                               localPose(*m_seats.catalog(), resident.seat->state->room,
+                                         resident.seat->state->layout, piece));
+        const bool lying = def.action == "sleep";
+        const float z = world.z + def.seat;
+        const Vector3 rest {world.x, world.y, z + (lying ? .15f : .08f) - .9f};
+        pose->setPosition(rest);
+        pose->setRotation(Quaternion(Radian(world.angle * .01745329252f), Vector3::UNIT_Z));
+        pose->tick(0);
+        anim->setLocomotionRatio(0);
+        anim->poseGesture(lying ? m_seats.sleepClip() : m_seats.sitClip(), std::fmod(resident.seatTime*.25f,1.f));
+        resident.posing = true;
+        if (auto scene = m_scene.lock())
+            scene->moveResident(resident.body, walker(resident).collisionShape(), rest);
+    }
+
     bool StreetDemo::reload(const Level& level, Json data, std::string& error)
     {
         if (talking()) { error="请先结束交谈或演出";return false; }
@@ -213,7 +285,7 @@ namespace Narusaka
         return true;
     }
 
-    StreetDemo::~StreetDemo() { stopPoses(); releaseBodies(); }
+    StreetDemo::~StreetDemo() { stopPoses(); endPlayerPose(); releaseBodies(); }
 
     void StreetDemo::releaseBodies()
     {
@@ -285,6 +357,7 @@ namespace Narusaka
         m_chat = nullptr;
         m_chat_timer = .7f;
         stopPoses();
+        for (auto& person : m_people) releaseSeat(person);
         m_inside.clear();
         m_stage.reset();
         if (m_story.timeline().active()) m_stage.apply(level, m_story);
@@ -316,18 +389,33 @@ namespace Narusaka
             m_chat_timer = 2.f;
             return;
         }
+        const auto scene = m_scene.lock();
+        const auto participant = [&](size_t index) {
+            const auto& person = m_people[index-1];
+            const auto* pose = person.object.lock()->tryGetComponent(TransformComponent);
+            return InteractionView {m_positions[index], pose->getRotation() * Vector3::NEGATIVE_UNIT_Y, scene.get(), person.body};
+        };
         const auto nearby = [&](const Exchange& chat) {
             const auto& a = m_positions[chat.a];
             const auto& b = m_positions[chat.b];
             const auto delta = (a+b)*.5f - m_positions.front();
             return delta.squaredLength() < 100.f && delta.dotProduct(facing) > 0.f &&
-                   (a-b).squaredLength() < 4.2f*4.2f;
+                   (a-b).squaredLength() < 4.2f*4.2f && participant(chat.a).visible(b, m_people[chat.b-1].body);
         };
         m_chat_timer -= dt;
         if (m_chat && !nearby(*m_chat))
         {
             m_chat = nullptr;
             m_chat_timer = 1.f;
+        }
+        // Reserve the pair while they turn; don't display or time a line until they face each other.
+        if (m_chat && !m_chat_ready)
+        {
+            m_chat_ready = participant(m_chat->a).faces(m_positions[m_chat->b]) &&
+                           participant(m_chat->b).faces(m_positions[m_chat->a]);
+            if (m_chat_ready) m_chat_timer = 2.6f;
+            else if (m_chat_timer <= 0) m_chat = nullptr;
+            return;
         }
         if (m_chat_timer > 0) return;
         if (m_chat)
@@ -348,6 +436,7 @@ namespace Narusaka
                 m_next_chat = (m_next_chat+1) % m_exchanges.size();
                 if (!nearby(chat)) continue;
                 m_chat = &chat;
+                m_chat_ready = false;
                 m_line = 0;
                 break;
             }
@@ -402,6 +491,15 @@ namespace Narusaka
             return;
         const auto hero = player->getPosition();
         dt              = std::clamp(dt, 0.f, .1f);
+        if (m_clickedChoice)
+        {
+            if (action == Action::None && talking())
+            {
+                m_choice = *m_clickedChoice;
+                action = Action::Confirm;
+            }
+            m_clickedChoice.reset();
+        }
         if (m_story.timeline().active())
         {
             if (action == Action::Skip)
@@ -458,6 +556,7 @@ namespace Narusaka
         m_radii.clear();
         m_radii.push_back(.3f);
         m_nearby.clear();
+        const InteractionView view {hero, player->getRotation() * Vector3::NEGATIVE_UNIT_Y, scene.get()};
         float nearest_squared = 2.35f * 2.35f;
         for (auto& resident : m_people)
         {
@@ -475,17 +574,14 @@ namespace Narusaka
             positions.push_back(p);
             m_radii.push_back(resident.radius);
             const float squared = (p - hero).squaredLength();
-            if (squared < nearest_squared && m_story.canTalk(object->getName()))
+            if (squared < nearest_squared && m_story.canTalk(object->getName()) && view.canReach(p, resident.body))
             {
-                const float distance = std::sqrt(squared);
-                if (distance > .001f && scene->raycast(p + Vector3::UNIT_Z, (hero - p) / distance, distance, m_hits))
-                    continue;
                 nearest_squared = squared;
                 m_nearby = object->getName();
             }
         }
         if (!m_story.timeline().active()) respond(action);
-        updateChatter(dt, player->getRotation() * Vector3::NEGATIVE_UNIT_Y);
+        updateChatter(dt, view.forward);
         if (m_story.timeline().active())
         {
             stopPoses();
@@ -499,7 +595,7 @@ namespace Narusaka
         const auto& state  = m_story.current();
         const auto& target = state["target"].string_value();
         const auto& stop = m_story.definition()["navigation"][int(m_destination)];
-        m_map.track(hero, player->getRotation() * Vector3::NEGATIVE_UNIT_Y,
+        m_map.track(hero, view.forward,
                     (stops.empty() ? state["map_trigger"] : stop[0]).string_value(), m_story.isNight());
 
         // Earlier walkers reserve their next positions for the remainder of this tick.
@@ -523,10 +619,11 @@ namespace Narusaka
                 return turn(resident, *scene, *pose, Quaternion::sLerp(1.f - std::exp(-12.f * dt),
                                                                      pose->getRotation(), q, true), p, next);
             };
-            if (resident.posing && (name==m_story.speaker() || (m_chat && (index==m_chat->a || index==m_chat->b))))
+            if ((resident.posing || resident.seat) && (name==m_story.speaker() || (m_chat && (index==m_chat->a || index==m_chat->b))))
             {
                 anim->resetPlayback();
                 resident.posing=false;
+                if (resident.seat) releaseSeat(resident);
             }
             if (name == m_story.speaker() || (!m_chat && state["wait_nearby"].bool_value() && name == target && name == m_nearby))
             {
@@ -546,6 +643,7 @@ namespace Narusaka
                 resident.path.clear();
                 resident.route.clear();
                 if (resident.posing) {anim->resetPlayback();resident.posing=false;}
+                if (resident.seat) releaseSeat(resident);
             }
             const auto& mode = slot["behavior"].string_value();
             const bool patrol = mode == "patrol";
@@ -559,6 +657,18 @@ namespace Narusaka
             {
                 sequence(resident,progress,slot,level,index,dt,speed);
                 continue;
+            }
+            // Idle roam/stay residents gravitate to seats and sit in them.
+            if ((mode=="stay" || roam) && !resident.animal)
+            {
+                if (resident.seatTime<0) resident.seatTime=std::min(0.f,resident.seatTime+dt);
+                else if (!resident.seat && !resident.posing)
+                {
+                    resident.seat=m_seats.claim(size_t(&resident-m_people.data())+1,p);
+                    if (resident.seat) resident.route.clear();
+                    else resident.seatTime=-1.f;
+                }
+                if (resident.seat) { seatResidents(level,index,resident,dt,speed); continue; }
             }
             if (mode == "stay") continue;
             if (std::abs(p.z-resident.spawn.z)>.001f || std::abs(p.x-resident.home.x)>resident.range+.4f ||

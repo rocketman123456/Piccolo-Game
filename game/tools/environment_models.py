@@ -60,15 +60,24 @@ def validate(name,spec,original):
             raise ValueError('无效环境参数：'+field['label'])
 
 
-def street_tree(spec,x=0,y=0,variation=1):
+def street_tree(spec,x=0,y=0,variation=1,*,clearance=float('inf')):
     h=spec['height']*variation
     r=spec['radius']*variation
-    wind=sway(0,h*1.25,spec['wind']*variation)
-    rings(x,y,[(0,.24,.23),(h*.8,.12,.13)],spec['trunk'],wind=wind)
+    amplitude=spec['wind']*variation
+    # The outermost leaf extends one puff radius beyond its offset centre.
+    offset=.21/.34
+    fit=min(1,clearance/(r*(1+offset)+amplitude))
+    if fit<=0:
+        return
+    wind=sway(0,h*1.25,amplitude*fit)
+    trunk=min(.24,clearance-amplitude*fit)
+    rings(x,y,[(0,trunk,.23),(h*.8,trunk/2,.13)],spec['trunk'],wind=wind)
+    rx=r*fit
+    ry=min(r,rx*1.5)
     for j in range(7):
         a=j*2.4
         color=spec['shade' if j in (0,3) else 'accent' if j==5 else 'foliage']
-        puff(x+cos(a)*r*(.21/.34),y+sin(a)*r*(.21/.34),h*(.55+j*.067),r,r*(.32/.34),h*.3,color,wind=wind)
+        puff(x+cos(a)*rx*offset,y+sin(a)*ry*offset,h*(.55+j*.067),rx,ry*(.32/.34),h*.3,color,wind=wind)
 
 
 def blossom(spec,x=0,y=0):

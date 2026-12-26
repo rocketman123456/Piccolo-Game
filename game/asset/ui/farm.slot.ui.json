@@ -1,0 +1,7 @@
+{
+  "type":"Panel", "style":"slot", "width":74, "height":74, "margin":3,
+  "padding":[0,48,0,0],
+  "children":[
+    {"type":"Custom","id":"icon","anchor":"top-center","width":44,"height":44,"y":-43}
+  ]
+}

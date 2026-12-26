@@ -1,0 +1,5 @@
+{
+  "type":"Text", "id":"interaction", "bind":"prompt", "anchor":"bottom-center", "y":-39,
+  "width":"auto", "maxWidth":"94%", "padding":[16,9,16,9], "radius":9,
+  "background":[21,37,46,231], "color":[255,234,168,255]
+}

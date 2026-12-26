@@ -84,7 +84,11 @@ int main(int argc, char** argv)
         audio.tick();
     }
     const auto advance = [&](int frames) {
-        while (frames--) demo.tick(level,.1f,Demo::Action::None);
+        while (frames--)
+        {
+            level.tick(.1f);
+            demo.tick(level,.1f,Demo::Action::None);
+        }
     };
     const auto& chat = demo.story().definition()["chatter"][0];
     const auto checkSpeaker = [&](const char* key) {
@@ -100,7 +104,7 @@ int main(int argc, char** argv)
             }
         throw std::runtime_error("Missing speaker");
     };
-    advance(9);
+    advance(11);
     checkSpeaker("a");
     advance(27);
     checkSpeaker("b");

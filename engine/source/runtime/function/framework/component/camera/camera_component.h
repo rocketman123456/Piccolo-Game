@@ -30,6 +30,11 @@ namespace Piccolo
         bool validateResource() const override;
         const char* resourceConstraint() const override { return "Expected camera parameters with 0 < FOV < 180"; }
         void resetMotion();
+        void setInitialPitch(Radian angle)
+        {
+            m_initial_pitch = angle;
+            resetMotion();
+        }
         void restoreHeading(const Quaternion& heading)
         {
             resetMotion();
@@ -59,6 +64,7 @@ namespace Piccolo
 
         RigidBodyShape m_camera_probe;
         float m_boom_length {-1.f};
+        Radian m_initial_pitch {0.f};
         Vector3 m_position;
 
         Vector3 m_forward {Vector3::NEGATIVE_UNIT_Y};

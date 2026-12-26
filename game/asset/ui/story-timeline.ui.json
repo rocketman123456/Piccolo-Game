@@ -1,0 +1,4 @@
+{
+  "type":"Panel", "height":"100%", "background":"$fade",
+  "children":[{"type":"Text", "anchor":"top-right", "width":142, "y":14, "wrap":false, "fontSize":14, "text":"$skip", "color":"$muted"}]
+}

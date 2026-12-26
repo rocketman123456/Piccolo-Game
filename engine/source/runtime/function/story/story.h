@@ -37,9 +37,11 @@ namespace Piccolo
         int stock(const std::string& shop,const std::string& item) const;
         bool shopOpen(const std::string& shop) const;
         bool buy(const std::string& shop,const std::string& item,std::string& error);
+        bool exchange(const Json::object& itemDeltas, int moneyDelta = 0);
         bool matchesAt(const Json& when,std::int64_t minute) const;
 
         void tick(float seconds);
+        bool canAdvance(int minutes) const;
         bool advance(int minutes);
         std::string dateTime() const;
         double hourOfDay() const;

@@ -114,7 +114,8 @@ namespace Piccolo
                         continue;
                     }
                     const auto object = scene()->getSelectedGObject().lock();
-                    editor->openAsset(object && editor->supports(*object) ? object->getDefinition() : "");
+                    if (object && editor->supports(*object)) editor->openInstance(object->getDefinition(),object->getName());
+                    else editor->openAsset("");
                 }
             ImGui::Separator();
             if (ImGui::MenuItem("Wide viewport"))

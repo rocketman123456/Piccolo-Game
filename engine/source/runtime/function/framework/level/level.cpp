@@ -382,7 +382,13 @@ namespace Piccolo
         {
             const bool pressed = g_runtime_global_context.m_input_system->consumeInteraction();
             if (m_current_active_character)
-                m_interactions.tick(m_current_active_character->getPosition(), pressed, delta_time, m_alternate);
+            {
+                const auto& player = *m_current_active_character;
+                const auto scene = m_physics_scene.lock();
+                const auto* rigid = player.getObject().lock()->tryGetComponent(RigidBodyComponent);
+                m_interactions.tick({player.getPosition(), player.getRotation() * Vector3::NEGATIVE_UNIT_Y, scene.get(),
+                                     rigid ? rigid->getBodyID() : s_invalid_rigidbody_id}, pressed, delta_time, m_alternate);
+            }
         }
 
         // A phase runs across the whole registry before the next one starts.

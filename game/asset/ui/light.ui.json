@@ -1,0 +1,5 @@
+{
+  "type":"Text", "id":"light", "anchor":"$anchor", "x":18, "y":"$offset",
+  "width":"auto", "padding":7, "fontSize":14, "radius":5, "bind":"label",
+  "background":[17,26,34,225], "color":[255,224,162,255]
+}

@@ -3,6 +3,8 @@
 #include "runtime/function/story/story_stage.h"
 #include "runtime/function/animation/animation_system.h"
 #include "street_map.h"
+#include "room.h"
+#include "room_actor.h"
 #include "runtime/function/controller/character_controller.h"
 #include "runtime/function/navigation/navigation_grid.h"
 #include "runtime/function/physics/physics_scene.h"
@@ -73,6 +75,24 @@ namespace Narusaka
         const std::string& residentLine() const { return m_lineText; }
         bool reload(const Piccolo::Level& level, Json definition, std::string& error);
 
+        // Interior seating bridge for RoomRuntime (see room_actor.h).
+        void setRooms(const RoomCatalog* catalog, const std::vector<RoomState>* rooms)
+        {
+            endPlayerPose();
+            for (auto& resident : m_people) releaseSeat(resident);
+            m_seats.setRooms(catalog, rooms);
+        }
+        bool seatBusy(const std::string& room, const std::string& piece) const
+        {
+            return m_seats.seatBusy(room, piece);
+        }
+        void refreshRoom(const RoomState& state) { m_seats.refresh(state); }
+        bool beginPlayerPose(const std::shared_ptr<Piccolo::Level>& level,const RoomState& state,const Piece& piece)
+        { return level && m_seats.beginPlayerPose(level,state,piece); }
+        void endPlayerPose() { m_seats.endPlayerPose(); }
+        void tickPlayerPose(float dt) { m_seats.tickPlayerPose(dt); }
+        bool playerPosing() const { return m_seats.posing(); }
+
     private:
         struct Resident
         {
@@ -84,10 +104,14 @@ namespace Narusaka
             std::vector<Piccolo::Vector3>   path;
             size_t                          actor;
             uint32_t                        body {Piccolo::s_invalid_rigidbody_id};
-            std::vector<Piccolo::Vector3> route;
-            bool posing {};
+            std::vector<Piccolo::Vector3>   route;
+            bool                            posing {};
             std::unique_ptr<Piccolo::CharacterController> animal;
-            float radius {.3f};
+            float                           radius {.3f};
+            // Seating claim from RoomActor, plus the stand point while walking there.
+            const RoomActor::Claim*         seat {};
+            bool                            seatSeated {};
+            float                           seatTime {};
         };
         const Piccolo::CharacterController& walker(const Resident& person) const
         {
@@ -108,12 +132,18 @@ namespace Narusaka
         bool travel(Resident& resident, Piccolo::Level& level, size_t index, const Piccolo::Vector3& goal,
                     float distance);
         void stopPoses();
+        // Resident seating, driven from the tick loop: claim a nearby npc-usable
+        // seat for idle roam/stay residents, walk to it, sit, and release on any
+        // routine change or interruption.
+        void seatResidents(Piccolo::Level& level, size_t index, Resident& resident, float dt, float speed);
+        void releaseSeat(Resident& resident);
         std::string m_lineText;
         std::set<std::string> m_inside;
         std::map<std::string,std::shared_ptr<const Piccolo::AnimationClip>> m_gestures;
         void updateChatter(float dt, const Piccolo::Vector3& facing);
         std::vector<Exchange> m_exchanges;
         const Exchange* m_chat {};
+        bool m_chat_ready {};
         size_t m_line {}, m_next_chat {};
         float m_chat_timer {.7f};
         void                         releaseBodies();
@@ -127,6 +157,7 @@ namespace Narusaka
         std::vector<Piccolo::Vector3> m_positions;
         std::vector<float> m_radii;
         std::vector<Piccolo::PhysicsHitInfo> m_hits;
+        RoomActor                     m_seats;
         StreetMap                    m_map;
         size_t                       m_destination {};
         std::string                  m_observation;
@@ -136,7 +167,11 @@ namespace Narusaka
         Piccolo::StoryStage          m_stage;
         std::string                  m_nearby, m_error;
         int                          m_choice {-1};
+        mutable Json m_choiceSource,m_choiceRows;
+        mutable int m_choiceIndex=-2;
+        mutable std::uint64_t m_choiceVersion{};
         mutable int                  m_scroll {};
+        mutable std::optional<int>   m_clickedChoice;
         float                        m_distance {};
     };
 } // namespace Narusaka

@@ -22,6 +22,28 @@ def lot_bounds(lots):
             for x,left,right in zip(xs,[xs[0]-5,*cuts],[*cuts,xs[-1]+5])}
 
 
+def tree_spaces(lots):
+    # Keep the trunk on its grass lot. Reserve 25 cm for the pitched roof ridge
+    # and 5 cm of clearance even when the tree bends towards either house.
+    ordered=sorted(lots,key=lambda row:row[1])
+    spaces={}
+    for i,(kind,x,*style) in enumerate(ordered):
+        if kind=='lane':
+            continue
+        left=x+style[0].width/2+.30
+        right=x+6.5
+        center=x+4.75
+        if i+1<len(ordered):
+            neighbor,nx,*other=ordered[i+1]
+            if neighbor=='house':
+                right=nx-other[0].width/2-.30
+                center=(left+right)/2
+            else:
+                right=min(right,nx-3.4)  # Gateway roof
+        spaces[x]=(center,min(center-left,right-center))
+    return spaces
+
+
 def footprint(kind,x,y,w,d,*,floor=None):
     bounds=[round(x-w/2,3),round(y-d/2,3),round(x+w/2,3),round(y+d/2,3)]
     map_areas.append([kind,*bounds])

@@ -1,0 +1,7 @@
+{
+  "type":"Panel", "height":"100%", "background":"$background", "radius":"$radius",
+  "children":[
+    {"type":"Panel", "width":3, "height":"$stripeHeight", "y":6, "background":"$color", "radius":3, "visible":"$stripe"},
+    {"type":"Text", "x":"$textX", "y":"$textY", "width":"$textWidth", "maxWidth":"$textWidth", "text":"$text", "color":"$color", "fontSize":"$fontSize", "wrap":"$wrap"}
+  ]
+}
