@@ -17,12 +17,12 @@
     "greet":{"seconds":2.6,"tracks":{"head":[[0,0,0,0],[0.5,0.18,0,-0.24],[1,0,0,0]],"RArm":[[0,0,0,0],[0.4,-0.28,0.94,0],[0.65,-0.28,0.94,0],[1,0,0,0]],"RElbow":[[0,-0.15,0,0],[0.5,-0.45,1.21,0],[1,-0.15,0,0]]}}
   },
   "panels":[
-    {"label":"体型","fields":[["title","性别"],["segments","性别","gender"],["title","身体比例"],["slider","身高","height","cm"],["slider","体格","build"],["color","肤色","skinTone"],["note","左右拖动旋转人物。身高不含发型和帽子，场景中的实例缩放会另外生效。"]]},
-    {"label":"五官","head":true,"fields":[["choice","脸型","face"],["slider","脸宽","faceWidth"],["choice","眉形","brows"],["slider","眼睛大小","eyeSize"],["slider","眼距","eyeSpacing"],["color","眼睛颜色","eyeColor"],["slider","鼻子大小","noseSize"],["slider","嘴宽","mouthWidth"],["choice","表情","expression"]]},
-    {"label":"发型","head":true,"fields":[["choice","发型","cut"],["color","发色","hair"]]},
-    {"label":"衣装","fields":[["sets","整套替换"],["title","单件替换"],["choice","上装","outfit"],["choice","下装","bottom"],["choice","鞋款","shoes"],["title","衣物配色"],["color","上装","coat"],["color","下装","pants"],["color","鞋子","shoeColor"],["color","点缀","accent"]]},
-    {"label":"配饰","fields":[["extras","配饰","extras"],["color","配饰点缀","accent"]]},
-    {"label":"动作","fields":[["choice","动作组","gait"],["choice","待机动作","action"],["slider","动作速度","tempo"],["note","动作组控制待机、行走和跑步。动作速度只影响动画节奏。"],["note","在模型下方切换动作，拖动时间轴可暂停检查姿势。"]]}
+    {"label":"Body","fields":[["title","性别"],["segments","性别","gender"],["title","身体比例"],["slider","身高","height","cm"],["slider","体格","build"],["color","肤色","skinTone"],["note","左右拖动旋转人物。身高不含发型和帽子，场景中的实例缩放会另外生效。"]]},
+    {"label":"Face","head":true,"fields":[["choice","脸型","face"],["slider","脸宽","faceWidth"],["choice","眉形","brows"],["slider","眼睛大小","eyeSize"],["slider","眼距","eyeSpacing"],["color","眼睛颜色","eyeColor"],["slider","鼻子大小","noseSize"],["slider","嘴宽","mouthWidth"],["choice","表情","expression"]]},
+    {"label":"Hair","head":true,"fields":[["choice","Hair","cut"],["color","发色","hair"]]},
+    {"label":"Outfit","fields":[["sets","整套替换"],["title","单件替换"],["choice","上装","outfit"],["choice","下装","bottom"],["choice","鞋款","shoes"],["title","衣物配色"],["color","上装","coat"],["color","下装","pants"],["color","鞋子","shoeColor"],["color","点缀","accent"]]},
+    {"label":"Extras","fields":[["extras","Extras","extras"],["color","配饰点缀","accent"]]},
+    {"label":"Motion","fields":[["choice","动作组","gait"],["choice","待机动作","action"],["slider","动作速度","tempo"],["note","动作组控制待机、行走和跑步。动作速度只影响动画节奏。"],["note","在模型下方切换动作，拖动时间轴可暂停检查姿势。"]]}
   ],
   "gaits": {
     "student":   {"stride":1.00, "swing":1.00, "lean":0.000, "elbow":-0.25, "period":0.88, "idle":3.2, "run":0.64, "turn":0.06},

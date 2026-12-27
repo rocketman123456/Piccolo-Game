@@ -50,8 +50,8 @@ namespace Narusaka
                 area.floors = building["floors"].int_value();
                 area.storey = float(building["storey"].number_value());
                 const auto axis = front + right*float(building["stair_x"].number_value());
-                const auto a = axis + inward*float(building["stair_start"].number_value()) - right*.9f;
-                const auto b = axis + inward*float(building["stair_end"].number_value()) + right*.9f;
+                const auto a = axis + inward*float(building["stair_start"].number_value()) - right;
+                const auto b = axis + inward*float(building["stair_end"].number_value()) + right;
                 area.stairs = {{std::min(a.x,b.x),std::min(a.y,b.y)}, {std::max(a.x,b.x),std::max(a.y,b.y)}};
                 break;
             }

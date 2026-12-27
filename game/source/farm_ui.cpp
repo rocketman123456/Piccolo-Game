@@ -59,8 +59,12 @@ namespace Narusaka
             }
             else
             {
-                if (item <= CarrotSeed) fill(-13,-15,26,31,timber,3);
+                if (item <= CarrotSeed || (item>=TomatoSeed && item<=PumpkinSeed)) fill(-13,-15,26,31,timber,3);
                 if (item == Turnip || item == TurnipSeed) dot(0,3,9,paper);
+                else if (item==Tomato || item==TomatoSeed) dot(0,4,10,rgba(236,73,46));
+                else if (item==Corn || item==CornSeed) fill(-6,-6,12,20,rgba(255,201,63),6);
+                else if (item==Cabbage || item==CabbageSeed) { dot(0,4,11,rgba(76,158,81)); dot(2,2,8,mint); }
+                else if (item==Pumpkin || item==PumpkinSeed) { for (int x:{-6,6,0}) dot(x,4,7,x?orange:rgba(255,178,52)); }
                 else canvas.triangle(at(-9,-4),at(9,-4),at(-3,14),orange);
                 dot(-4,-8,5,mint);
                 dot(4,-9,5,rgba(157,201,76));
@@ -162,7 +166,7 @@ namespace Narusaka
         if (!bag)
         {
             drawTarget(x,y,w,h);
-            ui.set("hint",hint);
+            ui.set("hint",interactionHint.empty()?hint:interactionHint);
             ui.draw({x,y},{w,h},false,scale);
             return;
         }

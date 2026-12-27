@@ -23,6 +23,9 @@ namespace Narusaka
         void tick(Piccolo::Level& level, float dt);
         void draw(float x,float y,float w,float h);
         bool modal() const { return bag || opening; }
+        bool hasTarget() const { return target!=plots.end(); }
+        const std::string& plotHint() const { return hint; }
+        void setInteractionHint(const std::string& text) { interactionHint=text; }
         bool busy() const { return modal() || action != nullptr; }
 
     private:
@@ -34,7 +37,8 @@ namespace Narusaka
             bool cleared {}, tilled {}, wet {};
             int growth {}, quality {};
             float elapsed {};
-            float duration() const { return crop == Turnip ? 5.f : 8.f; }
+            const CropSpec* species=nullptr;
+            float duration() const { return species->seconds; }
             void refresh() const;
         };
         std::map<Cell,Plot> plots;
@@ -46,7 +50,7 @@ namespace Narusaka
         Piccolo::StoryRuntime* state {};
         std::shared_ptr<const Piccolo::AnimationClip> action;
         float phase {}, lidPhase {}, timeout {};
-        bool opening {}, use {}, captured {};
+        bool opening {}, use {}, automatic {}, captured {};
         void work(Plot& plot);
         void animate(const char* name,Item tool=Empty);
         void drawTarget(float x,float y,float w,float h) const;
@@ -75,7 +79,7 @@ namespace Narusaka
         int energy=0,dragging=-1,hovered=-1;
         int page=0,filter=0,dragQuantity=0,dragButton=0,tradeRow=0;
         bool bag=false,selling=false,storage=false;
-        std::string hint,notice;
+        std::string hint,notice,interactionHint;
         Piccolo::UIDocument ui;
         struct RowCache
         {

@@ -7,7 +7,6 @@
 #include "game_runtime.h"
 #include "building_editor.h"
 #include "item_editor.h"
-#include "room_editor.h"
 #include "person_editor.h"
 
 namespace Piccolo
@@ -28,12 +27,9 @@ namespace Piccolo
             editor.registerAssetTool(std::make_unique<Narusaka::PersonEditor>(PICCOLO_GAME_SOURCE));
             editor.registerAssetTool(std::make_unique<Narusaka::PersonEditor>(
                 PICCOLO_GAME_SOURCE, Narusaka::PersonEditor::Kind::Animal));
-            auto rooms=std::make_unique<Narusaka::RoomEditor>(PICCOLO_GAME_SOURCE);
             auto buildings=std::make_unique<Narusaka::BuildingEditor>(PICCOLO_GAME_SOURCE);
-            buildings->openRoom=[studio=rooms.get()](const std::string& name) { studio->openInstance({},name); };
-            m_game.roomPreview=[studio=rooms.get()] { return studio->playDraft(); };
+            m_game.roomPreview=[studio=buildings.get()] { return studio->playDraft(); };
             editor.registerAssetTool(std::move(buildings));
-            editor.registerAssetTool(std::move(rooms));
             editor.registerAssetTool(std::make_unique<Narusaka::BuildingEditor>(
                 PICCOLO_GAME_SOURCE, Narusaka::BuildingEditor::Kind::Environment));
         }

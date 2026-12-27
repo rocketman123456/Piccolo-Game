@@ -40,7 +40,7 @@ int main(int argc, char** argv)
     CharacterController walker(Capsule {}, .03f);
     const bool market = entrances.size()==32;
     const auto& buildings = map["buildings"].array_items();
-    if (buildings.size()!=(market ? 32 : 15)) throw std::runtime_error("Missing building footprints");
+    if (buildings.size()!=(market ? 32 : 14)) throw std::runtime_error("Missing building footprints");
     std::set<int> heights;
     int rooms = 0;
     for (const auto& building : buildings)
@@ -58,12 +58,12 @@ int main(int argc, char** argv)
         const float stair=building["stair_x"].number_value(), landing=building["stair_end"].number_value()+.8f;
         const float aisle=market ? -.25f : stair-1.65f;
         const float entry=(config.m_center-front).dotProduct(right);
-        if (floors<1 || floors>5 || depth<10.7f || storey<2.8f) throw std::runtime_error("Invalid room dimensions");
+        if (floors<1 || floors>5 || depth<10 || std::fmod(depth,2)!=0 || storey<2.8f) throw std::runtime_error("Invalid room dimensions");
         heights.insert(floors);
         rooms+=floors;
         const auto at = [&](float x, float y, int floor) { return front+right*x+inward*y+Vector3::UNIT_Z*(floor*storey); };
-        // Turn halfway across the front landing, clear of the open door and the guard rail.
-        const float turn=(float(building["stair_start"].number_value())+.18f)/2;
+        // Cross in the reserved entrance strip, before the first row of furniture.
+        const float turn=.85f;
         std::vector<Vector3> path {at(entry,-.65f,0), at(entry,turn,0)};
         if (floors==1)
         {
@@ -99,7 +99,8 @@ int main(int argc, char** argv)
                 const float stride=std::min(.075f,distance);
                 const auto last=p;
                 p=walker.move(p,delta*(stride/distance));
-                if (!walker.snapToGround(scene,p,.5f*stride) || std::abs(p.z-last.z)>.04f) fail("lost footing");
+                const float descent=CharacterController::maxGrade*stride;
+                if (!walker.snapToGround(scene,p,descent) || std::abs(p.z-last.z)>descent+.031f) fail("lost footing");
                 if ((p-last).length()<.0001f) fail("blocked");
             }
             fail("did not reach landing");

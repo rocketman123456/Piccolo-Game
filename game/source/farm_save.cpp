@@ -1,4 +1,5 @@
 #include "farm.h"
+#include "item_catalog.h"
 #include "runtime/function/story/story.h"
 #include "runtime/resource/asset_manager/asset_manager.h"
 #include <algorithm>
@@ -116,12 +117,15 @@ namespace Narusaka
             p.quality=row["quality"].int_value();
             p.elapsed=float(row["elapsed"].number_value());
             const auto& crop=row["crop"].string_value();
-            if (crop==inv.defs[Turnip].id) p.crop=Turnip;
-            else if (crop==inv.defs[Carrot].id) p.crop=Carrot;
-            else if (!crop.empty()) return false;
+            if (!crop.empty())
+            {
+                p.species=cropFor(crop);
+                if (!p.species) return false;
+                p.crop=p.species->produce;
+            }
             if ((!p.tilled && (!p.cleared || p.wet || p.crop!=Empty)) || (p.growth==2 && p.wet) ||
                 (p.crop==Empty && (p.quality || p.growth || p.elapsed)) || (!p.wet && p.elapsed) ||
-                !(p.elapsed>=0 && p.elapsed<p.duration())) return false;
+                (p.species && !(p.elapsed>=0 && p.elapsed<p.duration()))) return false;
             if (!plots.empty())
             {
                 auto base=plots.find(cell);

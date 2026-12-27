@@ -15,7 +15,7 @@
   "studio":{"label":"松田照相馆","position":[15,-6.3,0],"links":["north_turn"]},
   "dairy_turn":{"label":"牛奶店路口","position":[25,0,0],"links":["north_turn","dairy","south_house","south_turn"]},
   "dairy":{"label":"牛奶店","position":[25,6.3,0],"links":["dairy_turn"]},
-  "south_house":{"label":"南街住宅","position":[25,-6,0],"links":["dairy_turn"]},
+  "south_house":{"label":"南街自建宅地","position":[25,-6,0],"links":["dairy_turn"]},
   "north_base":{"label":"北坡下","position":[15,4.2,0],"links":["north_turn","north_top"]},
   "north_top":{"label":"樱花台坡顶","position":[15,18,3.6],"links":["north_base","sakura"]},
   "sakura":{"label":"樱花台","position":[15,21,3.6],"links":["north_top","ridge_west","mio_home"],"capacity":2},

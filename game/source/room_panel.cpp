@@ -32,12 +32,6 @@ namespace Narusaka
             }
             return false;
         }
-        bool fixed(const Layout& l, const Piece& p)
-        {
-            return std::any_of(l.pieces.begin(), l.pieces.end(), [&](const Piece& q) {
-                return q.locked && descends(l, q, p.id);
-            });
-        }
         std::string idFor(const Layout& l, const std::string& type)
         {
             for (size_t i = 1;; ++i)
@@ -61,16 +55,6 @@ namespace Narusaka
         {
             const auto v = rotate(x-pose.x, y-pose.y, -pose.angle);
             return std::abs(v.x) <= f.w/2 && std::abs(v.y) <= f.d/2;
-        }
-        auto ownership(const Layout& l)
-        {
-            std::map<std::string, int> total = l.stock;
-            for (const auto& p : l.pieces)
-            {
-                ++total[p.type];
-                for (const auto& [type, n] : p.contents) total[type] += n;
-            }
-            return total;
         }
         void selector(const char* label, const std::map<std::string,std::string>& values, std::string& value)
         {
@@ -96,13 +80,8 @@ namespace Narusaka
 
     void RoomPanel::reset() { *this = RoomPanel{}; }
 
-    bool RoomPanel::commit(const RoomCatalog&, RoomState& state, RoomState next, bool studio, unsigned gesture)
+    bool RoomPanel::commit(const RoomCatalog&, RoomState& state, RoomState next, unsigned gesture)
     {
-        if (!studio && !mayEdit(state, next))
-        {
-            message = "该操作涉及受保护的家具或库存不足";
-            return false;
-        }
         for (const auto& p : state.layout.pieces)
         {
             if (p.contents.empty()) continue;
@@ -126,7 +105,7 @@ namespace Narusaka
         {
             if (p.id==from.id || !group.count(p.id) || !p.parent.empty()) continue;
             const auto v=rotate(p.x-from.x,p.y-from.y,to.angle-from.angle);
-            p.x=to.x+v.x; p.y=to.y+v.y;
+            p.x=Room::snap(to.x+v.x,grid); p.y=Room::snap(to.y+v.y,grid);
             p.angle=std::remainder(p.angle+to.angle-from.angle,360.f);
         }
     }
@@ -139,11 +118,17 @@ namespace Narusaka
         message.clear();
     }
 
-    void RoomPanel::library(const RoomCatalog& catalog, RoomState& state, bool studio)
+    void RoomPanel::library(const RoomCatalog& catalog, RoomState& state)
     {
         if (!ImGui::BeginTabBar("library")) return;
-        if (ImGui::BeginTabItem("家具库"))
+        if (ImGui::BeginTabItem("家具装修"))
         {
+            if (state.room.plot)
+            {
+                const int previous=house.storey;
+                ImGui::RadioButton("一楼",&house.storey,0);ImGui::SameLine();ImGui::RadioButton("二楼",&house.storey,1);
+                if (previous!=house.storey) {selected.clear();group.clear();grabbing=false;}
+            }
             ImGui::SetNextItemWidth(-1);
             ImGui::InputTextWithHint("##search", "搜索家具", query, sizeof query);
             ImGui::SetNextItemWidth(-1);
@@ -151,11 +136,10 @@ namespace Narusaka
             constexpr const char* mounts[]{"", "floor", "table", "wall", "ceiling", "rug"};
             for (const auto& [id,f] : catalog.furniture)
             {
-                if ((mount && f.mount != mounts[mount]) ||
+                if (buildingPart(f) || (mount && f.mount != mounts[mount]) ||
                     (f.name.find(query) == std::string::npos && id.find(query) == std::string::npos)) continue;
                 const int n = count(state.layout, id);
                 ImGui::PushID(id.c_str());
-                ImGui::BeginDisabled(!studio && n <= 0);
                 if (ImGui::Selectable((f.name+"  ×"+std::to_string(n)).c_str(), armed == id))
                 {
                     armed = armed == id ? "" : id;
@@ -168,12 +152,21 @@ namespace Narusaka
                     ImGui::TextUnformatted(f.name.c_str());
                     ImGui::EndDragDropSource();
                 }
-                ImGui::EndDisabled();
                 ImGui::PopID();
             }
             ImGui::EndTabItem();
         }
-        if (ImGui::BeginTabItem("模板与风格"))
+        if (ImGui::BeginTabItem("住宅建造",nullptr,firstTab && state.room.plot?ImGuiTabItemFlags_SetSelected:0))
+        {
+            const int previous=house.storey;
+            RoomState next;
+            if (house.draw(catalog,state,next)) commit(catalog,state,std::move(next));
+            if (previous!=house.storey || !piece(state.layout,selected)) {selected.clear();group.clear();grabbing=false;}
+            armed.clear();
+            ImGui::EndTabItem();
+        }
+        firstTab=false;
+        if (!state.room.plot && ImGui::BeginTabItem("模板与风格"))
         {
             if (preset.empty()) preset = state.room.preset;
             if (style.empty()) style = state.room.style;
@@ -188,15 +181,8 @@ namespace Narusaka
                 RoomState next{state.room, catalog.generate(state.room, preset, style)};
                 next.room.preset = preset;
                 next.room.style = style;
-                if (!studio)
-                {
-                    auto stock = ownership(state.layout);
-                    next.layout.stock.clear();
-                    for (const auto& [id,n] : ownership(next.layout)) stock[id] -= n;
-                    next.layout.stock = std::move(stock);
-                }
                 message = catalog.validate(next.room, next.layout);
-                if (message.empty() && commit(catalog, state, std::move(next), studio))
+                if (message.empty() && commit(catalog, state, std::move(next)))
                 {
                     selected.clear(); group.clear(); armed.clear(); grabbing = false;
                 }
@@ -207,7 +193,7 @@ namespace Narusaka
         ImGui::EndTabBar();
     }
 
-    void RoomPanel::viewport(const RoomCatalog& catalog, RoomState& state, bool studio)
+    void RoomPanel::viewport(const RoomCatalog& catalog, RoomState& state)
     {
         const auto at = ImGui::GetCursorScreenPos();
         const auto avail = ImGui::GetContentRegionAvail();
@@ -230,14 +216,12 @@ namespace Narusaka
             dl->AddQuadFilled(project(x0,y0),project(x1,y0),project(x1,y1),project(x0,y1),color);
         };
         rect(-r.w/2,0,r.w/2,r.d,IM_COL32(66,72,81,255));
-        constexpr float steps[]{0.f,.25f,.1f,.05f};
-        const float step = steps[grid];
-        const auto snap = [&](float v) { return step ? std::round(v/step)*step : v; };
+        const float step = Room::spacing(grid);
         if (showGrid)
         {
-            const float spacing = std::max(step, scale < 65 ? .5f : .25f);
+            const float spacing = scale*step<6 ? Room::cell : step;
             const ImU32 color = IM_COL32(180,190,210,35);
-            for (float x = std::ceil(-r.w/2/spacing)*spacing; x < r.w/2; x += spacing)
+            for (float x = -r.w/2+spacing; x < r.w/2; x += spacing)
                 dl->AddLine(project(x,0),project(x,r.d),color);
             for (float y = spacing; y < r.d; y += spacing)
                 dl->AddLine(project(-r.w/2,y),project(r.w/2,y),color);
@@ -245,18 +229,20 @@ namespace Narusaka
         if (clearance)
         {
             const auto color = IM_COL32(255,181,80,70);
-            rect(std::max(-r.w/2,r.door-1.18f),0,std::min(r.w/2,r.door+1.18f),1.35f,color);
-            if (r.stairs > 0) rect(r.w/2-2.09f,0,r.w/2,r.d,color);
-            if (r.stairs < 0) rect(-r.w/2,0,-r.w/2+2.09f,r.d,color);
+            if (r.hasDoor()) rect(r.door-r.shell.doorWidth/2,0,r.door+r.shell.doorWidth/2,r.shell.doorDepth,color);
+            if (r.stairs > 0) rect(r.w/2-r.shell.stairWidth,r.landingStart(),r.w/2,r.landingEnd(),color);
+            if (r.stairs < 0) rect(-r.w/2,r.landingStart(),-r.w/2+r.shell.stairWidth,r.landingEnd(),color);
         }
-        dl->AddLine(project(r.door-.48f,0),project(r.door+.48f,0),IM_COL32(107,246,191,255),4.f);
+        if (r.hasDoor()) dl->AddLine(project(r.door-r.shell.doorWidth/2,0),project(r.door+r.shell.doorWidth/2,0),IM_COL32(107,246,191,255),4.f);
         const auto mouse = ImGui::GetMousePos();
         const float x = (mouse.x-center.x)/scale, y = (center.y-mouse.y)/scale+r.d/2;
         const Piece* picked = nullptr;
         float top = -1;
         const auto render = [&](const Piece& p, const Layout& layout, ImU32 tint, bool ghost) {
             const auto& f = catalog.furniture.at(p.type);
-            const auto pose = localPose(catalog,r,layout,p);
+            if (p.storey!=house.storey || f.mount=="roof") return;
+            auto pose = localPose(catalog,r,layout,p);
+            pose.z-=house.storey*r.height;
             std::array<ImVec2,4> bottom, roof;
             const ImVec2 offsets[]{{-f.w/2,-f.d/2},{f.w/2,-f.d/2},{f.w/2,f.d/2},{-f.w/2,f.d/2}};
             for (size_t i=0;i<4;++i)
@@ -265,7 +251,7 @@ namespace Narusaka
                 bottom[i] = project(pose.x+delta.x,pose.y+delta.y,pose.z);
                 roof[i] = project(pose.x+delta.x,pose.y+delta.y,pose.z+f.h);
             }
-            const auto color = tint ? tint : f.mount == "rug" ? IM_COL32(140,114,90,255) :
+            const auto color = tint ? tint : f.mount=="slab" ? IM_COL32(68,94,92,155) : f.mount == "rug" ? IM_COL32(140,114,90,255) :
                 p.locked ? IM_COL32(120,108,137,255) : f.mount == "table" ? IM_COL32(196,159,96,255) : IM_COL32(88,132,159,255);
             if (iso)
             {
@@ -275,6 +261,7 @@ namespace Narusaka
             }
             const auto& q = iso ? roof : bottom;
             dl->AddQuadFilled(q[0],q[1],q[2],q[3],color);
+            if (buildingPart(f)) return;
             const bool chosen = p.id == selected || group.count(p.id);
             const auto line = chosen ? IM_COL32_WHITE : collision && f.solid ? IM_COL32(255,125,110,255) : IM_COL32(24,35,44,255);
             for (size_t i=0;i<4;++i) dl->AddLine(q[i],q[(i+1)%4],line,chosen ? 2.f : 1.f);
@@ -291,6 +278,7 @@ namespace Narusaka
         for (const auto& p : state.layout.pieces) if (catalog.furniture.count(p.type)) order.push_back(&p);
         std::stable_sort(order.begin(),order.end(),[&](const Piece* a,const Piece* b) {
             const auto rank = [&](const Piece& p) {
+                if (catalog.furniture.at(p.type).mount == "slab") return -200.f;
                 if (catalog.furniture.at(p.type).mount == "rug") return -100.f;
                 const auto pose=localPose(catalog,r,state.layout,p);
                 return iso ? pose.z*2.f-pose.y : pose.z;
@@ -300,10 +288,11 @@ namespace Narusaka
         for (const auto* p : order) render(*p,state.layout,0,false);
         if (person)
         {
-            const auto foot=project(r.door,.8f), head=project(r.door,.8f,1.53f);
+            const float px=r.hasDoor()?r.door:r.stairs*(r.w/2-r.shell.stairWidth/2), py=r.plot?-.45f:r.hasDoor()?.8f:r.stairEnd()+.8f;
+            const auto foot=project(px,py), head=project(px,py,1.53f);
             const auto color=IM_COL32(247,212,132,235);
-            if (iso) dl->AddLine(foot,head,color,.32f*scale);
-            else dl->AddCircle(foot,.32f*scale,color,24,2.f);
+            if (iso) dl->AddLine(foot,head,color,Room::playerRadius*scale);
+            else dl->AddCircle(foot,Room::playerRadius*scale,color,24,2.f);
             dl->AddCircleFilled(head,.16f*scale,color);
         }
         if ((hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
@@ -330,7 +319,7 @@ namespace Narusaka
             }
             else if (!group.count(picked->id)) group.clear();
             selected = picked ? picked->id : "";
-            grabbing = picked && (studio || !fixed(state.layout,*picked));
+            grabbing = picked != nullptr;
             moved = false;
             if (grabbing)
             {
@@ -346,47 +335,21 @@ namespace Narusaka
         {
             RoomState next = state;
             Piece p;
-            RoomPose target{snap(x),snap(y),0,dropping ? 0.f : armedAngle};
+            RoomPose target{x,y,0,dropping ? 0.f : armedAngle};
             if (placing)
             {
                 p.type = dropping ? dropping : armed;
                 p.id = idFor(next.layout,p.type);
-                if (!studio) --next.layout.stock[p.type];
             }
             else
             {
                 p = *moving;
                 target = localPose(catalog,r,state.layout,p);
-                target.x = snap(x+grabX); target.y = snap(y+grabY);
+                target.x = x+grabX; target.y = y+grabY;
             }
-            const auto& f = catalog.furniture.at(p.type);
-            const Piece* support = nullptr;
-            RoomPose base{};
-            if (f.mount == "table")
-            {
-                for (const auto& q : next.layout.pieces)
-                {
-                    const auto& other = catalog.furniture.at(q.type);
-                    if (other.surface <= 0 || descends(next.layout,q,p.id)) continue;
-                    const auto pose = localPose(catalog,r,next.layout,q);
-                    if ((!support || pose.z+other.surface > base.z+catalog.furniture.at(support->type).surface) &&
-                        hit(pose,other,target.x,target.y)) { support=&q; base=pose; }
-                }
-            }
-            if (f.mount == "wall")
-            {
-                const auto a = rotate(1,0,target.angle);
-                const float hx = (std::abs(a.x)*f.w+std::abs(a.y)*f.d)/2;
-                const float hy = (std::abs(a.y)*f.w+std::abs(a.x)*f.d)/2;
-                const float side = std::max(0.f,r.w/2-.18f-hx), end = .18f+hy;
-                if (end <= r.d-end)
-                {
-                    if (side-std::abs(target.x) < std::min(target.y-end,r.d-end-target.y))
-                    { target.x = std::copysign(side,target.x); target.y=std::clamp(target.y,end,r.d-end); }
-                    else { target.x=std::clamp(target.x,-side,side); target.y=target.y<r.d/2?end:r.d-end; }
-                }
-            }
-            position(p,target,support,base);
+            p.storey=house.storey;
+            target.z=p.wallHeight;
+            catalog.attach(state,p,target,true,grid);
             if (placing) next.layout.pieces.push_back(p);
             else
             {
@@ -394,7 +357,6 @@ namespace Narusaka
                 *piece(next.layout,p.id) = p;
             }
             auto error = catalog.validate(r,next.layout);
-            if (error.empty() && !studio && !mayEdit(state,next)) error = "家具受保护或库存不足";
             for (const auto& q : next.layout.pieces)
                 if (q.id==p.id || (!placing && group.count(q.id)))
                     render(q,next.layout,error.empty()?IM_COL32(90,230,165,185):IM_COL32(244,96,95,185),true);
@@ -403,21 +365,20 @@ namespace Narusaka
             {
                 if (!hovered && !delivered) message = "请在房间内放置家具";
                 else if (!error.empty()) message = std::move(error);
-                else if (commit(catalog,state,std::move(next),studio)) { if (placing) group.clear(); selected = p.id; armed.clear(); }
+                else if (commit(catalog,state,std::move(next))) { if (placing) group.clear(); selected = p.id; armed.clear(); }
             }
         }
         if (release || (grabbing && !ImGui::IsMouseDown(ImGuiMouseButton_Left))) grabbing = false;
         dl->PopClipRect();
     }
 
-    void RoomPanel::properties(const RoomCatalog& catalog, RoomState& state, bool studio)
+    void RoomPanel::properties(const RoomCatalog& catalog, RoomState& state)
     {
         ImGui::TextUnformatted("属性");
-        if (studio)
         {
             bool editable = state.room.editable;
             if (ImGui::Checkbox("玩家可布置", &editable))
-            { auto next=state; next.room.editable=editable; commit(catalog,state,std::move(next),studio); }
+            { auto next=state; next.room.editable=editable; commit(catalog,state,std::move(next)); }
         }
         const auto* current = piece(state.layout,selected);
         if (!current)
@@ -433,11 +394,11 @@ namespace Narusaka
             auto* original=piece(next.layout,p.id);
             transformGroup(next.layout,*original,p);
             *original=std::move(p);
-            commit(catalog,state,std::move(next),studio,gesture);
+            commit(catalog,state,std::move(next),gesture);
         };
         Piece p = *current;
         if (group.size()>1 && ImGui::SmallButton("解散多选组合")) group.clear();
-        if (studio && ImGui::BeginCombo("材质",f.name.c_str()))
+        if (ImGui::BeginCombo("材质",f.name.c_str()))
         {
             auto base=p.type;
             for (const auto& [_,variants] : catalog.variants)
@@ -451,11 +412,17 @@ namespace Narusaka
             }
             ImGui::EndCombo();
         }
-        ImGui::BeginDisabled(!studio && fixed(state.layout,p));
+        if (f.mount=="wall" && ImGui::DragFloat("挂高",&p.wallHeight,Room::spacing(grid),.1f,state.room.ceilingZ()-f.h))
+        { p.wallHeight=state.room.hang(p.wallHeight,f.h,grid); put(p,ImGui::GetActiveID()); }
         float coordinates[]{p.x,p.y};
         ImGui::SetNextItemWidth(-1);
-        if (ImGui::DragFloat2("##position",coordinates,.02f,0,0,"%.2f m"))
-        { p.x=coordinates[0]; p.y=coordinates[1]; put(p,ImGui::GetActiveID()); }
+        if (ImGui::DragFloat2("##position",coordinates,Room::spacing(grid),0,0,"%.2f m"))
+        {
+            p.x=Room::snap(coordinates[0],grid);p.y=Room::snap(coordinates[1],grid);
+            if (buildingPart(f)) snapBuilding(state.room,f,p);
+            else if (f.mount=="wall") catalog.attach(state,p,{p.x,p.y,p.wallHeight,p.angle},true,grid);
+            put(p,ImGui::GetActiveID());
+        }
         ImGui::SetNextItemWidth(-1);
         if (ImGui::DragFloat("##angle",&p.angle,1.f,0,0,"朝向 %.0f°"))
         { p.angle=std::remainder(p.angle,360.f); put(p,ImGui::GetActiveID()); }
@@ -468,7 +435,7 @@ namespace Narusaka
             bool changed = false;
             for (const auto& q : state.layout.pieces)
             {
-                if (catalog.furniture.at(q.type).surface <= 0 || descends(state.layout,q,p.id)) continue;
+                if (q.storey!=p.storey || catalog.furniture.at(q.type).surface <= 0 || descends(state.layout,q,p.id)) continue;
                 if (ImGui::Selectable(q.id.c_str(),p.parent == q.id))
                 {
                     const auto base = localPose(catalog,state.room,state.layout,q);
@@ -481,26 +448,21 @@ namespace Narusaka
             ImGui::EndCombo();
             if (changed) put(p);
         }
-        ImGui::EndDisabled();
-        ImGui::BeginDisabled(!studio && count(state.layout,p.type)<=0);
         if (ImGui::SmallButton("复制摆放"))
         { armed=p.type; armedAngle=localPose(catalog,state.room,state.layout,p).angle; iso=false; }
-        ImGui::EndDisabled();
         ImGui::SameLine();
         const bool supports = std::any_of(state.layout.pieces.begin(),state.layout.pieces.end(),[&](const Piece& q) { return q.parent==p.id; });
-        ImGui::BeginDisabled(supports || !p.contents.empty() || (!studio && (p.locked || !p.event.empty() || !p.npc)));
-        if (ImGui::SmallButton(studio ? "移除" : "收回库存"))
+        ImGui::BeginDisabled(supports || !p.contents.empty());
+        if (ImGui::SmallButton("移除"))
         {
             auto next = state;
-            if (!studio) ++next.layout.stock[p.type];
             next.layout.pieces.erase(std::remove_if(next.layout.pieces.begin(),next.layout.pieces.end(),
                 [&](const Piece& q) { return q.id==p.id; }),next.layout.pieces.end());
-            if (commit(catalog,state,std::move(next),studio)) selected.clear();
+            if (commit(catalog,state,std::move(next))) selected.clear();
             ImGui::EndDisabled();
             return;
         }
         ImGui::EndDisabled();
-        if (studio)
         {
             std::array<char,256> event{};
             std::strncpy(event.data(),p.event.c_str(),event.size()-1);
@@ -510,7 +472,6 @@ namespace Narusaka
             if (ImGui::Checkbox("锁定家具",&p.locked)) put(p);
             if (ImGui::Checkbox("允许 NPC 使用",&p.npc)) put(p);
         }
-        else if (fixed(state.layout,p)) ImGui::TextDisabled("家具或其上方物品已锁定");
         if (f.action=="switch" && ImGui::Checkbox("打开设备",&p.on)) put(p);
         if (!p.contents.empty()) ImGui::SeparatorText("收纳物品");
         for (const auto& [id,n] : p.contents)
@@ -520,7 +481,7 @@ namespace Narusaka
         }
     }
 
-    bool RoomPanel::draw(const RoomCatalog& catalog, RoomState& state, bool studio)
+    bool RoomPanel::draw(const RoomCatalog& catalog, RoomState& state)
     {
         ImGui::PushID("RoomPanel");
         history.finishUnless(ImGui::GetActiveID());
@@ -543,7 +504,7 @@ namespace Narusaka
         ImGui::SameLine(); ImGui::Checkbox("交互",&interaction);
         ImGui::SameLine(); ImGui::Checkbox("人物",&person);
         ImGui::SameLine(); ImGui::SetNextItemWidth(90);
-        ImGui::Combo("##snap",&grid,"自由\0 0.25 m\0 0.10 m\0 0.05 m\0");
+        ImGui::Combo("##snap",&grid,"1/3 米\0 1/6 米\0 1/12 米\0");
         if (shortcuts && !io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_R))
         {
             const float turn = io.KeyShift ? 15.f : 90.f;
@@ -554,32 +515,32 @@ namespace Narusaka
                 auto* p=piece(next.layout,selected);
                 p->angle=std::remainder(p->angle+turn,360.f);
                 transformGroup(next.layout,*piece(state.layout,selected),*p);
-                commit(catalog,state,std::move(next),studio);
+                commit(catalog,state,std::move(next));
             }
         }
         const auto region = ImGui::GetContentRegionAvail();
         const float h = std::max(140.f,region.y-3.6f*ImGui::GetFrameHeightWithSpacing());
         if (ImGui::BeginTable("panel",3,ImGuiTableFlags_Resizable|ImGuiTableFlags_BordersInnerV))
         {
-            ImGui::TableSetupColumn("家具库",ImGuiTableColumnFlags_WidthStretch, .9f);
+            ImGui::TableSetupColumn("家具库",ImGuiTableColumnFlags_WidthStretch, state.room.plot?2.f:.9f);
             ImGui::TableSetupColumn("视口",ImGuiTableColumnFlags_WidthStretch, 2.5f);
             ImGui::TableSetupColumn("属性",ImGuiTableColumnFlags_WidthStretch, 1.f);
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
-            if (ImGui::BeginChild("Library",{0,h})) library(catalog,state,studio);
+            if (ImGui::BeginChild("Library",{0,h})) library(catalog,state);
             ImGui::EndChild();
             ImGui::TableSetColumnIndex(1);
-            if (ImGui::BeginChild("Viewport",{0,h},0,ImGuiWindowFlags_NoScrollbar|ImGuiWindowFlags_NoScrollWithMouse)) viewport(catalog,state,studio);
+            if (ImGui::BeginChild("Viewport",{0,h},0,ImGuiWindowFlags_NoScrollbar|ImGuiWindowFlags_NoScrollWithMouse)) viewport(catalog,state);
             ImGui::EndChild();
             ImGui::TableSetColumnIndex(2);
-            if (ImGui::BeginChild("Properties",{0,h})) properties(catalog,state,studio);
+            if (ImGui::BeginChild("Properties",{0,h})) properties(catalog,state);
             ImGui::EndChild();
             ImGui::EndTable();
         }
         const auto error = catalog.validate(state.room,state.layout);
         ImGui::TextColored(error.empty()?ImVec4(.45f,.88f,.59f,1):ImVec4(1,.49f,.42f,1),"%s",error.empty()?"布局有效":error.c_str());
         ImGui::SameLine();
-        const bool apply = button(studio?"发布":"确认布置",error.empty());
+        const bool apply = button("发布",error.empty());
         if (!message.empty()) ImGui::TextWrapped("%s",message.c_str());
         else if (!armed.empty()) ImGui::TextUnformatted("单击放置 · 右键取消 · R 旋转 / Shift+R 微调");
         else ImGui::TextUnformatted("拖动移动家具 · Shift 多选组合 · R 旋转 / Shift+R 微调");

@@ -47,7 +47,8 @@ namespace Narusaka
 
     bool BuildingEditor::supports(const Piccolo::GObject& object) const
     {
-        return !modelSource(object.getDefinition(), environment).empty();
+        return !modelSource(object.getDefinition(), environment).empty() || (!environment &&
+            (object.getName()=="KitayamaHousePlot" || object.getName().find("Interior")!=std::string::npos));
     }
 
     void BuildingEditor::setSceneContext(const std::string& url, bool busy)
@@ -75,19 +76,33 @@ namespace Narusaka
             m_status = "请先保存或重置草稿，再切换目标。";
             return;
         }
+        const auto id=fs::path(path).stem().stem().string();
+        if (!environment && (path=="rooms" || id=="KitayamaHousePlot" || id.find("Interior")!=std::string::npos))
+            return editLayout(path=="rooms"?"":id);
+        layoutMode=false;
         load(modelSource(path, environment));
+    }
+
+    void BuildingEditor::editLayout(const std::string& target)
+    {
+        rooms.open(target,m_scene);
+        layoutMode=m_focus=m_visible=true;
     }
 
     void BuildingEditor::openInstance(const std::string& path,const std::string& name)
     {
         if (dirty()) { focusDraft(); return; }
+        if (!environment && (path.empty() || name=="KitayamaHousePlot" || name.find("Interior")!=std::string::npos))
+            return editLayout(name);
         openAsset(path);
         if (m_group=="shops") instance=name+"Interior";
     }
 
     void BuildingEditor::focusDraft()
     {
-        m_focus = m_visible = m_discard = true;
+        m_focus = m_visible = true;
+        if (layoutMode) return rooms.focusDraft();
+        m_discard=true;
         m_status = environment ? "环境尚未保存。" : "建筑尚未保存。";
     }
 
@@ -187,12 +202,6 @@ namespace Narusaka
     void BuildingEditor::fields()
     {
         ImGui::TextWrapped("%s",m_scope.c_str());
-        if (openRoom && (m_group=="lots" || m_group=="shops"))
-        {
-            ImGui::BeginDisabled(dirty());
-            if (ImGui::Button("编辑室内布置")) openRoom(instance.empty()?m_source:instance);
-            ImGui::EndDisabled();
-        }
         if (m_group == "lots")
         {
             ImGui::AlignTextToFramePadding();
@@ -224,9 +233,10 @@ namespace Narusaka
             ImGui::PushID(key.c_str());
             if (field["integer"].bool_value())
             {
-                const int count = field["hi"].int_value() - field["lo"].int_value() + 1;
+                const int step = key=="width" || key=="depth" ? 2 : 1;
+                const int count = (field["hi"].int_value() - field["lo"].int_value())/step + 1;
                 const float width = (ImGui::GetContentRegionAvail().x - (count-1)*ImGui::GetStyle().ItemSpacing.x)/count;
-                for (int i=field["lo"].int_value(); i<=field["hi"].int_value(); ++i)
+                for (int i=field["lo"].int_value(); i<=field["hi"].int_value(); i+=step)
                 {
                     if (i!=field["lo"].int_value()) ImGui::SameLine();
                     if (i==value.int_value()) ImGui::PushStyleColor(ImGuiCol_Button,IM_COL32(39,122,119,255));
@@ -333,7 +343,30 @@ namespace Narusaka
         m_visible = keepOpen(m_visible);
         if (!m_visible && dirty()) focusDraft();
         bool published = false;
-        if (shown)
+        if (shown && !environment)
+        {
+            ImGui::BeginDisabled(dirty());
+            if (layoutMode)
+            {
+                if (ImGui::Button("建筑外观"))
+                {
+                    const auto& room=rooms.room();
+                    layoutMode=false;
+                    load(room.plot?m_source:room.source);
+                    if (m_group=="shops") instance=room.building;
+                }
+            }
+            else if (ImGui::Button("建造与装修"))
+                editLayout(m_group=="lots" || m_group=="shops" ? (instance.empty()?m_source:instance) : "");
+            ImGui::SameLine();
+            if (ImGui::Button("北山宅地")) editLayout("KitayamaHousePlot");
+            ImGui::SameLine();
+            if (ImGui::Button("南街宅地")) editLayout("SouthBlock3");
+            ImGui::EndDisabled();
+            ImGui::Separator();
+        }
+        if (shown && layoutMode) published=rooms.draw(m_visible);
+        else if (shown)
         {
             header();
             ImGui::Separator();

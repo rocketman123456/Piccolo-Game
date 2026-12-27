@@ -18,7 +18,7 @@ GOODS = ('果蔬','鲜鱼','面包','汽水','刨冰','牛奶')
 QUAY = (37,42,47,52,57,71,76)
 LABELS = dict(floors='楼层', width='面宽', depth='进深', storey='层高', panes='窗格', roofStyle='屋顶',
               wall='外墙', roof='屋面', trim='棚布', post='立柱', striped='条纹')
-RANGES = dict(floors=(1,5), width=(7.2,8.0), depth=(10.8,12.25), storey=(3.0,3.4), panes=(2,5))
+RANGES = dict(floors=(1,5), width=(6,8), depth=(10,12), storey=(3.0,3.4), panes=(2,5))
 CHOICES = dict(wall=('cream','chalk','mint','wood','cedar','stone','slate','clay'), roof=('tile','clay','slate','ink','red'),
                post=('beam','wood','cedar','steel'), trim=('redCloth','blueCloth','greenCloth','brownCloth','blackCloth'),
                roofStyle=('auto','flat','pitched'))
@@ -33,7 +33,7 @@ def fields(spec):
             continue
         field = dict(key=key,label=label)
         if key in RANGES:
-            field.update(lo=RANGES[key][0],hi=RANGES[key][1],integer=key in ('floors','panes'))
+            field.update(lo=RANGES[key][0],hi=RANGES[key][1],integer=key in ('floors','panes','width','depth'))
         elif key in CHOICES:
             field['options'] = [dict(value=c,label=TITLES[c],color=colors.get(VARIANTS.get(c,c))) for c in CHOICES[key]]
         yield field
@@ -46,7 +46,8 @@ def validate(spec, original, recipes):
         if key in RANGES:
             lo,hi=RANGES[key]
             if (type(value) not in (int,float) or not lo<=value<=hi or
-                    key in ('floors','panes') and type(value) is not int):
+                    key in ('floors','panes','width','depth') and type(value) is not int or
+                    key in ('width','depth') and value%2):
                 raise ValueError(f'{LABELS[key]}超出范围：{lo} – {hi}')
         elif key in CHOICES and value not in CHOICES[key] or key=='striped' and type(value) is not bool:
             raise ValueError('无效选项：'+key)
@@ -57,7 +58,8 @@ def validate(spec, original, recipes):
 def lots(layout):
     for side in ('north','south'):
         for i,row in enumerate(r for r in layout[side] if isinstance(r,dict)):
-            yield side.title()+'Block'+str(i),row
+            if row['x'] not in layout['plots'][side]:
+                yield side.title()+'Block'+str(i),row
 
 
 def targets(catalog, layout):
@@ -71,7 +73,7 @@ def targets(catalog, layout):
         side='北街' if model.startswith('North') else '南街'
         yield model,f'{side} · {row["x"]} / {spec["sign"] or "住宅"}', 'lots', model, spec, '仅此地块，保留招牌与室内业态'
     for i,spec in enumerate(catalog['shops']):
-        yield 'MarketShop'+str(i),'集市店铺 · '+SHOP_SIGNS[i], 'shops', i, spec, '共享店型 · 4 栋 / 6 × 10.8 米'
+        yield 'MarketShop'+str(i),'集市店铺 · '+SHOP_SIGNS[i], 'shops', i, spec, '共享店型 · 4 栋 / 6 × 10 米'
     for i,spec in enumerate(catalog['stalls']):
         yield 'MarketStall'+str(i),'集市摊位 · '+GOODS[i], 'stalls', i, spec, '共享摊型 · 6 摊，保留商品'
     for i,spec in enumerate(catalog['quay']):
@@ -215,7 +217,8 @@ def bake(project,stage,group,index,layout,config,roots,levels):
     tree_models=set()
     lights=[]
     if group=='environment':
-        models={model for model,_ in lots(layout)} if index=='StreetTree' else {index}
+        models={side.title()+'Block'+str(i) for side in ('north','south')
+                for i,_ in enumerate(row for row in layout[side] if isinstance(row,dict))} if index=='StreetTree' else {index}
     elif group in ('lots','buildings'):
         # Each tree belongs to the house on the left of the shared gap.
         by_lot={(model.split('Block')[0],row['x']):model for model,row in lots(layout)}
@@ -225,7 +228,7 @@ def bake(project,stage,group,index,layout,config,roots,levels):
             side=model.split('Block')[0]
             street=sorted(layout[side.lower()],key=lambda r:r['x'] if isinstance(r,dict) else r[1])
             pos=street.index(row)
-            if pos and isinstance(street[pos-1],dict):
+            if pos and isinstance(street[pos-1],dict) and (side,street[pos-1]['x']) in by_lot:
                 tree_models.add(by_lot[side,street[pos-1]['x']])
             models.update((model,side+'Interior'+str(row['x']),'NightWindows',
                            'NorthOrchard' if side=='North' else 'SouthMarket'))

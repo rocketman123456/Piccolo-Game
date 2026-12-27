@@ -30,7 +30,7 @@
           "sub_meshes":[
             {
               "material":"asset/objects/narusaka/paint.material.json",
-              "obj_file_ref":"asset/objects/narusaka/SouthInterior25.obj",
+              "obj_file_ref":"asset/objects/rooms/BuildStairs.obj",
               "transform":{
                 "position":{
                   "x":0,
@@ -66,17 +66,47 @@
                 "$typeName":"Box",
                 "$context":{
                   "half_extents":{
-                    "x":0.955,
-                    "y":0.565,
-                    "z":0.205
+                    "x":0.9,
+                    "y":3.4,
+                    "z":0.08
                   }
                 }
               },
               "local_transform":{
                 "position":{
-                  "x":23.52,
-                  "y":-9.61,
-                  "z":0.205
+                  "x":0,
+                  "y":0.037647058823529415,
+                  "z":1.4994117647058824
+                },
+                "rotation":{
+                  "w":0.9701425001453319,
+                  "x":0.242535625036333,
+                  "y":0,
+                  "z":0
+                },
+                "scale":{
+                  "x":1,
+                  "y":1,
+                  "z":1
+                }
+              }
+            },
+            {
+              "geometry":{
+                "$typeName":"Box",
+                "$context":{
+                  "half_extents":{
+                    "x":0.05,
+                    "y":3.0,
+                    "z":2.04
+                  }
+                }
+              },
+              "local_transform":{
+                "position":{
+                  "x":-0.95,
+                  "y":0,
+                  "z":2.04
                 },
                 "rotation":{
                   "w":1,
@@ -96,17 +126,17 @@
                 "$typeName":"Box",
                 "$context":{
                   "half_extents":{
-                    "x":0.805,
-                    "y":0.39,
-                    "z":0.58
+                    "x":0.05,
+                    "y":3.0,
+                    "z":2.04
                   }
                 }
               },
               "local_transform":{
                 "position":{
-                  "x":22.9,
-                  "y":-13.16,
-                  "z":0.58
+                  "x":0.95,
+                  "y":0,
+                  "z":2.04
                 },
                 "rotation":{
                   "w":1,

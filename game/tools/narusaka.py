@@ -12,6 +12,7 @@ from interiors import street_rooms, pendants
 from market_square import bake_market
 from prefabs import expand, instantiate
 from geometry import write_obj
+from buildings import plot_grid
 
 structures = sys.argv[1:2]==['--structures']
 root = (Path(sys.argv[2]) if structures else Path(__file__).resolve().parents[1]) / 'asset'
@@ -180,13 +181,13 @@ flush('QuayRoad')
 
 
 # A single mesh and collision shape are shared by all the sliding shop fronts.
-box(0,0,.325,2.08,.095,.65,'wood')
-glazing(0,0,1.505,2.08,1.71,.095,4,'wood')
+box(0,0,.325,2,.095,.65,'wood')
+glazing(0,0,1.505,2,1.71,.095,4,'wood')
 for side in [-1,1]:
     for z in [.69,1.44,2.23]:
-        box(0,side*.06,z,2.055,.032,.055,'cedar')
-    box(-.97,side*.074,1.1,.048,.055,.34,'brass')
-collider(0,0,1.18,2.08,.16,2.36)
+        box(0,side*.06,z,1.975,.032,.055,'cedar')
+    box(-.93,side*.074,1.1,.048,.055,.34,'brass')
+collider(0,0,1.18,2,.16,2.36)
 flush('SlidingDoor')
 
 def house(x,s,plan,wall,roof,sign):
@@ -198,7 +199,7 @@ def house(x,s,plan,wall,roof,sign):
     door='SlidingDoor'+('N' if s>0 else 'S')+str(x)
     instance(door,'SlidingDoor',transform(x,s*4.48,0))
     level['triggers'].append(dict(center=vec(x,s*4.48,0),radius=2.08,target=door,
-        offset=vec(2.14,0,0),duration=.52,prompt='Open  /  '+title,reverse_prompt='Close  /  '+title,
+        offset=vec(2,0,0),duration=.52,prompt='Open  /  '+title,reverse_prompt='Close  /  '+title,
         clearance=vec(3.55,.49,2.4),blocked_prompt='Step clear of the doorway'))
 
 for s in [-1,1]:
@@ -217,6 +218,16 @@ for s in [-1,1]:
         left,right=bounds[x]
         box((left+right)/2,s*(4.13+rear)/2,-.1575,right-left,rear-4.13,.225,'grass')
         collider(x,s*(4.13+FRONT+.02)/2,-.53,10,FRONT+.02-4.13,1)
+        if x in layout['plots'][side.lower()]:
+            box(x,s*9.75,-.07,9,11.2,.12,'stone')
+            collider(x,s*9.75,-.53,9,11.2,1)
+            navigation.append([x-4.5,min(s*15.35,s*4.15),x+4.5,max(s*15.35,s*4.15),0,0])
+            plot_grid(x,s*10,6,10)
+            tree_x,clearance=spaces[x]
+            street_tree(prefabs['environment']['StreetTree'],tree_x,s*5.7,random.uniform(.75,1.25),clearance=clearance)
+            flush(side+'Block'+str(block))
+            block+=1
+            continue
         gap=(10-plan.width)/2
         for edge in [-1,1]:
             a=x+edge*(5-gap/2)
@@ -393,7 +404,7 @@ def night_street():
         light(f'Street{x}',x,1.78,3.22,(680,403,178))
     for s,side in [(1,'north'),(-1,'south')]:
         for i,(kind,x,*style) in enumerate(layout[side]):
-            if kind=='lane':
+            if kind=='lane' or x in layout['plots'][side]:
                 continue
             sign = style[-1]
             key = f'{side}{i}'

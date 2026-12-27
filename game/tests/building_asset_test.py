@@ -35,15 +35,15 @@ class BuildingAssets(unittest.TestCase):
                 self.assertTrue(any(len(f)>=14 and f[4]>.9 for f in doc['faces']))
                 self.assertEqual(doc['floors'],doc['spec'].get('floors',0 if doc['group'] in ('stalls','quay') else 1))
         doc=self.open('preset:cottage')
-        for key,value in [('floors',0),('floors',6),('floors',True),('panes',2.5),('width',9),('storey',3.5),
-                          ('depth',10),('roof','bogus'),('sign','本屋')]:
+        for key,value in [('floors',0),('floors',6),('floors',True),('panes',2.5),('width',9),('width',7),
+                          ('depth',11),('width',7.2),('storey',3.5),('roof','bogus'),('sign','本屋')]:
             with self.assertRaises(ValueError): self.save(doc,**{key:value})
         for name in ('COTTAGE','../house','1house','a'*49):
             with self.assertRaises(ValueError): self.save(doc,name)
         with self.assertRaises(ValueError): self.save(self.open('MarketStall0'),striped=1)
 
     def test_preview_edits(self):
-        for name,changes in [('NorthBlock0',dict(wall='wood',panes=5,roofStyle='flat',depth=12.25)),
+        for name,changes in [('NorthBlock0',dict(wall='wood',panes=5,roofStyle='flat',depth=10)),
                              ('MarketShop0',dict(floors=5,storey=3.4,trim='blackCloth')),
                              ('MarketStall0',dict(striped=False,post='steel')),
                              ('Quay1',dict(striped=False,trim='blackCloth')),
@@ -92,7 +92,7 @@ class BuildingAssets(unittest.TestCase):
         level['triggers'].append(dict(target='Custom',prompt='Inspect'))
         target.write_bytes(encoded(level))
         lot=self.open('NorthBlock1')
-        saved=self.save(lot,'NarrowHouse',width=7.2,depth=10.8,floors=5,storey=3.4,panes=5,roofStyle='pitched')
+        saved=self.save(lot,'NarrowHouse',width=6,depth=10,floors=5,storey=3.4,panes=5,roofStyle='pitched')
         self.assertFalse(saved['reload'])
         self.assertEqual(json.loads(target.read_bytes()),level)
         with self.assertRaisesRegex(ValueError,'已变更'): self.save(lot,floors=2)

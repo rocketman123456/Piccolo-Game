@@ -9,7 +9,7 @@ DEFAULTS = dict(storey=3.2, panes=3, roofStyle='auto')
 def street_plan(spec):
     plan = Building(spec['width'],spec['depth'],spec['floors'],spec['storey'],
                     panes=spec['panes'],roof_style=spec['roofStyle'])
-    if not 7.2 <= plan.width <= 8 or not 10.8 <= plan.depth <= 12.25 or plan.storey < 3:
+    if plan.width not in (6,8) or plan.depth not in (10,12) or plan.storey < 3:
         raise ValueError('Building does not fit the street lot or room layout')
     return plan
 

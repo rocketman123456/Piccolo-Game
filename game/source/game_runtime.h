@@ -22,7 +22,7 @@ namespace Narusaka
         void attach(Piccolo::PiccoloEngine& engine, std::filesystem::path saveDirectory = {});
         void checkpoint();
         bool farmMenu() const { return m_farm && m_farm->modal(); }
-        bool ownsEscape() const { return farmMenu() || m_rooms.modal(); }
+        bool ownsEscape() const { return farmMenu() || m_rooms.modal() || talking() || (m_session && m_session->modal()) || overview(); }
         std::function<const RoomState*()> roomPreview;
         void subscribe(Listener listener) { m_listeners.push_back(std::move(listener)); }
         void afterWorldTick(const Piccolo::Level& level);
@@ -57,6 +57,13 @@ namespace Narusaka
         bool m_restore_capture {};
         Piccolo::UIDocument m_light, m_prompt;
         mutable Piccolo::UIDocument m_debug_ui;
+        enum class Target { World, Resident, Furniture, Shop, Plot, None };
+        Target m_selected = Target::None;
+        bool overview() const;
+        bool available(Target target) const;
+        Target interaction() const;
+        Target nextTarget(Target from) const;
+        std::string interactionHint() const;
         void handleKey(int key, int action);
         bool drawStory(float x, float y, float w, float h);
     };

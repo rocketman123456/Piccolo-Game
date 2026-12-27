@@ -4,7 +4,7 @@ import random
 from math import atan2, cos, hypot, sin, pi
 from pathlib import Path
 
-from buildings import sloped_panel
+from buildings import plot_grid, sloped_panel
 from character_asset import component, mesh, url
 from geometry import box, collider, face, faces, puff, rings, shapes, sway, transform, vec, write_obj
 from environment_models import emit
@@ -12,6 +12,7 @@ from level_bake import merge_level
 
 root = Path(__file__).resolve().parents[1] / 'asset'
 out = root / 'objects/narusaka'
+HOUSE_PLOT = (-14,6,6,10)
 
 
 def save(path, data):
@@ -145,7 +146,12 @@ def farm_models():
     box(0,-1,.025,.2,.06,.23,'brass')
     box(0,-1.04,0,.07,.03,.06,'ink')
     export('SaleLid')
-    for stage in ('Dry','Wet','SeedDry','SeedWet','SproutDry','SproutWet','Turnip','Carrot'):
+    crop_models()
+
+
+def crop_models(stages=('Dry','Wet','SeedDry','SeedWet','SproutDry','SproutWet','Turnip','Carrot',
+                       'Tomato','Corn','Cabbage','Pumpkin')):
+    for stage in stages:
         wet=stage.endswith('Wet')
         box(0,0,.013,1.96,1.96,.06,'hair' if wet else 'wood')
         for x in (-.64,0,.64):
@@ -153,6 +159,25 @@ def farm_models():
             for y in (-.55,0,.55):
                 if wet: box(x+.19,y,.087,.025,.18,.008,'glint')
                 if stage.startswith('Seed'): puff(x,y,.09,.08,.055,.04,'cream')
+                if stage=='Tomato':
+                    box(x,y,.31,.045,.045,.46,'pine')
+                    for s in (-1,1):
+                        puff(x+s*.115,y,.34+s*.065,.12,.12,.115,'red')
+                        puff(x+s*.105,y,.45+s*.065,.105,.075,.035,'leaf')
+                elif stage=='Corn':
+                    box(x,y,.42,.06,.06,.68,'pine')
+                    puff(x+.075,y,.58,.09,.09,.21,'gold')
+                    for s in (-1,1): puff(x+s*.085,y,.34,.10,.06,.22,'leaf')
+                elif stage=='Cabbage':
+                    puff(x,y,.245,.185,.185,.17,'lime')
+                    for i in range(5):
+                        a=2*pi*i/5
+                        puff(x+.135*cos(a),y+.135*sin(a),.17,.115,.115,.105,'leaf')
+                elif stage=='Pumpkin':
+                    for i in range(6):
+                        a=pi*i/3
+                        puff(x+.11*cos(a),y+.11*sin(a),.225,.135,.135,.14,'clay' if i%2 else 'gold')
+                    box(x,y,.37,.06,.06,.115,'pine')
                 if stage.startswith('Sprout') or stage in ('Turnip','Carrot'):
                     z=.12
                     if stage=='Turnip':
@@ -353,6 +378,8 @@ def surface():
             collider(x,y,2,.72,.72,4)
         for i in range(18):
             x,y=s*r.uniform(6,23),r.uniform(16,26)
+            if abs(x-HOUSE_PLOT[0])<HOUSE_PLOT[2]/2+1:
+                y=max(y,HOUSE_PLOT[1]+HOUSE_PLOT[3]+1)
             m.place('Cedar'+str(i%3),x,y)
             collider(x,y,2,.72,.72,4)
             puff(x,y,.15,.91,.8,.51,'grass')
@@ -383,7 +410,13 @@ def surface():
     m.hint(3.6,4.55,'[E]  打开售卖箱','kitayama.sale',1.75)
     m.place('PlotSoil',0,0,'KitayamaHeldTool')
     m.objects[-1]['instanced_components'][0]['$context']['transform']['position']['z']=-20
-    m.minimap(half,areas,[(0,17,'废神社'),(-13,-8,'西荒地'),(13,-8,'东荒地'),
+    # Mark the grass below finished floor level. Leave the farm and the forest intact.
+    x,y,w,d=HOUSE_PLOT
+    plot_grid(0,d/2,w,d)
+    export('HousePlot')
+    m.place('HousePlot',x,y,'KitayamaHousePlot')
+    areas.append(('home',x-w/2,y,x+w/2,y+d))
+    m.minimap(half,areas,[(x,y+d/2,'自建宅地'),(0,17,'废神社'),(-13,-8,'西荒地'),(13,-8,'东荒地'),
                           (12,14,'旧路'),(-6,6,'工具架'),(0,-24,'南出口')])
     m.finish(15.6,(-7,-28,20),(0,-1,0))
 

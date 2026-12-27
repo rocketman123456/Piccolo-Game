@@ -12,7 +12,7 @@ namespace Narusaka
         std::set<std::string> ids;
         error="物品表缺少内置物品";
         if (data.array_items().size()<std::size(icons)) return false;
-        constexpr int types[]={0,0,0,0,1,1,2,2,3,3,4,5};
+        constexpr int types[]={0,0,0,0,1,1,2,2,3,3,4,5,1,1,1,1,2,2,2,2};
         for (const auto& row:data.array_items())
         {
             const auto i=parsed.size();
@@ -41,9 +41,9 @@ namespace Narusaka
             if (!number("limit",d.limit,1,tool || d.category=="equipment" ? 1 : 999) ||
                 !number("price",d.price,0,tool || seed ? 0 : 100000) || !number("grant",d.grant,0,999) ||
                 !number("durability",d.durability,tool?1:0,tool?9999:0)) return false;
-            error=d.id+"：种子只能关联白萝卜或胡萝卜，其他物品不能关联作物";
+            error=d.id+"：种子必须关联可种植的作物，其他物品不能关联作物";
             if ((row.object_items().count("crop") && !row["crop"].is_string()) ||
-                (seed ? d.crop!="turnip" && d.crop!="carrot" : !d.crop.empty())) return false;
+                (seed ? !cropFor(d.crop) : !d.crop.empty())) return false;
             parsed.push_back(std::move(d));
         }
         result=std::move(parsed);

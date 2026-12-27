@@ -15,7 +15,7 @@ namespace Narusaka
 {
     using namespace Piccolo;
 
-    class GameUI final : public WindowUI
+    class GameUI : public WindowUI
     {
     public:
         GameRuntime game;

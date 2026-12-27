@@ -1,12 +1,12 @@
 {
   "panels": [
-    {"label": "毛色", "fields": [
+    {"label": "Coat", "fields": [
       ["segments", "花纹", "pattern"],
       ["color", "主色", "coat"],
       ["color", "花色", "marking"],
       ["note", "花纹用花色绘制：白袜染胸口、口鼻和四肢；斑块再加身侧和背上的色块。"]
     ]},
-    {"label": "体态", "fields": [
+    {"label": "Build", "fields": [
       ["choice", "物种", "species"],
       ["choice", "耳朵", "ears"],
       ["choice", "尾巴", "tail"],

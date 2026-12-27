@@ -125,7 +125,7 @@ namespace Narusaka
             auto copy=items[selected]; copy.id+="_copy"; copy.name+="副本";
             items.push_back(std::move(copy)); selected=int(items.size())-1; modified=true;
         }
-        if (selected>Soup)
+        if (selected>=int(std::size(icons)))
         {
             ImGui::SameLine();
             if (ImGui::Button("删除")) { items.erase(items.begin()+selected); --selected; modified=true; }
@@ -163,14 +163,14 @@ namespace Narusaka
             char buf[1024]; std::snprintf(buf,sizeof(buf),"%s",value.c_str());
             if (ImGui::InputText(label,buf,sizeof(buf))) { value=buf; modified=true; }
         };
-        if (selected>Soup) text("物品 ID",d.id);
+        if (selected>=int(std::size(icons))) text("物品 ID",d.id);
         text("名称",d.name); text("说明",d.description);
         if (ImGui::BeginCombo("图标",d.icon.c_str()))
         {
             for (auto icon:icons) if (ImGui::Selectable(icon,d.icon==icon)) { d.icon=icon; modified=true; }
             ImGui::EndCombo();
         }
-        if (selected>Soup && ImGui::BeginCombo("分类",d.category.c_str()))
+        if (selected>=int(std::size(icons)) && ImGui::BeginCombo("分类",d.category.c_str()))
         {
             for (int i=1;i<=3;++i) if (ImGui::Selectable(categoryNames[i],d.category==categories[i]))
             {
@@ -182,7 +182,9 @@ namespace Narusaka
         }
         if (d.category=="seed" && ImGui::BeginCombo("作物",d.crop.c_str()))
         {
-            for (int i:{Turnip,Carrot}) if (ImGui::Selectable(items[i].name.c_str(),d.crop==items[i].id)) { d.crop=items[i].id; modified=true; }
+            for (const auto& c:crops)
+                if (ImGui::Selectable(items[c.produce].name.c_str(),d.crop==items[c.produce].id))
+                { d.crop=items[c.produce].id; modified=true; }
             ImGui::EndCombo();
         }
         modified|=ImGui::InputInt("堆叠上限",&d.limit);

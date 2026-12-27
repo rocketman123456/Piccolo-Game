@@ -8,7 +8,16 @@
 namespace Piccolo { class StoryRuntime; }
 namespace Narusaka
 {
-    enum Item : int { Hoe,Axe,Pick,Can,TurnipSeed,CarrotSeed,Turnip,Carrot,Wood,Stone,Apron,Soup,Empty=-1 };
+    enum Item : int { Hoe,Axe,Pick,Can,TurnipSeed,CarrotSeed,Turnip,Carrot,Wood,Stone,Apron,Soup,
+                      TomatoSeed,CornSeed,CabbageSeed,PumpkinSeed,Tomato,Corn,Cabbage,Pumpkin,Empty=-1 };
+    struct CropSpec { Item produce,seed; int refill; float seconds; const char* model; };
+    inline constexpr CropSpec crops[]={
+        {Turnip,TurnipSeed,8,5,"FarmTurnip"},{Carrot,CarrotSeed,6,8,"FarmCarrot"},
+        {Tomato,TomatoSeed,4,6,"FarmTomato"},
+        {Corn,CornSeed,4,10,"FarmCorn"},
+        {Cabbage,CabbageSeed,4,7,"FarmCabbage"},
+        {Pumpkin,PumpkinSeed,4,12,"FarmPumpkin"}
+    };
     struct ItemDef
     {
         std::string id,name,category,description,icon;

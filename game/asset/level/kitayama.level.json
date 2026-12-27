@@ -10941,7 +10941,7 @@
             "transform":{
               "position":{
                 "x":-12.019689749739758,
-                "y":16.427640447709386,
+                "y":17,
                 "z":0
               },
               "rotation":{
@@ -16127,6 +16127,35 @@
           }
         }
       ]
+    },
+    {
+      "name":"KitayamaHousePlot",
+      "definition":"asset/objects/narusaka/KitayamaHousePlot.object.json",
+      "instanced_components":[
+        {
+          "$typeName":"TransformComponent",
+          "$context":{
+            "transform":{
+              "position":{
+                "x":-14,
+                "y":6,
+                "z":0
+              },
+              "rotation":{
+                "w":1,
+                "x":0,
+                "y":0,
+                "z":0
+              },
+              "scale":{
+                "x":1,
+                "y":1,
+                "z":1
+              }
+            }
+          }
+        }
+      ]
     }
   ],
   "triggers":[
@@ -16767,7 +16796,8 @@
     "KitayamaUmbrellas",
     "KitayamaSaleBox",
     "KitayamaSaleLid",
-    "KitayamaHeldTool"
+    "KitayamaHeldTool",
+    "KitayamaHousePlot"
   ],
   "generated_triggers":[
     {

@@ -29,7 +29,7 @@ namespace Piccolo
             fonts->AddFontDefault(&fallback);
         }
 
-        // The packaged Noto Sans SC subset covers GB2312 level 1 and the game's dialogue.
+        // The packaged Noto Sans SC Regular subset keeps all supported BMP characters.
         // Older asset directories may only have a system CJK font available.
         if (!load(config.getRootFolder() / "resource/NotoSansSC-Subset.ttf"))
         {

@@ -2,7 +2,8 @@ add_library(GameRuntime STATIC source/game_runtime.cpp source/farm.cpp source/fa
                                source/inventory.cpp source/item_catalog.cpp source/farm_inventory.cpp source/farm_save.cpp
                                source/story_session.cpp source/story_hud.cpp source/appearance_watch.cpp source/resident_route.cpp
                                source/room.cpp source/room_placement.cpp source/room_templates.cpp source/room_runtime.cpp
-                               source/room_interaction.cpp source/room_panel.cpp source/room_actor.cpp)
+                               source/room_interaction.cpp source/room_decor.cpp source/room_actor.cpp
+                               source/house.cpp source/house_panel.cpp)
 target_include_directories(GameRuntime PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/source")
 target_link_libraries(GameRuntime PUBLIC PiccoloRuntime)
 
@@ -20,7 +21,7 @@ set_target_properties(Narusaka PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<1:${BINARY
 target_compile_definitions(PiccoloEditor PRIVATE PICCOLO_GAME_RUNTIME PICCOLO_GAME_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}")
 add_library(GameAssetEditors STATIC source/editor_job.cpp source/mesh_preview.cpp
             source/person_editor.cpp source/person_fields.cpp source/person_preview.cpp
-            source/building_editor.cpp source/building_preview.cpp source/item_editor.cpp source/room_editor.cpp)
+            source/building_editor.cpp source/building_preview.cpp source/item_editor.cpp source/room_editor.cpp source/room_panel.cpp)
 target_link_libraries(GameAssetEditors PUBLIC GameRuntime)
 target_include_directories(GameAssetEditors PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/source")
 target_link_libraries(PiccoloEditor GameRuntime GameAssetEditors)

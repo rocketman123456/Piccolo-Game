@@ -42,6 +42,11 @@ namespace Narusaka
 
     bool StorySession::key(int key)
     {
+        if (key == GLFW_KEY_ESCAPE)
+        {
+            if (m_journal) key = GLFW_KEY_J;
+            else if (m_shopping) key = GLFW_KEY_BACKSPACE;
+        }
         if (m_resume)
         {
             if (key == GLFW_KEY_ENTER || key == GLFW_KEY_F8) m_request = Request::Resume;
@@ -108,7 +113,7 @@ namespace Narusaka
             return true;
         }
         if (m_journal) return true;
-        if (m_demo.story().timeline().active() && key != GLFW_KEY_BACKSPACE && key != GLFW_KEY_T && key != GLFW_KEY_ENTER)
+        if (m_demo.story().timeline().active() && key != GLFW_KEY_BACKSPACE && key != GLFW_KEY_ESCAPE && key != GLFW_KEY_T && key != GLFW_KEY_ENTER)
             return true;
         if (key == GLFW_KEY_M && !talking()) m_demo.toggleMap();
         return false;

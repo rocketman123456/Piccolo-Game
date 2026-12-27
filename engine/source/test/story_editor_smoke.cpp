@@ -274,8 +274,8 @@ int main()
     panel.open(url, StoryEditor::Workspace::Resources);
     frame();
     auto* resources = find("Story Resources");
-    for (const auto& [label, target] : {std::pair {"生活编排", "/生活详情"}, {"资源引用", "/引用详情"},
-                                        {"数据与界面", "/数据详情"}})
+    for (const auto& [label, target] : {std::pair {"Routines", "/生活详情"}, {"References", "/引用详情"},
+                                        {"Data & UI", "/数据详情"}})
     {
         press(resources->GetID(label));
         frame();
@@ -292,7 +292,7 @@ int main()
     frame();
     find("/数据详情");
     find("/剧情详情");
-    press(studio->GetID("角色日历"));
+    press(studio->GetID("Calendar"));
     frame();
     auto* calendar = find("/人物日程详情");
     auto* shifts = find("/时段导航");
@@ -313,15 +313,15 @@ int main()
         frame();
         ImGui::ClearActiveID();
     };
-    tab("地点与行为");
+    tab("Activities");
     edit(1, "地点名称", "唱片店");
-    tab("特殊剧情");
+    tab("Events");
     const int event = 3;
     press(ImHashStr("交谈时触发特殊剧情",0,ImHashData(&event,sizeof(event),row)));
     frame();
     press(studio->GetID("保存并发布"));
     require(panel.modified(), "Published incomplete calendar event");
-    press(studio->GetID("首页"));
+    press(studio->GetID("Home"));
     frame();
     auto* issues = find("/错误列表");
     press(ImHashStr("定位", 0, ImHashData(&zero, sizeof(zero), issues->ID)));
@@ -335,7 +335,7 @@ int main()
     frame();
     panel.open(url, StoryEditor::Workspace::Resources);
     frame();
-    press(resources->GetID("演出时间轴"));
+    press(resources->GetID("Timeline"));
     frame();
     auto* track = find("/演出详情");
     press(track->GetID("新演出 ID"));

@@ -33,11 +33,15 @@ namespace Narusaka
             return palette!=variants.end() && palette->second.count(base) ? palette->second.at(base) : base;
         };
         const float side=r.stairs ? -r.stairs : -1;
-        const float edge=r.w/2-.32f;
+        const float edge=r.w/2-r.shell.wall-.14f;
         auto put=[&](const std::string& base,float x,float y,float angle=0,std::string parent={}) -> std::string {
             const auto id=type(base);
             if (!furniture.count(id)) return {};
             Piece p {"p"+std::to_string(out.pieces.size()+1),id,std::move(parent),x,y,angle};
+            const bool wall=furniture.at(id).mount=="wall";
+            if (wall) p.wallHeight=r.hang(p.wallHeight,furniture.at(id).h,2);
+            if (!wall || std::abs(angle)!=90) p.x=Room::snap(x,2);
+            if (!wall || std::abs(angle)==90) p.y=Room::snap(y,2);
             out.pieces.push_back(p);
             if (!validate(r,out).empty()) {out.pieces.pop_back(); return {};}
             return p.id;
@@ -45,7 +49,7 @@ namespace Narusaka
         auto row=[&](const std::string& base,float y,const std::string& top="",float margin=.08f) {
             if (!furniture.count(type(base))) return;
             const auto& f=furniture.at(type(base));
-            const float x=side*(edge-f.d/2-margin);
+            const float x=side*((f.mount=="wall"?r.w/2-r.shell.wall-.01f:edge-margin)-f.d/2);
             auto id=put(base,x,y,-side*90);
             if (id.empty()) return;
             if (!top.empty() && f.surface>0) put(top,0,0,0,id);
@@ -99,7 +103,11 @@ namespace Narusaka
         }
         put("plant",side*(edge-.4f),1.82f);
         put("lamp",side*(edge-.38f),r.d-.75f);
-        if (furniture.count(type("clock"))) put("clock",side*(edge-1.4f),r.d-.2f-furniture.at(type("clock")).d/2);
+        if (furniture.count(type("clock")))
+        {
+            const float y=r.d-r.shell.wall-.01f-furniture.at(type("clock")).d/2;
+            if (put("clock",side*(edge-1.4f),y).empty()) put("clock",0,y);
+        }
         if (!put("pendant",side*.7f,mid).empty()) out.pieces.back().on=true;
         return out;
     }

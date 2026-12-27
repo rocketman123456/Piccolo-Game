@@ -168,6 +168,13 @@ namespace Piccolo
         return true;
     }
 
+    float MeshComponent::skinHeightScale() const
+    {
+        if (!m_parts || m_parts->empty()) return 1.f;
+        const auto& m=m_parts->front().m_transform_desc.m_transform_matrix;
+        return Vector3(m[0][2],m[1][2],m[2][2]).length();
+    }
+
     // Runtime presentation only. Do not turn a shared appearance into a serialized scene override.
     void MeshComponent::setSkin(const SubMeshRes& skin)
     {

@@ -7,12 +7,11 @@
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/physics/physics_scene.h"
 #include <algorithm>
+#include <cmath>
 
 namespace Piccolo
 {
-    // Cosine of the steepest slope still treated as floor. ~26 degrees at 0.9: anything
-    // steeper is a wall to slide along, not ground to walk on.
-    static constexpr float walkable_normal_z = .9f;
+    static const float walkable_normal_z = 1.f / std::sqrt(1.f + CharacterController::maxGrade * CharacterController::maxGrade);
 
     CharacterController::CharacterController(const Capsule& capsule, float ground_clearance) :
         m_ground_clearance(ground_clearance)
@@ -65,9 +64,14 @@ namespace Piccolo
     {
         // Probe from slightly above the resolved foot, never from above a low wall.
         const float lift = m_ground_clearance + .01f;
+        const float radius = m_rigidbody_shape.m_type == RigidBodyShapeType::capsule ?
+                                 static_cast<const Capsule*>(m_rigidbody_shape.m_geometry.getPtr())->m_radius : 0.f;
+        const auto support = [&](float normal_z) {
+            return std::max(m_ground_clearance, (radius + .002f) / normal_z - radius);
+        };
         std::vector<PhysicsHitInfo> hits;
         if (!scene.raycast(position + Vector3::UNIT_Z * lift, -Vector3::UNIT_Z,
-                           lift + m_ground_clearance + descent + .002f, hits))
+                           lift + support(walkable_normal_z) + descent + .002f, hits))
             return false;
         // At a shared edge Jolt can report the side of one box before the top of its neighbour.
         // Consider only coincident hits, never ground underneath a blocking surface.
@@ -79,8 +83,11 @@ namespace Piccolo
                 break;
             if (hit.hit_normal.z >= walkable_normal_z)
             {
-                // Land with the full clearance preserved, not flush against the floor.
-                position.z = hit.hit_position.z + m_ground_clearance;
+                // A vertical foot ray alone sinks the lower hemisphere into steep ramps.
+                // Keep its centre at least one radius from the plane, including at the crest.
+                const float foot = hit.hit_position.z + support(hit.hit_normal.z);
+                if (descent == 0.f && position.z > foot + .002f) return false;
+                position.z = foot;
                 return true;
             }
         }

@@ -1,5 +1,4 @@
 #include "room_editor.h"
-#include "runtime/function/framework/object/object.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/resource/config_manager/config_manager.h"
 #include <imgui.h>
@@ -8,10 +7,6 @@
 namespace Narusaka
 {
     namespace fs=std::filesystem;
-    bool RoomEditor::supports(const Piccolo::GObject& object) const
-    {
-        return object.getName().find("Interior")!=std::string::npos;
-    }
     bool RoomEditor::dirty() const
     {
         return draft.room.editable!=original.room.editable || draft.room.preset!=original.room.preset ||
@@ -25,22 +20,14 @@ namespace Narusaka
         status.clear();
         discard=false;
     }
-    void RoomEditor::openAsset(const std::string& path)
+    void RoomEditor::open(const std::string& building,const std::string& scene)
     {
-        auto id=fs::path(path).stem();
-        if (id.extension()==".object") id=id.stem();
-        openInstance({},id.string());
-    }
-    void RoomEditor::openInstance(const std::string&,const std::string& building)
-    {
-        if (dirty()) { focusDraft(); return; }
-        m_visible=activate=true;
         if (!catalog.load(assets)) { original=draft={}; status="无法加载房间目录"; return; }
-        const bool market=scene.find("market")!=std::string::npos;
+        const auto active=scene.find("market")!=std::string::npos?"market":scene.find("kitayama")!=std::string::npos?"kitayama":"street";
         for (const auto& room : catalog.rooms)
-            if (room.building==building || room.id==building || (!building.empty() && room.source==building) || (building.empty() && (room.scene=="market")==market))
+            if (room.building==building || room.id==building || (!building.empty() && room.source==building) || (building.empty() && room.scene==active))
             { choose(room); return; }
-        choose(catalog.rooms.front());
+        original=draft={}; status="没有匹配的房屋："+building;
     }
     bool RoomEditor::publish(bool asTemplate)
     {
@@ -69,17 +56,10 @@ namespace Narusaka
         }
         return true;
     }
-    bool RoomEditor::draw(unsigned dock)
+    bool RoomEditor::draw(bool& visible)
     {
-        if (!m_visible || !dock) return false;
-        ImGui::SetNextWindowDockID(dock,ImGuiCond_FirstUseEver);
-        if (activate) { ImGui::SetNextWindowFocus(); activate=false; }
-        const bool shown=ImGui::Begin(title(),&m_visible,dirty()?ImGuiWindowFlags_UnsavedDocument:0);
-        focus=ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
-        m_visible=keepOpen(m_visible);
-        if (!m_visible && dirty()) focusDraft();
         bool published=false;
-        if (shown && previewReady())
+        if (previewReady())
         {
             ImGui::BeginDisabled(dirty());
             ImGui::SetNextItemWidth(275);
@@ -87,7 +67,8 @@ namespace Narusaka
             {
                 for (const auto& room : catalog.rooms)
                 {
-                    const std::string label=(room.scene=="market" ? "集市 · " : "港口 · ")+room.building+" · "+std::to_string(room.floor)+" 层##"+room.id;
+                    const std::string label=room.plot?(room.scene=="kitayama"?"北山神社西侧 · 自建宅地##":"南街 · 自建宅地##")+room.id:
+                        (room.scene=="market" ? "集市 · " : "港口 · ")+room.building+" · "+std::to_string(room.floor)+" 层##"+room.id;
                     if (ImGui::Selectable(label.c_str(),room.id==draft.room.id)) choose(room);
                 }
                 ImGui::EndCombo();
@@ -97,21 +78,23 @@ namespace Narusaka
             if (ImGui::Button("还原")) { draft=original; panel.reset(); status.clear(); discard=false; }
             if (discard)
             {
-                if (ImGui::Button("放弃草稿并关闭")) { draft=original; discard=m_visible=false; }
+                if (ImGui::Button("放弃草稿并关闭")) { draft=original; discard=visible=false; }
                 ImGui::SameLine();
                 if (ImGui::Button("继续编辑")) discard=false;
             }
-            ImGui::SetNextItemWidth(200);
-            ImGui::InputTextWithHint("##template","模板名称",name,sizeof(name));
-            ImGui::SameLine();
-            if (ImGui::Button("另存模板")) publish(true);
+            if (!draft.room.plot)
+            {
+                ImGui::SetNextItemWidth(200);
+                ImGui::InputTextWithHint("##template","模板名称",name,sizeof(name));
+                ImGui::SameLine();
+                if (ImGui::Button("另存模板")) publish(true);
+            }
             if (dirty()) { ImGui::SameLine(); ImGui::TextUnformatted(playDraft()?"试玩使用草稿":"草稿无效，试玩使用已发布版本"); }
             if (!status.empty()) ImGui::TextWrapped("%s",status.c_str());
             ImGui::Separator();
-            if (panel.draw(catalog,draft,true)) published=publish(false);
+            if (panel.draw(catalog,draft)) published=publish(false);
         }
-        else if (shown) ImGui::TextUnformatted(status.c_str());
-        ImGui::End();
+        else ImGui::TextUnformatted(status.c_str());
         return published;
     }
 }

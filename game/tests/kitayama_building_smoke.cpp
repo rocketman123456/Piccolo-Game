@@ -1,4 +1,6 @@
 #include "test_world.h"
+#include "room_runtime.h"
+#include "runtime/function/framework/component/transform/transform_component.h"
 #include "runtime/function/audio/audio_system.h"
 #include "runtime/function/framework/component/audio/audio_source_component.h"
 #include "runtime/function/framework/component/lua/game_state.h"
@@ -240,6 +242,33 @@ int main(int argc, char** argv)
             inventory.at("turnip_seed").int_value()!=6) throw std::runtime_error("Backup lost inventory, equipment or money");
         recovered.detach();
         fs::remove_all(saves);
+        for (const auto* id : {"tomato","corn","cabbage","pumpkin"})
+        {
+            Narusaka::StreetDemo season(*world.level,world.level->getStoryUrl(),1996);
+            auto& crops=season.story();
+            const std::string seed=std::string(id)+"_seed";
+            if (!crops.exchange({{seed,1}})) throw std::runtime_error(seed);
+            Narusaka::Farm planting(saves);
+            planting.bind(*world.level,crops);
+            auto interact=[&](Narusaka::Farm& f,int frames) {
+                f.key(GLFW_KEY_E);
+                for (int i=0;i<frames;++i) f.tick(*world.level,.1f);
+            };
+            planting.key(GLFW_KEY_7);
+            interact(planting,10);
+            interact(planting,10);
+            interact(planting,10);
+            planting.detach();
+            Narusaka::Farm harvest(saves);
+            harvest.bind(*world.level,crops);
+            for (int i=0;i<125;++i) harvest.tick(*world.level,.1f);
+            interact(harvest,125);
+            interact(harvest,10);
+            if (!crops.items().count(id) || crops.items().at(id).int_value()!=1)
+                throw std::runtime_error(std::string("Crop lost after reload: ")+id);
+            harvest.detach();
+            fs::remove_all(saves);
+        }
         ctx.m_window_system.reset();
         world.player->setPosition({0,-7,0});
     }
@@ -336,6 +365,35 @@ int main(int argc, char** argv)
                 throw std::runtime_error(level->getLevelResUrl()+" blocked: "+std::to_string(p.y)+", "+std::to_string(p.z));
         }
         std::cout << level->getLevelResUrl() << ": walked from spawn into hall and back outside\n";
+        if (!inner)
+        {
+            Narusaka::RoomCatalog catalog;
+            if (!catalog.load(ctx.m_asset_manager->getFullPath("asset"))) throw std::runtime_error("Missing rooms");
+            const auto lot=std::find_if(catalog.rooms.begin(),catalog.rooms.end(),[](const auto& r){return r.plot && r.scene=="kitayama";});
+            if (lot==catalog.rooms.end() || lot->x+lot->w/2>=0 || lot->y<=4) throw std::runtime_error("Missing western plot");
+            Narusaka::RoomState house{*lot,Narusaka::housePlan(*lot,true)};
+            Narusaka::RoomRuntime runtime;
+            if (!runtime.bind(level,{},&house)) throw std::runtime_error("House preview failed");
+            const Vector3 foot(lot->x,lot->y-.55f,0);
+            player->setPosition(foot);
+            player->getObject().lock()->tryGetComponent(TransformComponent)->setPosition(foot);
+            motor->resetMotion(foot);
+            tick();
+            auto walk=[&](int key,float target,float height){
+                const bool lateral=key==GLFW_KEY_A || key==GLFW_KEY_D;
+                auto distance=[&]{const auto p=player->getPosition();return std::abs(target-(lateral?p.x:p.y));};
+                ctx.m_input_system->onKey(key,0,GLFW_PRESS,0);
+                for (int i=0;i<260 && distance()>.19f;++i) tick();
+                ctx.m_input_system->onKey(key,0,GLFW_RELEASE,0);
+                for (int i=0;i<12;++i) tick();
+                const auto p=player->getPosition();
+                if (!motor->isGrounded() || distance()>.16f || std::abs(p.z-height)>.05f)
+                    throw std::runtime_error("House walk blocked: "+std::to_string(p.x)+", "+std::to_string(p.y)+", "+std::to_string(p.z));
+            };
+            walk(GLFW_KEY_W,lot->y+1,0);walk(GLFW_KEY_D,lot->x+2,0);walk(GLFW_KEY_W,lot->y+9,lot->height);
+            walk(GLFW_KEY_S,lot->y+1,0);walk(GLFW_KEY_A,lot->x,0);walk(GLFW_KEY_S,foot.y,0);
+            runtime.detach();
+        }
     }
 
     namespace fs = std::filesystem;

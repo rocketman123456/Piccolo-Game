@@ -1,5 +1,6 @@
 #pragma once
-#include "room_panel.h"
+#include "room_decor.h"
+#include "runtime/function/ui/ui_document.h"
 #include "runtime/function/framework/object/object_id_allocator.h"
 #include <memory>
 #include "runtime/core/math/vector3.h"
@@ -17,15 +18,26 @@ namespace Narusaka
         void tick(float dt);
         bool key(int key);
         bool modal() const {return editing || usingPiece;}
+        bool decorating() const {return editing && !decor.browsing();}
+        bool editable() const {return current!=SIZE_MAX && rooms[current].room.editable;}
+        bool hasTarget() const {return target!=SIZE_MAX;}
+        bool multipleTargets() const {return reachable.size()>1;}
+        bool cycleTarget();
+        std::string targetHint() const;
         bool draw(float x,float y,float width,float height);
         const std::vector<RoomState>& states() const {return rooms;}
     private:
         using Objects=std::vector<Piccolo::GObjectID>;
         bool build(Piccolo::Level&,const RoomState&,Objects&);
         bool apply(RoomState next);
+        void showDraft();
+        void clearDraft();
         void close();
         void interact();
-        void actions();
+        std::vector<RoomPose> occupants() const;
+        void prepareActions();
+        void activate();
+        void select(int direction);
         void notify(std::string text);
         RoomCatalog catalog;
         std::vector<RoomState> rooms;
@@ -37,7 +49,14 @@ namespace Narusaka
         StreetDemo* actors=nullptr;
         std::filesystem::path folder;
         RoomState draft;
-        RoomPanel panel;
+        Objects staged;
+        bool staging=false;
+        Piccolo::Vector3 entry,pickup;
+        RoomDecor decor;
+        Piccolo::UIDocument strip,toast;
+        struct Option { std::string text, id; bool deposit=false; };
+        std::vector<Option> options;
+        int selected=0;
         size_t current=SIZE_MAX,target=SIZE_MAX;
         std::vector<size_t> reachable;
         bool manualTarget=false;

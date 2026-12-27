@@ -35,15 +35,116 @@ namespace Narusaka
             m_session->checkpoint(*level);
     }
 
+    bool GameRuntime::overview() const
+    {
+        if (m_session) return m_session->demo().map().overview();
+        return m_exploration ? m_exploration->map().overview() : m_map && m_map->overview();
+    }
+
+    bool GameRuntime::available(Target target) const
+    {
+        switch (target)
+        {
+            case Target::World:
+                if (auto level=m_level.lock()) return !level->getInteractionPrompt().empty();
+                return false;
+            case Target::Resident:
+                return m_session ? !m_session->demo().nearby().empty() : m_exploration && !m_exploration->nearby().empty();
+            case Target::Furniture: return m_rooms.hasTarget();
+            case Target::Shop: return m_session && !m_session->shop().empty();
+            case Target::Plot: return m_farming && m_farm->hasTarget();
+            default: return false;
+        }
+    }
+
+    GameRuntime::Target GameRuntime::nextTarget(Target from) const
+    {
+        const int count=int(Target::None);
+        const int first=from==Target::None ? 0 : int(from)+1;
+        for (int i=0; i<count; ++i)
+        {
+            const auto candidate=Target((first+i)%count);
+            if (available(candidate)) return candidate;
+        }
+        return Target::None;
+    }
+
+    GameRuntime::Target GameRuntime::interaction() const
+    {
+        return available(m_selected) ? m_selected : nextTarget(Target::None);
+    }
+
+    std::string GameRuntime::interactionHint() const
+    {
+        const auto target=interaction();
+        std::string hint;
+        const auto* demo=m_session ? &m_session->demo() : m_exploration.get();
+        if (target==Target::World)
+        {
+            hint=m_level.lock()->getInteractionPrompt();
+            if (hint.rfind("[E]",0)!=0) hint="[E] "+hint;
+        }
+        if (target==Target::Resident)
+        {
+            const auto& id=demo->nearby();
+            const auto& data=demo->story().definition();
+            const auto& profile=data["profiles"][id]["label"].string_value();
+            const auto& name=profile.empty() ? data["residents"][id]["label"].string_value() : profile;
+            hint="[E] 交谈 · "+(name.empty() ? id : name);
+        }
+        if (target==Target::Shop)
+        {
+            const auto& shop=demo->story().definition()["shops"][m_session->shop()];
+            hint="[E] 购物 · "+shop["label"].string_value();
+            if (!demo->story().shopOpen(m_session->shop()))
+                hint+="  "+shop["open"].string_value()+" - "+shop["close"].string_value();
+        }
+        if (target==Target::Furniture) hint=m_rooms.targetHint();
+        if (target==Target::Plot) hint=m_farm->plotHint();
+        if (target!=Target::None && (nextTarget(target)!=target || m_rooms.multipleTargets())) hint+="   [Tab] 切换";
+        if (m_rooms.editable()) hint+="   [H] 建造与布置   [I] 家具背包";
+        return hint;
+    }
+
     void GameRuntime::handleKey(int key, int action)
     {
-        if (!g_is_editor_mode && m_session && !m_session->modal() && action == GLFW_PRESS &&
+        if (!g_is_editor_mode && action==GLFW_PRESS && !m_rooms.modal() && !farmMenu())
+        {
+            auto& input=*g_runtime_global_context.m_input_system;
+            if (talking() || (m_session && m_session->modal()))
+            {
+                if (key==GLFW_KEY_E) { input.consumeInteraction(); key=GLFW_KEY_ENTER; }
+            }
+            else if (overview())
+            {
+                if (key==GLFW_KEY_ESCAPE) key=GLFW_KEY_M;
+                if (key==GLFW_KEY_H || key==GLFW_KEY_I || key==GLFW_KEY_TAB) return;
+                if (key==GLFW_KEY_E) { input.consumeInteraction(); return; }
+            }
+            else if (key==GLFW_KEY_B && m_rooms.editable() && !available(Target::Shop)) key=GLFW_KEY_I;
+            else if (!UIManager::capturesKeyboard() && (key==GLFW_KEY_E || key==GLFW_KEY_TAB))
+            {
+                const auto target=interaction();
+                if (key==GLFW_KEY_TAB)
+                {
+                    if (target!=Target::Furniture || !m_rooms.cycleTarget()) m_selected=nextTarget(target);
+                    return;
+                }
+                if (target==Target::World || target==Target::None) return;
+                input.consumeInteraction(); // The level must not also activate a door or script.
+                if (target==Target::Resident) key=GLFW_KEY_T;
+                if (target==Target::Shop) key=GLFW_KEY_B;
+            }
+        }
+        if (!g_is_editor_mode && ((m_session && !m_session->modal()) ||
+            (m_farming && !talking() && !m_farm->busy())) && action == GLFW_PRESS &&
             (m_rooms.modal() || !Piccolo::UIManager::capturesKeyboard()) && m_rooms.key(key))
         {
             m_action = StreetDemo::Action::None;
             auto& input = *g_runtime_global_context.m_input_system;
-            input.resetGameCommand();
-            input.setDialogueActive(m_rooms.modal() || m_session->modal());
+            if (m_rooms.decorating()) input.consumeInteraction();
+            else input.resetGameCommand();
+            input.setDialogueActive(m_rooms.modal() && !m_rooms.decorating());
             return;
         }
         if (action != GLFW_RELEASE && Piccolo::UIManager::capturesKeyboard()) return;
@@ -59,6 +160,11 @@ namespace Narusaka
                 return;
             }
             const auto dialogueKey = [&] {
+                if (key==GLFW_KEY_ESCAPE && talking())
+                {
+                    const auto& demo=m_session ? m_session->demo() : *m_exploration;
+                    key=demo.story().timeline().active() ? GLFW_KEY_BACKSPACE : GLFW_KEY_T;
+                }
                 if (key == GLFW_KEY_T) queueAction(Action::Talk);
                 if (key == GLFW_KEY_BACKSPACE) queueAction(Action::Skip);
                 if (key >= GLFW_KEY_1 && key <= GLFW_KEY_9)
@@ -139,6 +245,7 @@ namespace Narusaka
             if (m_playing != playing || m_level.lock() != level)
             {
                 m_last_event.reset();
+                m_selected = Target::None;
                 if (m_farming) m_farm->detach();
                 m_farming = false;
                 m_shrineMusic = {};
@@ -179,6 +286,8 @@ namespace Narusaka
                                 if (!m_farm) m_farm = std::make_unique<Farm>(directory);
                                 m_farm->bind(*level,*m_state);
                                 m_farming = true;
+                                if (m_rooms.bind(level,directory,roomPreview ? roomPreview() : nullptr))
+                                    m_rooms.attach(*m_exploration);
                                 m_shrineMusic.bind(*level, m_state->isNight());
                             }
                         }
@@ -234,32 +343,35 @@ namespace Narusaka
                             sky["mist"].is_number() ? float(sky["mist"].number_value()) : 1.f);
                     }
                     m_action = StreetDemo::Action::None;
-                    ctx.m_input_system->setDialogueActive(m_session->modal() || m_rooms.modal());
+                    ctx.m_input_system->setDialogueActive(m_session->modal() || (m_rooms.modal() && !m_rooms.decorating()));
                 }
                 if (m_exploration)
                 {
-                    if (!farmMenu()) m_exploration->tick(*level,dt,m_action);
+                    if (!farmMenu() && !m_rooms.modal()) m_exploration->tick(*level,dt,m_action);
                     if (m_farming)
                     {
                         if (!m_preview_hour)
                             g_runtime_global_context.m_render_system->setEnvironmentHour(float(m_state->hourOfDay()));
                         const bool night = m_preview_hour ? *m_preview_hour >= 18.5f || *m_preview_hour < 6.f : m_state->isNight();
                         m_shrineMusic.tick(night, dt);
+                        m_rooms.tick(dt);
                     }
-                    if (m_farming && !talking() && !m_exploration->map().overview())
+                    if (m_farming && !talking() && !m_rooms.modal() && !m_exploration->map().overview())
                         m_farm->tick(*level, std::clamp(dt,0.f,.1f));
                     m_action = StreetDemo::Action::None;
-                    g_runtime_global_context.m_input_system->setDialogueActive(talking() || (m_farming && m_farm->busy()));
+                    g_runtime_global_context.m_input_system->setDialogueActive(talking() || (m_farming && m_farm->busy()) ||
+                                                                              (m_rooms.modal() && !m_rooms.decorating()));
                 }
                 if (!m_session && !m_exploration && m_state && !m_state->timeline().active())
                     m_state->tick(std::clamp(dt,0.f,.1f));
                 if (m_map)
                     if (auto player = level->getCurrentActiveCharacter().lock())
                         m_map->track(player->getPosition(),player->getRotation()*Vector3::NEGATIVE_UNIT_Y,{},false);
+                if (!available(m_selected)) m_selected=Target::None;
                 afterWorldTick(*level);
             }
             auto& window = *g_runtime_global_context.m_window_system;
-            const bool modal = playing && (m_rooms.modal() || (m_session ? m_session->modal() : talking()));
+            const bool modal = playing && ((m_rooms.modal() && !m_rooms.decorating()) || (m_session ? m_session->modal() : talking()));
             if (modal && window.getFocusMode())
             {
                 m_restore_capture = true;
@@ -302,22 +414,28 @@ namespace Narusaka
         };
         button(ImGuiKey_GamepadDpadUp,GLFW_KEY_UP);
         button(ImGuiKey_GamepadDpadDown,GLFW_KEY_DOWN);
-        button(ImGuiKey_GamepadDpadLeft,GLFW_KEY_PAGE_UP);
-        button(ImGuiKey_GamepadDpadRight,GLFW_KEY_PAGE_DOWN);
-        button(ImGuiKey_GamepadFaceDown,talking() || (m_session && m_session->modal()) ? GLFW_KEY_ENTER : GLFW_KEY_T);
-        button(ImGuiKey_GamepadFaceRight,farmMenu() ? GLFW_KEY_B : GLFW_KEY_BACKSPACE);
+        button(ImGuiKey_GamepadDpadLeft,m_rooms.modal()?GLFW_KEY_LEFT:GLFW_KEY_PAGE_UP);
+        button(ImGuiKey_GamepadDpadRight,m_rooms.modal()?GLFW_KEY_RIGHT:GLFW_KEY_PAGE_DOWN);
+        button(ImGuiKey_GamepadR1,GLFW_KEY_TAB);
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown,false))
+        {
+            if (!ownsEscape() && interaction()==Target::World)
+                g_runtime_global_context.m_input_system->onKey(GLFW_KEY_E,0,GLFW_PRESS,0);
+            handleKey(GLFW_KEY_E,GLFW_PRESS);
+        }
+        button(ImGuiKey_GamepadFaceRight,GLFW_KEY_ESCAPE);
         button(ImGuiKey_GamepadFaceLeft,GLFW_KEY_B);
         button(ImGuiKey_GamepadFaceUp,GLFW_KEY_J);
         button(ImGuiKey_GamepadBack,GLFW_KEY_M);
         if (m_rooms.modal()) return m_rooms.draw(x,y,w,h);
         if (drawStory(x,y,w,h)) return true;
-        if (auto level = m_level.lock(); level && !level->getInteractionPrompt().empty())
-        {
-            m_prompt.set("prompt",level->getInteractionPrompt());
-            m_prompt.draw({x,y},{w,h},false);
-            return true;
-        }
-        return m_rooms.draw(x,y,w,h);
+        if (overview()) return true;
+        if (m_rooms.draw(x,y,w,h)) return true;
+        const auto hint=interactionHint();
+        if (hint.empty()) return false;
+        m_prompt.set("prompt",hint);
+        m_prompt.draw({x,y},{w,h},false);
+        return true;
     }
 
     bool GameRuntime::drawStory(float x, float y, float w, float h)
@@ -329,6 +447,7 @@ namespace Narusaka
             if (talking()) return true;
             if (m_farming && !m_exploration->map().overview())
             {
+                m_farm->setInteractionHint(interactionHint());
                 m_farm->draw(x,y,w,h);
                 if (!m_preset || farmMenu()) return true;
             }

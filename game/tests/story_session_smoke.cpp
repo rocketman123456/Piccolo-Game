@@ -159,7 +159,7 @@ int main(int argc, char** argv)
             shopping.key(GLFW_KEY_ENTER);
             check(story.money()==88 && story.stock("general","postcard")==2 && story.items().at("postcard")==1 &&
                   story.quests().at("postcard")=="active","Purchase did not start the side quest");
-            shopping.key(GLFW_KEY_B);
+            shopping.key(GLFW_KEY_ESCAPE);
             check(!shopping.modal(),"Shop retained controls");
             for (const auto& [_,object] : level.getAllGObjects())
                 if (object->getName()=="Mio") place(object->tryGetComponent(TransformComponent)->getPosition()-Vector3(0,.85f,0));
@@ -170,7 +170,8 @@ int main(int argc, char** argv)
                   "Side quest did not update inventory and relationship independently of main story");
             shopping.key(GLFW_KEY_J);
             paint(shopping);
-            shopping.key(GLFW_KEY_J);
+            shopping.key(GLFW_KEY_ESCAPE);
+            check(!shopping.modal(),"Journal retained controls");
             StoryRuntime restored;
             std::string error;
             if (!restored.load(story.definition(),error) || !restored.restore(story.snapshot(),error)) throw std::runtime_error(error);

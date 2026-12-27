@@ -7,8 +7,8 @@
 #include "runtime/function/framework/object/object.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/render/window_system.h"
-#include <imgui.h>
 #include <algorithm>
+#include <cstdio>
 
 namespace Narusaka
 {
@@ -21,37 +21,65 @@ namespace Narusaka
     void RoomRuntime::close()
     {
         if (posing && actors) actors->endPlayerPose();
+        if (editing) clearDraft();
         posing=editing=usingPiece=false;
         target=SIZE_MAX;
         reachable.clear();
         manualTarget=false;
         draft={};
-        panel.reset();
+        options.clear();
+        decor.reset();
+    }
+    bool RoomRuntime::cycleTarget()
+    {
+        if (!multipleTargets()) return false;
+        auto next=std::find(reachable.begin(),reachable.end(),target)+1;
+        manualTarget=next!=reachable.end();
+        target=manualTarget ? *next : reachable.front();
+        timeout=0;
+        return manualTarget;
+    }
+    std::string RoomRuntime::targetHint() const
+    {
+        const auto& p=rooms[current].layout.pieces[target];
+        const auto& f=catalog.furniture.at(p.type);
+        const auto& a=f.action;
+        const char* verb=a=="sit" ? "坐下" : a=="sleep" ? "躺下" : a=="switch" ? (p.on?"关闭":"开启") :
+                         a=="store" || a=="open" ? "打开" : a.empty() ? "调查" : "使用";
+        return std::string("[E] ")+verb+" · "+f.name;
     }
     bool RoomRuntime::key(int key)
     {
-        if (modal())
+        if (editing)
         {
-            if (key==GLFW_KEY_ESCAPE || (usingPiece && key==GLFW_KEY_E)) close();
+            decor.key(key);
+            if (decor.cancelled()) close();
+            return true;
+        }
+        if (usingPiece)
+        {
+            if (key==GLFW_KEY_ESCAPE) close();
+            else if (key==GLFW_KEY_E || key==GLFW_KEY_ENTER) activate();
+            else if (key==GLFW_KEY_LEFT || key==GLFW_KEY_UP) select(-1);
+            else if (key==GLFW_KEY_RIGHT || key==GLFW_KEY_DOWN || key==GLFW_KEY_TAB) select(1);
             return true;
         }
         if (!actors || current==SIZE_MAX) return false;
-        if (key==GLFW_KEY_TAB && reachable.size()>1)
+        if (key==GLFW_KEY_TAB && multipleTargets()) { cycleTarget(); return true; }
+        if (key==GLFW_KEY_H || key==GLFW_KEY_I)
         {
-            auto next=std::find(reachable.begin(),reachable.end(),target);
-            target=next==reachable.end() || ++next==reachable.end() ? reachable.front() : *next;
-            manualTarget=true;
-            timeout=0;
-            return true;
-        }
-        if (key==GLFW_KEY_H)
-        {
-            if (!rooms[current].room.editable) { notify("这里是公共房间，不能布置"); return true; }
+            if (!editable()) { notify("这里是公共房间，不能布置"); return true; }
             draft=rooms[current];
-            panel.reset();
+            decor.reset();
+            entry=pickup=world.lock()->getCurrentActiveCharacter().lock()->getPosition();
+            decor.setOccupants(occupants());
+            if (key==GLFW_KEY_I) decor.key(GLFW_KEY_B);
+            else if (draft.room.plot) decor.key(GLFW_KEY_H);
+            timeout=0;
             editing=true;
+            tick(0);
         }
-        else if (key==GLFW_KEY_E && target!=SIZE_MAX) interact();
+        else if (key==GLFW_KEY_E && hasTarget()) { timeout=0; interact(); }
         else return false;
         if (modal()) actors->stopWalkers();
         return true;
@@ -76,169 +104,168 @@ namespace Narusaka
             { notify("此处已被占用或无法靠近"); return; }
             posing=true;
         }
-        usingPiece=true;
+        selected=0;
+        prepareActions();
+        usingPiece=!options.empty();
     }
-    void RoomRuntime::actions()
+    void RoomRuntime::prepareActions()
     {
         const auto& state=rooms[current];
         const auto& p=state.layout.pieces[target];
         const auto& f=catalog.furniture.at(p.type);
-        auto& story=actors->story();
         const auto& a=f.action;
-        ImGui::Text("%s   /   %s",f.name.c_str(),story.dateTime().c_str());
-        ImGui::Separator();
-        auto spend=[&](int minutes,const char* result) {
-            if (story.advance(minutes)) { notify(result); close(); }
-            else notify("现在无法推进时间");
-        };
-        if (a=="sit" || a=="sleep")
-        {
-            if (ImGui::Button(a=="sit"?"休息 15 分钟":"睡 8 小时")) spend(a=="sit"?15:480,"休息结束");
-        }
+        auto& story=actors->story();
+        options.clear();
+        if (posing) options={{"起身"},{a=="sit"?"休息 15 分钟":"睡 8 小时"}};
         else if (a=="store" || a=="open")
         {
-            ImGui::TextUnformatted(state.room.editable?"点选物品在柜内和家具仓库之间转移":"只能查看公共收纳");
-            std::string move;
-            bool deposit=false;
-            for (bool stock : {false,true})
+            for (bool deposit : {false,true})
             {
-                ImGui::PushID(int(stock));
-                ImGui::TextUnformatted(stock?"仓库 · 存入":"柜内 · 取出");
-                if (ImGui::BeginChild("##items",{0,105},ImGuiChildFlags_Borders))
-                {
-                    for (const auto& [id,n] : stock ? state.layout.stock : p.contents)
-                    {
-                        if (n<=0 || (stock && !state.room.editable)) continue;
-                        const auto label=catalog.furniture.at(id).name+" × "+std::to_string(n)+"##"+id;
-                        if (ImGui::Selectable(label.c_str()) && state.room.editable) { move=id; deposit=stock; }
-                    }
-                }
-                ImGui::EndChild();
-                ImGui::PopID();
+                if (deposit && !editable()) break;
+                for (const auto& [id,n] : deposit ? state.layout.stock : p.contents)
+                    if (n>0) options.push_back({(!editable()?"查看 · ":deposit?"存入 · ":"取出 · ")+catalog.furniture.at(id).name+" × "+std::to_string(n),id,deposit});
             }
-            if (!move.empty())
-            {
-                auto next=state;
-                auto& inside=next.layout.pieces[target].contents;
-                auto& stock=next.layout.stock;
-                auto& from=deposit?stock:inside;
-                auto& to=deposit?inside:stock;
-                ++to[move];
-                if (!--from.at(move)) from.erase(move);
-                if (apply(std::move(next))) notify(deposit?"已存入":"已取出");
-            }
+            if (options.empty()) notify(f.name+"里是空的");
         }
-        else if (a=="read")
-        {
-            ImGui::TextWrapped("《港町小志》  清晨的第一班渡船带来了鱼箱和报纸。听见第二声汽笛，商店街的卷帘门才陆续升起。");
-            if (ImGui::Button("读完本章 · 10 分钟")) spend(10,"读完了《港町小志》");
-        }
-        else if (a=="work")
-        {
-            if (ImGui::Button("整理订单 · 30 分钟 · 收入 12 元"))
-            {
-                if (story.canAdvance(30) && story.exchange({},12)) spend(30,"完成工作，收入 12 元");
-                else notify("现在无法工作");
-            }
-        }
-        else if (a=="cook")
-        {
-            if (ImGui::Button("做便当 · 20 分钟 · 食材 4 元"))
-            {
-                if (story.canAdvance(20) && story.exchange({{"meal",1}},-4)) spend(20,"便当已放入背包");
-                else notify("余额不足或不能制作");
-            }
-        }
-        else if (a=="eat")
-        {
-            if (ImGui::Button("吃便当 · 15 分钟"))
-            {
-                if (!story.canAdvance(15)) notify("现在无法用餐");
-                else if (story.exchange({{"meal",-1}})) spend(15,"吃完了便当");
-                else notify("请先到炉灶做一份便当");
-            }
-            if (usingPiece && ImGui::Button("喝汽水")) notify(story.exchange({{"soda",-1}})?"喝了一瓶汽水":"背包里没有汽水");
-        }
+        else if (a=="read") options={{"阅读《港湾小志》 · 10 分钟"}};
+        else if (a=="work") options={{"整理订单 · 30 分钟 · 收入 12 元"}};
+        else if (a=="cook") options={{"做便当 · 20 分钟 · 食材 4 元"}};
+        else if (a=="eat") options={{"吃便当 · 15 分钟"},{"喝汽水"}};
         else if (a=="sell" || a=="display")
         {
-            ImGui::Text("余额 %d 元",story.money());
             for (const auto& [id,_] : story.definition()["shops"]["general"]["stock"].object_items())
             {
                 const auto& item=story.definition()["goods"][id];
-                ImGui::Text("%s  %d 元  余 %d",item["label"].string_value().c_str(),item["price"].int_value(),story.stock("general",id));
-                ImGui::SameLine();
-                if (ImGui::Button(("购买##"+id).c_str()))
-                {
-                    std::string error;
-                    if (story.buy("general",id,error)) { notify("已放入背包"); close(); break; }
-                    notify(error);
-                }
+                options.push_back({"购买 "+item["label"].string_value()+" · "+std::to_string(item["price"].int_value())+" 元 · 余 "+std::to_string(story.stock("general",id)),id});
             }
+            if (options.empty()) notify("暂无商品");
+        }
+        else if (a=="play")
+            for (int note : {60,62,64,65,67,69,71,72}) options.push_back({"试音 · "+std::to_string(note),std::to_string(note)});
+        else if (a=="change")
+        {
+            for (const auto& [_,other] : world.lock()->getAllGObjects())
+            {
+                const auto& name=other->getName();
+                if (name!="Ritsu" && name!="Nao" && name!="Mio" && name!="Aki") continue;
+                auto* look=other->tryGetComponent(MeshComponent);
+                if (look && !look->resource().m_sub_meshes.empty()) options.push_back({"试穿 · "+name,name});
+            }
+            if (options.empty()) notify("暂无可换装扮");
+        }
+        else if (!story.inspect(p.id))
+        {
+            char size[96];
+            std::snprintf(size,sizeof size," · 第 %d 层 · %.2f × %.2f × %.2f m",state.room.floor,f.w,f.d,f.h);
+            notify(state.room.building+" · "+f.name+size);
+        }
+        selected=std::min(selected,std::max(0,int(options.size())-1));
+    }
+    void RoomRuntime::select(int direction)
+    {
+        const int count=int(options.size());
+        selected=(selected+direction+count)%count;
+        timeout=0;
+    }
+    void RoomRuntime::activate()
+    {
+        const auto& state=rooms[current];
+        const auto& a=catalog.furniture.at(state.layout.pieces[target].type).action;
+        const auto& option=options[selected];
+        auto& story=actors->story();
+        auto spend=[&](int minutes,const char* result) {
+            if (story.advance(minutes)) { close(); notify(result); }
+            else notify("现在无法推进时间");
+        };
+        if (posing)
+        {
+            if (!selected) close();
+            else spend(a=="sit"?15:480,"休息结束");
+        }
+        else if (a=="store" || a=="open")
+        {
+            if (!editable()) { close(); return; }
+            auto next=state;
+            auto& inside=next.layout.pieces[target].contents;
+            auto& stock=next.layout.stock;
+            auto& from=option.deposit?stock:inside;
+            auto& to=option.deposit?inside:stock;
+            ++to[option.id];
+            if (!--from.at(option.id)) from.erase(option.id);
+            if (apply(std::move(next)))
+            {
+                notify(option.deposit?"已存入":"已取出");
+                prepareActions();
+            }
+        }
+        else if (a=="read") spend(10,"清晨的第一班渡船带来了鱼箱和报纸。听见第二声汽笛，商店街的卷帘门才陆续升起。");
+        else if (a=="work")
+        {
+            if (story.canAdvance(30) && story.exchange({},12)) spend(30,"完成工作，收入 12 元");
+            else notify("现在无法工作");
+        }
+        else if (a=="cook")
+        {
+            if (story.canAdvance(20) && story.exchange({{"meal",1}},-4)) spend(20,"便当已放入背包");
+            else notify("余额不足或不能制作");
+        }
+        else if (a=="eat")
+        {
+            if (selected) notify(story.exchange({{"soda",-1}})?"喝了一瓶汽水":"背包里没有汽水");
+            else if (!story.canAdvance(15)) notify("现在无法用餐");
+            else if (story.exchange({{"meal",-1}})) spend(15,"吃完了便当");
+            else notify("请先到炉灶做一份便当");
+        }
+        else if (a=="sell" || a=="display")
+        {
+            std::string error;
+            if (story.buy("general",option.id,error)) { close(); notify("已放入背包"); }
+            else notify(error);
         }
         else if (a=="play")
         {
-            ImGui::TextUnformatted("试音");
-            for (int note : {60,62,64,65,67,69,71,72})
-            {
-                if (note!=60) ImGui::SameLine();
-                if (ImGui::Button(std::to_string(note).c_str()))
-                    if (auto audio=g_runtime_global_context.m_audio_system) audio->play("asset/audio/piano/"+std::to_string(note)+".flac");
-            }
+            if (auto audio=g_runtime_global_context.m_audio_system) audio->play("asset/audio/piano/"+option.id+".flac");
         }
         else if (a=="change")
         {
-            if (auto level=world.lock())
-                if (auto player=level->getCurrentActiveCharacter().lock())
-                    if (auto object=player->getObject().lock())
-                        if (auto* mesh=object->tryGetComponent(MeshComponent))
-                        {
-                            for (const auto& [_,other] : level->getAllGObjects())
-                            {
-                                if (other->getName()!="Ritsu" && other->getName()!="Nao" && other->getName()!="Mio" && other->getName()!="Aki") continue;
-                                auto* look=other->tryGetComponent(MeshComponent);
-                                if (look && !look->resource().m_sub_meshes.empty() && ImGui::Button(("试穿 · "+other->getName()).c_str()))
-                                    mesh->setSkin(look->resource().m_sub_meshes.front());
-                            }
-                        }
-        }
-        else
-        {
-            ImGui::TextWrapped("%s · %s · 第 %d 层",state.room.building.c_str(),f.name.c_str(),state.room.floor);
-            ImGui::Text("%.2f × %.2f × %.2f m",f.w,f.d,f.h);
-            if (ImGui::Button("仔细调查")) { story.inspect(p.id); close(); }
+            auto level=world.lock();
+            auto player=level->getCurrentActiveCharacter().lock()->getObject().lock();
+            if (auto* mesh=player->tryGetComponent(MeshComponent))
+                for (const auto& [_,other] : level->getAllGObjects())
+                    if (other->getName()==option.id)
+                    {
+                        mesh->setSkin(other->tryGetComponent(MeshComponent)->resource().m_sub_meshes.front());
+                        break;
+                    }
         }
     }
     bool RoomRuntime::draw(float x,float y,float width,float height)
     {
-        if (!modal())
+        if (editing)
         {
-            std::string text;
-            if (timeout>0) text=notice;
-            else if (current!=SIZE_MAX)
-            {
-                const auto& state=rooms[current];
-                if (target!=SIZE_MAX) text="[E] "+catalog.furniture.at(state.layout.pieces[target].type).name+"   ";
-                if (reachable.size()>1) text+="[Tab] 切换   ";
-                if (state.room.editable) text+="[H] 布置房间";
-            }
-            if (text.empty()) return false;
-            const auto size=ImGui::CalcTextSize(text.c_str());
-            const float left=x+(width-size.x)/2,top=y+height-size.y-70;
-            auto* list=ImGui::GetForegroundDrawList();
-            list->AddRectFilled({left-12,top-6},{left+size.x+12,top+size.y+6},IM_COL32(22,27,33,220),6);
-            list->AddText({left,top},IM_COL32_WHITE,text.c_str());
-            return true;
+            const bool save=decor.draw(x,y,width,height,catalog,draft,timeout>0?notice:std::string{});
+            if (decor.cancelled()) close();
+            else if (save && apply(draft)) { close(); notify("布置已保存"); }
+            else showDraft();
         }
-        ImGui::SetNextWindowPos({x+width*.5f,y+height*.5f},ImGuiCond_Always,{.5f,.5f});
-        ImGui::SetNextWindowSize(editing?ImVec2(width*.96f,height*.94f):ImVec2(std::min(width*.94f,490.f),0));
-        if (ImGui::Begin(editing?"布置房间":"家具互动",nullptr,ImGuiWindowFlags_NoDocking|ImGuiWindowFlags_NoResize|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings))
+        else if (usingPiece)
         {
-            if (ImGui::Button(editing?"取消布置  Esc":posing?"起身  Esc":"离开  Esc")) close();
-            if (timeout>0) { ImGui::SameLine(); ImGui::TextWrapped("%s",notice.c_str()); }
-            if (editing && panel.draw(catalog,draft,false) && apply(draft)) { close(); notify("布置已保存"); }
-            else if (usingPiece) actions();
+            const auto& f=catalog.furniture.at(rooms[current].layout.pieces[target].type);
+            auto label=f.name+"   ·   "+actors->story().dateTime();
+            if (f.action=="sell" || f.action=="display") label+="   余额 "+std::to_string(actors->story().money())+" 元";
+            if (options.size()>1) label+="    方向键切换  "+std::to_string(selected+1)+" / "+std::to_string(options.size());
+            strip.set("label",timeout>0?notice:label);
+            strip.set("multiple",options.size()>1);
+            strip.set("action","[E]  "+options[selected].text);
+            const float scale=std::min(1.f,width/604.f);
+            strip.draw({x+(width-580*scale)/2,y+height-112*scale},{580*scale,92*scale},true,scale);
         }
-        ImGui::End();
+        else if (timeout>0)
+        {
+            toast.set("prompt",notice);
+            toast.draw({x,y},{width,height},false);
+        }
+        else return false;
         return true;
     }
 }

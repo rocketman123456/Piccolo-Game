@@ -17,6 +17,7 @@ namespace Narusaka
         void draw(float x, float y, float width, float height) const;
         bool modal() const { return m_resume || m_journal || m_shopping || m_demo.talking(); }
         bool talking() const { return m_demo.talking(); }
+        const std::string& shop() const { return m_shop; }
         StreetDemo& demo() { return m_demo; }
         const StreetDemo& demo() const { return m_demo; }
         void checkpoint(const Piccolo::Level& level);

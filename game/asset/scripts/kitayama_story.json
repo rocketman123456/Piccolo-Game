@@ -1,7 +1,7 @@
 {
   "clock":{"start":"1996-04-06 15:36","seconds_per_minute":6,"night_hour":20},
   "initial":"rounds",
-  "items":{"hoe":"锄头","axe":"斧头","pick":"十字镐","can":"洒水壶","turnip_seed":"白萝卜种子","carrot_seed":"胡萝卜种子","turnip":"白萝卜","carrot":"胡萝卜","wood":"木材","stone":"石材","apron":"围裙","soup":"蔬菜汤"},
+  "items":{"hoe":"锄头","axe":"斧头","pick":"十字镐","can":"洒水壶","turnip_seed":"白萝卜种子","carrot_seed":"胡萝卜种子","turnip":"白萝卜","carrot":"胡萝卜","wood":"木材","stone":"石材","apron":"围裙","soup":"蔬菜汤","tomato_seed":"番茄种子","tomato":"番茄","corn_seed":"玉米种子","corn":"玉米","cabbage_seed":"卷心菜种子","cabbage":"卷心菜","pumpkin_seed":"南瓜种子","pumpkin":"南瓜"},
   "minimap":"asset/maps/kitayama.minimap.json",
   "residents":{
     "KitayamaCat":{"label":"神社猫","speed":0.65,"range":1.45,"width":1.5,"wait":0.4,"routine":[{"id":"rounds","label":"往返散步","start":"00:00","end":"00:00","behavior":"patrol",

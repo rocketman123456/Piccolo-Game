@@ -24,15 +24,15 @@ namespace Piccolo
         };
 
         constexpr Guide guides[] = {
-            {"首页", "创作首页", "选择要完成的事，或直接试演当前剧本。", Icon::Folder, accent},
-            {"剧情与对话", "写台词和选项", "选一个剧情状态，展开说话人。用选项的去向连接下一段剧情。", Icon::Document, accent},
-            {"角色日历", "安排角色的一天", "选人物和日期，添加时段，再设置地点、行为和交谈内容。", Icon::Person, blue},
-            {"生活编排", "设计地点和行动", "先放置地点，再组合行为序列。回到角色日历，把它们分给人物。", Icon::Move, warm},
-            {"演出时间轴", "制作一段演出", "安排镜头、走位和对白。回到 Story Studio，在「进入设置」中选择演出。", Icon::Play, accent},
-            {"人物与图鉴", "登记人物和任务", "人物 ID 要和场景中的名字一致。任务、物品和线索在这里命名。", Icon::Person, blue},
-            {"时间与日程", "设置时钟和定时事件", "到点自动发生的事在这里设置。人物在做什么，请用角色日历。", Icon::Refresh, blue},
-            {"资源引用", "查找使用位置", "修改或删除前，搜索资源 ID，检查哪些内容还在使用它。", Icon::Search, muted},
-            {"数据与界面", "调整游戏界面", "编辑资源属性、游戏面板配色、界面文字和手册顺序。", Icon::Scale, muted},
+            {"Home", "创作首页", "选择要完成的事，或直接试演当前剧本。", Icon::Folder, accent},
+            {"Dialogue", "写台词和选项", "选一个剧情状态，展开说话人。用选项的去向连接下一段剧情。", Icon::Document, accent},
+            {"Calendar", "安排角色的一天", "选人物和日期，添加时段，再设置地点、行为和交谈内容。", Icon::Person, blue},
+            {"Routines", "设计地点和行动", "先放置地点，再组合行为序列。回到角色日历，把它们分给人物。", Icon::Move, warm},
+            {"Timeline", "制作一段演出", "安排镜头、走位和对白。回到 Story Studio，在「进入设置」中选择演出。", Icon::Play, accent},
+            {"Catalog", "登记人物和任务", "人物 ID 要和场景中的名字一致。任务、物品和线索在这里命名。", Icon::Person, blue},
+            {"Schedule", "设置时钟和定时事件", "到点自动发生的事在这里设置。人物在做什么，请用角色日历。", Icon::Refresh, blue},
+            {"References", "查找使用位置", "修改或删除前，搜索资源 ID，检查哪些内容还在使用它。", Icon::Search, muted},
+            {"Data & UI", "调整游戏界面", "编辑资源属性、游戏面板配色、界面文字和手册顺序。", Icon::Scale, muted},
         };
 
         // A whole card is a single keyboard- and mouse-accessible target.

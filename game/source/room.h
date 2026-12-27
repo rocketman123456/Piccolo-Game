@@ -1,4 +1,6 @@
 #pragma once
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <map>
 #include <string>
@@ -12,6 +14,11 @@ namespace Narusaka
         float w, d, h, seat, surface;
         bool solid;
         int stock;
+        float seatX=0, seatY=0, seatYaw=0;
+        bool structure=false;
+        float inset=0;
+        struct Collider {float x,y,z,w,d,h,pitch;};
+        std::vector<Collider> colliders;
     };
     struct Piece
     {
@@ -22,6 +29,9 @@ namespace Narusaka
         std::string event;
         bool locked = false;
         bool npc = true;
+        bool fromBag = false;
+        float wallHeight = 1.55f;
+        int storey = 0;
     };
     struct Room
     {
@@ -30,6 +40,29 @@ namespace Narusaka
         float x = 0, y = 0, z = 0, yaw = 0, w = 0, d = 0, height = 0, door = 0;
         bool editable = false;
         std::string source;
+        struct Geometry
+        {
+            float wall, ceiling, doorWidth, doorDepth, doorHeight, stairWidth, flight, landing;
+        } shell{};
+        float ceilingZ() const { return height-shell.ceiling; }
+        float stairStart() const { return 2.f; }
+        float stairEnd() const { return stairStart()+shell.flight; }
+        float landingStart() const { return stairStart()-shell.landing; }
+        bool plot=false;
+        struct Module {std::string kind;float x,y,w,d;};
+        std::vector<Module> modules;
+        bool hasDoor() const { return !plot && floor==1; }
+        static constexpr float playerRadius=.30f;
+        static constexpr float cell=2.f/3;
+        static constexpr float spacing(int grid) { return cell/(2<<grid); }
+        static float snap(float value,int grid) { return std::round(value/spacing(grid))*spacing(grid); }
+        float hang(float z,float h,int grid) const
+        {
+            const float step=spacing(grid),low=std::ceil(.1f/step)*step;
+            const float high=std::floor((ceilingZ()-h)/step+.0001f)*step;
+            return std::max(low,std::min(high,snap(z,grid)));
+        }
+        float landingEnd() const { return stairEnd()+shell.landing; }
     };
     struct Layout
     {
@@ -50,11 +83,18 @@ namespace Narusaka
         bool load(const std::filesystem::path& assetRoot);
         Layout layout(const Room&) const;
         Layout generate(const Room&, const std::string& preset, const std::string& style) const;
+        void attach(const RoomState&, Piece&, RoomPose target, bool snapEdges=true, int grid=0) const;
         std::string validate(const Room&, const Layout&, const std::vector<RoomPose>& occupants = {}) const;
         bool read(const std::filesystem::path&, RoomState&) const;
         bool save(const std::filesystem::path&, const RoomState&) const;
         bool blocked(const RoomState&, RoomPose local, float radius) const;
     };
+    bool buildingPart(const Furniture&);
+    std::string validateHouse(const RoomCatalog&,const Room&,const Layout&);
+    void snapBuilding(const Room&,const Furniture&,Piece&);
+    Layout housePlan(const Room&,bool twoStoreys);
+    size_t furnishingCount(const RoomCatalog&,const Layout&);
+    size_t roomCapacity(const Room&);
     RoomPose localPose(const RoomCatalog&, const Room&, const Layout&, const Piece&);
     RoomPose worldPose(const Room&, RoomPose local);
     RoomPose roomLocal(const Room&, RoomPose world);

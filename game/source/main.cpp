@@ -1,4 +1,6 @@
 #include "game_ui.h"
+#include "start_screen.h"
+#include "runtime/function/input/input_system.h"
 #include <iostream>
 #include <cstdlib>
 
@@ -40,7 +42,8 @@ int main(int argc, char** argv)
         return 1;
     }
     PiccoloEngine engine;
-    Narusaka::GameUI ui;
+    Narusaka::PlayerUI ui;
+    ui.onTitle = !street && !night && !market;
     g_is_editor_mode = false;
     engine.startEngine(config.string());
     auto& ctx = g_runtime_global_context;
@@ -61,12 +64,25 @@ int main(int argc, char** argv)
     resize(window, width, height);
     glfwSetFramebufferSizeCallback(window, resize);
     ui.initialize({ctx.m_window_system, ctx.m_render_system});
-    ui.game.attach(engine, saveDirectory());
-    ctx.m_window_system->setFocusMode(true);
-    engine.initialize();
-    engine.run();
-    ui.game.checkpoint();
-    const bool loaded = !ctx.m_world_manager->getCurrentActiveLevel().expired();
+    // Render only the title until confirmation: no world ticks, audio triggers or saves.
+    while (ui.onTitle && !ctx.m_window_system->shouldClose())
+    {
+        glfwWaitEventsTimeout(1.0 / 60.0);
+        if (ctx.m_window_system->shouldClose()) break;
+        if (ctx.m_window_system->getFocusMode()) ctx.m_window_system->setFocusMode(false);
+        ctx.m_render_system->tick(1.f / 60.f);
+    }
+    bool loaded = true;
+    if (!ctx.m_window_system->shouldClose())
+    {
+        ctx.m_input_system->resetGameCommand();
+        ui.game.attach(engine, saveDirectory());
+        ctx.m_window_system->setFocusMode(true);
+        engine.initialize();
+        engine.run();
+        ui.game.checkpoint();
+        loaded = !ctx.m_world_manager->getCurrentActiveLevel().expired();
+    }
     engine.clear();
     engine.shutdownEngine();
     return loaded ? 0 : 2;

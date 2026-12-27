@@ -1,4 +1,5 @@
 #include "farm.h"
+#include "item_catalog.h"
 #include "runtime/engine.h"
 #include "runtime/function/character/character.h"
 #include "runtime/function/framework/component/animation/animation_component.h"
@@ -116,7 +117,7 @@ namespace Narusaka
     {
         auto obj=object.lock();
         if (!obj) return;
-        const char* model = !tilled ? "PlotSoil" : growth==2 ? (crop==Turnip ? "FarmTurnip" : "FarmCarrot") :
+        const char* model = !tilled ? "PlotSoil" : growth==2 ? species->model :
             crop==Empty ? (wet ? "FarmWet" : "FarmDry") : growth==0 ? (wet ? "FarmSeedWet" : "FarmSeedDry") :
             (wet ? "FarmSproutWet" : "FarmSproutDry");
         SubMeshRes skin;
@@ -129,9 +130,10 @@ namespace Narusaka
     void Farm::refill()
     {
         int added=0;
-        for (auto seed : {TurnipSeed,CarrotSeed})
+        for (const auto& c:crops)
         {
-            const int n=(seed==TurnipSeed ? 8 : 6)-inv.count(seed);
+            const auto seed=c.seed;
+            const int n=c.refill-inv.count(seed);
             if (n>0 && change(seed,n)) added+=n;
         }
         message(added ? "领到种子 ×"+std::to_string(added) : "种子已备齐");
@@ -183,7 +185,7 @@ namespace Narusaka
         if (key==GLFW_KEY_B) open(false);
         else if (key>=GLFW_KEY_1 && key<=GLFW_KEY_8) inv.selected=key-GLFW_KEY_1;
         else if (key==GLFW_KEY_R && inv.slots[inv.selected].item==Soup) eat(inv.selected);
-        else if (key==GLFW_KEY_R) use=true;
+        else if (key==GLFW_KEY_R || key==GLFW_KEY_E) { automatic=key==GLFW_KEY_E; use=true; }
         else return false;
         return true;
     }
@@ -229,7 +231,19 @@ namespace Narusaka
 
     void Farm::work(Plot& p)
     {
-        auto& stack=inv.slots[inv.selected];
+        int index=inv.selected;
+        if (automatic && p.growth!=2)
+        {
+            const Item required=p.obstacle==Wood ? Axe : p.obstacle==Stone ? Pick : !p.tilled ? Hoe :
+                p.crop!=Empty ? Can : Empty;
+            if (required!=Empty)
+            {
+                index=0;
+                while (index<inv.capacity && inv.slots[index].item!=required) ++index;
+                if (index==inv.capacity) return message(std::string("请从仓库取回")+label(required));
+            }
+        }
+        auto& stack=inv.slots[index];
         const Item tool=stack.item;
         const bool worn=tool>=Hoe && tool<=Can && stack.durability==0;
         if (p.growth==2)
@@ -238,6 +252,7 @@ namespace Narusaka
             p.quality=0;
             message(std::string(label(p.crop))+" +1  ·  神社东侧可出售");
             p.crop=Empty;
+            p.species=nullptr;
             p.growth=0;
             animate("harvest");
         }
@@ -271,7 +286,8 @@ namespace Narusaka
         else if (tool!=Empty && !inv.defs[tool].crop.empty())
         {
             if (!change(tool,-1)) return message("到西侧工具架补领种子");
-            p.crop=inv.defs[tool].crop==inv.defs[Turnip].id ? Turnip : Carrot;
+            p.species=cropFor(inv.defs[tool].crop);
+            p.crop=p.species->produce;
             p.quality=int(inv.equipped.item==Apron)+int(energy>0);
             if (energy>0) --energy;
             if (p.wet) growing.push_back(&p);
@@ -340,28 +356,29 @@ namespace Narusaka
             target = plots.find({x,y});
             if (target != plots.end() && !view.canReach({float(x),float(y),0})) target = plots.end();
         }
-        hint=level.getInteractionPrompt();
+        hint.clear();
         if (target==plots.end())
         {
             if (use) message("靠近参道两侧的荒地，面向目标田格");
-            if (hint.empty()) hint="参道两侧可耕种  ·  神社东侧可卖货";
+            hint="参道两侧可耕种  ·  神社东侧可卖货";
         }
         else
         {
             auto& p=target->second;
             if (use) work(p);
-            if (hint.empty())
             {
-                if (p.growth==2) hint=std::string(label(p.crop))+"成熟  ·  [R] 收获";
+                if (p.growth==2) hint=std::string(label(p.crop))+"成熟  ·  [E] 收获";
                 else if (p.crop!=Empty)
                 {
                     hint=std::string(label(p.crop))+(p.growth ? "幼苗" : "种子");
                     if (p.wet) hint+="  ·  "+std::to_string(int(std::ceil(p.duration()-p.elapsed)))+" 秒后"+(p.growth ? "成熟" : "发芽");
-                    else hint+="  ·  缺水  [R] 洒水壶浇水";
+                    else hint+="  ·  缺水  [E] 洒水壶浇水";
                 }
-                else if (p.obstacle!=Empty) hint=p.obstacle==Wood ? "[R] 斧头清理木料" : "[R] 十字镐清理石块";
-                else if (!p.tilled) hint="[R] 锄头翻土";
-                else hint=p.wet ? "湿润  ·  [R] 选择种子播种" : "[R] 播种或浇水";
+                else if (p.obstacle!=Empty) hint=p.obstacle==Wood ? "[E] 斧头清理木料" : "[E] 十字镐清理石块";
+                else if (!p.tilled) hint="[E] 锄头翻土";
+                else if (const auto seed=inv.slots[inv.selected].item; seed!=Empty && !inv.defs[seed].crop.empty())
+                    hint=std::string("[E] 播种 · ")+label(seed);
+                else hint="选择种子后按 [E] 播种";
             }
         }
         use=false;

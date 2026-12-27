@@ -1,4 +1,6 @@
 #include "street_walk_world.h"
+#include "room_runtime.h"
+#include "runtime/function/framework/component/transform/transform_component.h"
 #include "runtime/function/framework/component/camera/camera_component.h"
 #include "runtime/function/framework/component/motor/motor_component.h"
 #include "runtime/function/story/story_asset.h"
@@ -24,9 +26,9 @@ int main(int argc, char** argv)
     std::set<size_t> remaining;
     for (size_t i=0; i<doors.size(); ++i)
         if (doors.config(i).m_offset.squaredLength()>0) remaining.insert(i);
-    if (remaining.size()!=buildings.size() || (!market && buildings.size()!=15)) throw std::runtime_error("Missing entrances");
+    if (remaining.size()!=buildings.size() || (!market && buildings.size()!=14)) throw std::runtime_error("Missing entrances");
     const auto actor=world.player->getObject().lock();
-    const auto* motor=actor->tryGetComponent(MotorComponent);
+    auto* motor=actor->tryGetComponent(MotorComponent);
     const auto* camera=actor->tryGetComponent(CameraComponent);
     auto pos=[&] { return world.player->getPosition(); };
     auto key=[&](int k,bool down) { world.ctx.m_input_system->onKey(k,0,down ? GLFW_PRESS : GLFW_RELEASE,0); };
@@ -40,8 +42,11 @@ int main(int argc, char** argv)
         const auto previous=pos();
         world.tick(1.f/30);
         const auto p=pos();
-        if (!motor->isGrounded() || std::abs(previous.z-p.z)>.04f) fail("Lost footing");
-        const auto eye=camera->getPosition()-p;
+        // On entry/exit the 30 cm capsule needs up to 3 cm more clearance on the incline.
+        const float stride=std::hypot(p.x-previous.x,p.y-previous.y);
+        if (!motor->isGrounded() || std::abs(previous.z-p.z)>.65f*stride+.031f) fail("Lost footing");
+        // Level ticks the camera before Character commits this frame's motor position.
+        const auto eye=camera->getPosition()-previous;
         if (!(std::abs(eye.z-1.46f)<.05f && eye.length()<4.7f)) fail("Camera lost player");
     };
     auto walk=[&](bool x,float target) {
@@ -100,8 +105,8 @@ int main(int argc, char** argv)
         open();
         const int floors=b["floors"].int_value();
         const float rise=b["storey"].number_value(), stair=b["stair_x"].number_value();
-        const float turn=(b["stair_start"].number_value()+.18f)/2;
-        const float landing=(b["stair_end"].number_value()+b["depth"].number_value()-.18f)/2;
+        const float turn=.85f;
+        const float landing=b["stair_end"].number_value()+.8f;
         const float aisle=market ? -.25f : stair-1.65f;
         auto floorAt=[&](int floor) { if (std::abs(pos().z-floor*rise)>.015f) fail("Expected floor "+std::to_string(floor+1)); };
         along(turn);
@@ -160,6 +165,24 @@ int main(int argc, char** argv)
     {
         walk(false,-.85f);
         for (const auto& b : buildings) visit(b);
+        door="SouthBlock3";
+        Narusaka::RoomCatalog catalog;
+        if (!catalog.load(world.ctx.m_asset_manager->getFullPath("asset"))) fail("Catalog");
+        auto lot=std::find_if(catalog.rooms.begin(),catalog.rooms.end(),[](const auto& r){return r.plot && r.scene=="street";});
+        if (lot==catalog.rooms.end()) fail("Missing plot");
+        Narusaka::RoomState preview{*lot,Narusaka::housePlan(*lot,true)};
+        Narusaka::RoomRuntime runtime;
+        if (!runtime.bind(world.level,{},&preview)) fail("Build");
+        Vector3 start(lot->x,lot->y+.55f,0);
+        world.player->setPosition(start);
+        actor->tryGetComponent(TransformComponent)->setPosition(start);
+        motor->resetMotion(start);
+        world.tick(1.f/30);
+        walk(false,lot->y-1);walk(true,lot->x-2);walk(false,lot->y-9);
+        if (std::abs(pos().z-lot->height)>.1f) fail("Missing upper landing");
+        walk(false,lot->y-1);walk(true,lot->x);walk(false,lot->y+.55f);
+        if (std::abs(pos().z)>.1f) fail("Missing lower landing");
+        runtime.detach();
     }
     if (!remaining.empty()) fail("Skipped entrance");
     std::cout << buildings.size() << " doors, " << rooms << " floors walked both ways from spawn using WASD and E\n";

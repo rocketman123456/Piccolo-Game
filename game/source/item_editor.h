@@ -8,7 +8,7 @@ namespace Narusaka
     {
     public:
         explicit ItemEditor(std::filesystem::path root):root(std::move(root)) {}
-        const char* title() const override { return "物品编辑器"; }
+        const char* title() const override { return "Item Studio"; }
         const char* assetType() const override { return "items"; }
         bool supports(const Piccolo::GObject&) const override { return false; }
         void openAsset(const std::string&) override;

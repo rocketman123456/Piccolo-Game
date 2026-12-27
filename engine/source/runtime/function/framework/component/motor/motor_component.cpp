@@ -264,7 +264,7 @@ namespace Piccolo
             {
                 auto scene = g_runtime_global_context.m_world_manager->getCurrentActivePhysicsScene().lock();
                 // A grounded walker may descend one frame's slope. A jump must reach the floor on its own.
-                const float descent = falling ? 0.f : std::min(.22f, .5f * m_desired_displacement.length());
+                const float descent = falling ? 0.f : std::min(.22f, CharacterController::maxGrade * m_desired_displacement.length());
                 if (m_controller->snapToGround(*scene, final_position, descent))
                 {
                     // Landed: gravity debt is cancelled and horizontal speed returns to live control.

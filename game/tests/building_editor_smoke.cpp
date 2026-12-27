@@ -19,6 +19,8 @@ int main(int argc, char** argv)
     fs::create_directories(root / "runtime/asset");
     for (const auto* dir : {"tools", "data", "asset/level"})
         fs::copy(game / dir, root / dir, fs::copy_options::recursive);
+    fs::create_directories(root / "asset/rooms");
+    fs::copy_file(game / "asset/rooms/catalog.json",root / "asset/rooms/catalog.json");
     std::ofstream(root / "test.ini") << "BinaryRootFolder=runtime\nAssetFolder=asset\n";
     auto& config = Piccolo::g_runtime_global_context.m_config_manager;
     config = std::make_shared<Piccolo::ConfigManager>();
@@ -54,11 +56,19 @@ int main(int argc, char** argv)
         throw std::runtime_error("Building Studio did not open a docked model");
     auto child = [&](const char* name) -> ImGuiWindow* {
         for (auto* win : ImGui::GetCurrentContext()->Windows)
-            if (win->ParentWindow == studio && win->Active && std::string(win->Name).find(name)!=std::string::npos)
+            if (win->RootWindow == studio && win->Active && std::string(win->Name).find(name)!=std::string::npos)
                 return win;
         throw std::runtime_error(std::string("Missing panel ")+name);
     };
     auto activate = [&](ImGuiID id) { ImGui::ActivateItemByID(id); frame(); frame(); };
+    for (const auto* label:{"建造与装修","北山宅地","南街宅地"})
+    {
+        activate(studio->GetID(label));
+        if (!panel.previewReady() || !studio->DockTabIsVisible || ImGui::FindWindowByName("Room Studio"))
+            throw std::runtime_error("Layout did not open inside Building Studio");
+        child("Properties");
+    }
+    activate(studio->GetID("建筑外观"));
     auto* model = child("##model");
     auto signature = [&] {
         ImU32 hash = 0;

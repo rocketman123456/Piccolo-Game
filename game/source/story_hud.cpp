@@ -135,11 +135,6 @@ namespace Narusaka
             return label.empty() ? id : label;
         };
         const auto& stops = data["navigation"].array_items();
-        if (!talking() && !m_nearby.empty())
-        {
-            const auto hint = ui.text("talk","[T]  交谈    ") + labelFor(m_nearby);
-            badge(canvas,{x+(width-canvas.measure(hint,width-64).x-28)/2,y+height-(stops.empty()?118:176)},hint,gold,width-64,navy);
-        }
         if (!stops.empty() && !talking())
         {
             std::string guide = "[N]  导航   ";
@@ -226,8 +221,8 @@ namespace Narusaka
         const auto& speaker = timeline.active() ? line["speaker"].string_value() : m_story.speaker();
         doc.set("speaker",speaker.empty() ? ui.text("narrator","旁白") :
                 speaker == "$player" ? ui.text("player","律") : labelFor(speaker));
-        std::string keys = timeline.active() || m_choice < 0 ? ui.text("continue","[T] 继续") :
-                           ui.text("choose","[上下] 选择   [Enter] 确认");
+        std::string keys = timeline.active() || m_choice < 0 ? ui.text("continue","[E] 继续") :
+                           ui.text("choose","[上下] 选择   [E] 确认");
         if (content > room) keys += "   [PgUp/PgDn] 翻页";
         doc.set("keys",keys);
         doc.set("body",body);
@@ -371,7 +366,7 @@ namespace Narusaka
         }
         doc.set("stock",m_stockRowsData);
         doc.set("footer",h-29);
-        doc.set("keys",ui.text("shopKeys","上下选择  Enter 购买  B 返回"));
+        doc.set("keys",ui.text("shopKeys","上下选择  E 购买  Esc 返回"));
         doc.on("buy",[this,first](int i) { m_clickedProduct = first+i; });
         doc.draw(p,{w,h});
     }
@@ -387,20 +382,13 @@ namespace Narusaka
         {
             const float w = std::min(430.f,width-42);
             badge(canvas,{x+(width-w-28)/2,y+height*.38f},
-                  ui.text("resume","找到上次的进度\n\n[Enter] 继续游戏      [N] 重新开始"),ui.teal,w,ui.navy);
+                  ui.text("resume","找到上次的进度\n\n[E] 继续游戏      [N] 重新开始"),ui.teal,w,ui.navy);
         }
         else if (m_shopping) drawShop(x,y,width,height);
         else if (m_journal) drawJournal(x,y,width,height);
         else
         {
             m_demo.draw(x,y,width,height);
-            if (!talking() && !m_shop.empty())
-            {
-                const auto& shop = data["shops"][m_shop];
-                auto prompt = ui.text("shopHint","[B] ")+shop["label"].string_value();
-                if (!m_demo.story().shopOpen(m_shop)) prompt += "  "+shop["open"].string_value()+" - "+shop["close"].string_value();
-                badge(canvas,{x+18,y+height-70},prompt,ui.gold,width-64,ui.navy);
-            }
             if (!talking() && !m_demo.residentLine().empty())
                 badge(canvas,{x+18,y+height*.53f},m_demo.residentLine(),ui.paper,width-64,ui.navy);
         }

@@ -66,12 +66,12 @@ def square(rng):
 
 
 SHOP_SIGNS = ('喫茶','本屋','松田写真館','潮風食堂','パン','魚屋','牛乳','鳴坂商店')
-DOOR_X = 1.23
+DOOR_X = 0
 SHOP_NAMES = ('Cafe','Bookshop','Photo studio','Diner','Bakery','Fishmonger','Dairy','General store')
 
 
 def shop_plan(spec):
-    return Building(6,10.8,spec['floors'],spec['storey'],stair_side=-1,panes=spec['panes'])
+    return Building(6,10,spec['floors'],spec['storey'],stair_side=-1,panes=spec['panes'])
 
 
 def shop(kind,lit,glazing,plan,spec):
@@ -249,7 +249,7 @@ def bake_market(root,save,asset,glazing,catalog,structures=False):
         dx,dy=at(DOOR_X,-.19)
         instance(door,'SlidingDoor',dx,dy,yaw)
         title=SHOP_NAMES[kind]
-        triggers.append(dict(center=vec(dx,dy,0),radius=1.95,target=door,offset=vec(-2.14*c,-2.14*s,0),
+        triggers.append(dict(center=vec(dx,dy,0),radius=1.95,target=door,offset=vec(-2*c,-2*s,0),
                              duration=.52,prompt='Open  /  '+title,reverse_prompt='Close  /  '+title,
                              clearance=vec(3.55,.49,2.4) if c else vec(.49,3.55,2.4),
                              blocked_prompt='Step clear of the doorway'))

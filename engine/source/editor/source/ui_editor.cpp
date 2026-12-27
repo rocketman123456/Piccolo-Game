@@ -5,6 +5,7 @@
 #include "editor/include/editor_history.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/ui/ui_document.h"
+#include "runtime/platform/file_service/file_service.h"
 #include "runtime/resource/asset_manager/asset_manager.h"
 #include "story_editor_document.h"
 #include "story_editor_widgets.h"
@@ -38,20 +39,26 @@ namespace Piccolo
                    *path.lexically_relative("asset/ui").begin() != "..";
         }
 
+        fs::path sourcePath(const std::string& url)
+        {
+#ifdef PICCOLO_AUTHORING_ROOT
+            return fs::path(PICCOLO_AUTHORING_ROOT) / url;
+#elif defined(PICCOLO_GAME_SOURCE)
+            return fs::path(PICCOLO_GAME_SOURCE) / url;
+#else
+            return g_runtime_global_context.m_asset_manager->getFullPath(url);
+#endif
+        }
+
         fs::path fullPath(const std::string& url)
         {
-            const auto deployed = g_runtime_global_context.m_asset_manager->getFullPath(url);
-#if defined(PICCOLO_AUTHORING_ROOT) || defined(PICCOLO_GAME_SOURCE)
-#ifdef PICCOLO_AUTHORING_ROOT
-            const auto source = fs::path(PICCOLO_AUTHORING_ROOT) / url;
-#else
-            const auto source = fs::path(PICCOLO_GAME_SOURCE) / url;
-#endif
+            const auto source = sourcePath(url);
             std::error_code ec;
             if (fs::is_regular_file(source, ec)) return fs::absolute(source);
-#endif
-            return fs::absolute(deployed);
+            return g_runtime_global_context.m_asset_manager->getFullPath(url);
         }
+
+        bool isTheme(const std::string& url) { return fs::path(url).stem().extension() == ".theme"; }
 
         const Json& at(const Json& root, const Path& path)
         {
@@ -168,7 +175,7 @@ namespace Piccolo
         class UIEditor final : public EditorAssetTool
         {
         public:
-            const char* title() const override { return "UI 编辑器"; }
+            const char* title() const override { return "UI Studio"; }
             const char* assetType() const override { return "ui"; }
             bool supports(const GObject&) const override { return false; }
             bool focused() const override { return m_visible && m_focused; }
@@ -179,23 +186,40 @@ namespace Piccolo
             void openAsset(const std::string& path) override
             {
                 focusDraft();
-                if (!path.empty() && path != m_url) request(path, false, false);
+                if (!path.empty())
+                {
+                    if (path != m_url) request(path, false, isTheme(path));
+                }
+                else if (m_url.empty())
+                {
+                    refreshFiles();
+                    const auto first = std::find_if(m_files.begin(), m_files.end(), [](const auto& file) {
+                        return fs::path(file).stem().extension() == ".ui";
+                    });
+                    if (first != m_files.end()) load(*first, false, false);
+                    else if (!m_files.empty()) load(m_files.front(), false, isTheme(m_files.front()));
+                }
             }
 
             void focusDraft() override { m_visible = true; m_focus = true; }
 
-            bool draw(unsigned) override
+            bool draw(unsigned dock) override
             {
+                m_focused = false;
                 if (!m_visible) return false;
                 m_published = false;
-                if (m_focus) ImGui::SetNextWindowFocus();
+                if (dock && !ImGui::FindWindowByName(title()))
+                {
+                    // Older layouts saved the forced full-screen window at the viewport origin.
+                    const auto* saved = ImGui::FindWindowSettingsByID(ImHashStr(title()));
+                    if (!saved || (!saved->DockId && !saved->Pos.x && !saved->Pos.y))
+                        ImGui::SetNextWindowDockID(dock, ImGuiCond_Once);
+                }
+                if (m_focus) { ImGui::SetNextWindowFocus(); ImGui::SetNextWindowCollapsed(false); }
                 m_focus = false;
-                auto* viewport = ImGui::GetMainViewport();
-                ImGui::SetNextWindowDockID(0);
-                ImGui::SetNextWindowPos(viewport->WorkPos);
-                ImGui::SetNextWindowSize(viewport->WorkSize);
+                ImGui::SetNextWindowSize({900, 640}, ImGuiCond_FirstUseEver);
                 bool open = true;
-                if (ImGui::Begin(title(), &open,ImGuiWindowFlags_NoDocking|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoResize|ImGuiWindowFlags_NoCollapse))
+                if (ImGui::Begin(title(), &open))
                 {
                     m_focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
                     toolbar();
@@ -312,14 +336,55 @@ namespace Piccolo
                 return false;
             }
 
+            void refreshFiles()
+            {
+                m_files.clear();
+                const auto scan = [this](const fs::path& directory) {
+                    for (const auto& file : g_runtime_global_context.m_file_system->getFiles(directory))
+                    {
+                        if (file.extension() != ".json") continue;
+                        const auto url = fs::path("asset/ui") / file.lexically_relative(directory);
+                        m_files.push_back(url.generic_string());
+                    }
+                };
+                const auto source = sourcePath("asset/ui");
+                const auto deployed = g_runtime_global_context.m_asset_manager->getFullPath("asset/ui");
+                scan(source);
+                if (source != deployed) scan(deployed);
+                std::sort(m_files.begin(), m_files.end());
+                m_files.erase(std::unique(m_files.begin(), m_files.end()), m_files.end());
+            }
+
             void toolbar()
             {
-                ImGui::SetNextItemWidth(std::max(100.f, ImGui::GetContentRegionAvail().x - 370));
-                input("##文件路径", m_path);
+                ImGui::SetNextItemWidth(std::max(100.f, ImGui::GetContentRegionAvail().x - 320));
+                if (ImGui::BeginCombo("##界面资源", m_url.empty() ? "选择界面或主题" : m_url.c_str(), ImGuiComboFlags_HeightLarge))
+                {
+                    if (ImGui::IsWindowAppearing()) refreshFiles();
+                    if (m_files.empty()) ImGui::TextDisabled("asset/ui 下暂无界面，可新建文件");
+                    for (const auto& file : m_files)
+                    {
+                        const bool selected = file == m_url;
+                        if (ImGui::Selectable(file.c_str(), selected) && !selected) request(file, false, isTheme(file));
+                        if (selected) ImGui::SetItemDefaultFocus();
+                    }
+                    ImGui::EndCombo();
+                }
                 ImGui::SameLine();
-                if (ImGui::Button("打开")) request(m_path, false, false);
-                ImGui::SameLine();
-                if (ImGui::Button("新建")) request(m_path, true, false);
+                if (ImGui::Button("新建 / 路径")) ImGui::OpenPopup("界面文件");
+                if (ImGui::BeginPopup("界面文件"))
+                {
+                    ImGui::SetNextItemWidth(340);
+                    input("##文件路径", m_path);
+                    const bool create = ImGui::Button("新建");
+                    ImGui::SameLine();
+                    if (ImGui::Button("打开") || create)
+                    {
+                        request(m_path, create, isTheme(m_path));
+                        ImGui::CloseCurrentPopup();
+                    }
+                    ImGui::EndPopup();
+                }
                 ImGui::SameLine();
                 if (enabledButton("保存并发布", !m_url.empty()) && validate(m_draft, m_url, m_theme) && m_file.publish(m_draft, m_message))
                 {
@@ -330,7 +395,7 @@ namespace Piccolo
                 if (enabledButton("撤销", m_history.canUndo())) replay(false);
                 ImGui::SameLine();
                 if (enabledButton("重做", m_history.canRedo())) replay(true);
-                if (!m_url.empty()) ImGui::Text("%s%s", m_url.c_str(), dirty() ? "  *" : "");
+                if (dirty()) { ImGui::SameLine(); ImGui::TextUnformatted("*"); }
             }
 
             void replay(bool redo)
@@ -380,13 +445,13 @@ namespace Piccolo
                 ImGui::TableNextColumn();
                 if (ImGui::BeginChild("属性与动画"))
                 {
-                    if (ImGui::BeginTabBar("编辑方式"))
+                    if (ImGui::BeginTabBar("Editing", ImGuiTabBarFlags_FittingPolicyScroll))
                     {
-                        if (ImGui::BeginTabItem("属性")) { inspector(); ImGui::EndTabItem(); }
-                        if (ImGui::BeginTabItem("动画")) { timeline(); ImGui::EndTabItem(); }
+                        if (ImGui::BeginTabItem("Properties")) { inspector(); ImGui::EndTabItem(); }
+                        if (ImGui::BeginTabItem("Animation")) { timeline(); ImGui::EndTabItem(); }
                         if (ImGui::BeginTabItem("JSON")) { raw(); ImGui::EndTabItem(); }
-                        if (ImGui::BeginTabItem("示例数据")) { samples(); ImGui::EndTabItem(); }
-                        if (ImGui::BeginTabItem("调试"))
+                        if (ImGui::BeginTabItem("Samples")) { samples(); ImGui::EndTabItem(); }
+                        if (ImGui::BeginTabItem("Debug"))
                         {
                             const auto& s=m_preview.stats();
                             ImGui::Text("节点 %d · 可见 %d · 批次 %d",s.nodes,s.visible,s.drawCalls);
@@ -911,6 +976,7 @@ namespace Piccolo
                     m_raw = current.dump();
                 }
                 multiline("##完整节点", m_raw, {-1, std::max(90.f, ImGui::GetContentRegionAvail().y - 40)});
+                if (m_theme) m_drew = ImGui::IsItemVisible();
                 if (ImGui::Button("应用 JSON"))
                 {
                     std::string error;
@@ -1019,6 +1085,7 @@ namespace Piccolo
 
             StoryDocument m_file {StoryDocument::Kind::UI};
             std::string m_url, m_message, m_validation, m_dependency, m_pending;
+            std::vector<std::string> m_files;
             std::string m_path {"asset/ui/untitled.ui.json"};
             std::string m_sample_text, m_raw, m_track {"enter"}, m_new_track {"selected"};
             Json m_draft, m_raw_node, m_sample;

@@ -10,5 +10,13 @@
   {"id":"wood","name":"木材","category":"material","description":"与石材一起制作围裙。","icon":"wood","limit":50,"price":8},
   {"id":"stone","name":"石材","category":"material","description":"与木材一起制作围裙。","icon":"stone","limit":50,"price":5},
   {"id":"apron","name":"围裙","category":"equipment","description":"按 G 穿脱，穿着播种提升一级品质。","icon":"apron","limit":1,"price":0},
-  {"id":"soup","name":"蔬菜汤","category":"food","description":"按 X 饮用，接下来三次播种提升一级品质。","icon":"soup","limit":10,"price":0}
+  {"id":"soup","name":"蔬菜汤","category":"food","description":"按 X 饮用，接下来三次播种提升一级品质。","icon":"soup","limit":10,"price":0},
+  {"id":"tomato_seed","name":"番茄种子","category":"seed","description":"每阶段生长 6 秒，发芽后再浇水。","icon":"tomato_seed","limit":30,"price":0,"crop":"tomato"},
+  {"id":"corn_seed","name":"玉米种子","category":"seed","description":"每阶段生长 10 秒，发芽后再浇水。","icon":"corn_seed","limit":30,"price":0,"crop":"corn"},
+  {"id":"cabbage_seed","name":"卷心菜种子","category":"seed","description":"每阶段生长 7 秒，发芽后再浇水。","icon":"cabbage_seed","limit":30,"price":0,"crop":"cabbage"},
+  {"id":"pumpkin_seed","name":"南瓜种子","category":"seed","description":"每阶段生长 12 秒，发芽后再浇水。","icon":"pumpkin_seed","limit":30,"price":0,"crop":"pumpkin"},
+  {"id":"tomato","name":"番茄","category":"crop","description":"鲜红多汁的番茄。","icon":"tomato","limit":20,"price":44},
+  {"id":"corn","name":"玉米","category":"crop","description":"金黄饱满的玉米棒。","icon":"corn","limit":20,"price":76},
+  {"id":"cabbage","name":"卷心菜","category":"crop","description":"叶片紧实的卷心菜。","icon":"cabbage","limit":20,"price":50},
+  {"id":"pumpkin","name":"南瓜","category":"crop","description":"个头圆润的甜南瓜。","icon":"pumpkin","limit":20,"price":94}
 ]

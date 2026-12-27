@@ -4,7 +4,7 @@
 #include "editor/include/editor_history.h"
 #include "runtime/core/meta/json.h"
 #include <filesystem>
-#include <functional>
+#include "room_editor.h"
 
 namespace Narusaka
 {
@@ -13,21 +13,21 @@ namespace Narusaka
     public:
         enum class Kind { Building, Environment };
         explicit BuildingEditor(std::filesystem::path root, Kind kind = Kind::Building) :
-            project(std::move(root)), environment(kind == Kind::Environment) {}
+            project(std::move(root)), environment(kind == Kind::Environment), rooms(project) {}
         const char* title() const override { return environment ? "Environment Studio" : "Building Studio"; }
         const char* assetType() const override { return environment ? "environment" : "building"; }
-        const char* publishMessage() const override { return m_status.c_str(); }
+        const char* publishMessage() const override { return layoutMode ? rooms.publishMessage() : m_status.c_str(); }
         bool supports(const Piccolo::GObject& object) const override;
         void openAsset(const std::string& path) override;
         void openInstance(const std::string& path,const std::string& name) override;
-        std::function<void(const std::string&)> openRoom;
+        const RoomState* playDraft() const { return layoutMode ? rooms.playDraft() : nullptr; }
         void setSceneContext(const std::string& url, bool busy) override;
-        bool reloadPublishedScene() const override { return m_reload; }
+        bool reloadPublishedScene() const override { return !layoutMode && m_reload; }
         bool draw(unsigned int dock) override;
         void focusDraft() override;
-        bool dirty() const override { return m_history.modified(); }
+        bool dirty() const override { return layoutMode ? rooms.dirty() : m_history.modified(); }
         bool focused() const override { return m_focused; }
-        bool previewReady() const { return m_preview.ready() && !m_pending; }
+        bool previewReady() const override { return layoutMode ? rooms.previewReady() : m_preview.ready() && !m_pending; }
 
     private:
         struct Draft
@@ -51,6 +51,9 @@ namespace Narusaka
         bool affectsScene() const;
         const std::filesystem::path project;
         const bool environment;
+        void editLayout(const std::string& target);
+        RoomEditor rooms;
+        bool layoutMode=false;
         std::string instance;
         Piccolo::EditHistory<Edit> m_history;
         BuildingPreview m_preview;

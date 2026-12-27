@@ -337,5 +337,5 @@ int main(int argc, char** argv)
     if (!delivered || late || manager.getCurrentActiveLevel().lock() == copy)
         throw std::runtime_error("Wrong event or listener set across reload");
     std::cout << "Checked " << count << " doors" << std::endl;
-    return count == 15 ? 0 : 3;
+    return count == 14 ? 0 : 3;
 }

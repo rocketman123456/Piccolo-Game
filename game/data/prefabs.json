@@ -13,12 +13,12 @@
     "KitayamaPlotSoil":{"ground":"cedar","fleck":"wood"}
   },
   "buildings":{
-    "cottage":{"floors":1,"width":7.6,"depth":11.6,"wall":"cream","roof":"tile","sign":""},
-    "townhouse":{"floors":2,"width":7.6,"depth":11.6,"wall":"cream","roof":"tile","sign":""},
-    "market":{"floors":3,"width":7.6,"depth":11.6,"wall":"cream","roof":"tile","sign":"鳴坂商店"},
-    "cafe":{"floors":2,"width":7.6,"depth":11.6,"wall":"mint","roof":"clay","sign":"喫茶"},
-    "apartments":{"floors":4,"width":7.6,"depth":11.6,"wall":"chalk","roof":"tile","sign":""},
-    "bookshop":{"floors":5,"width":7.6,"depth":11.6,"wall":"chalk","roof":"clay","sign":"本屋"}
+    "cottage":{"floors":1,"width":8,"depth":12,"wall":"cream","roof":"tile","sign":""},
+    "townhouse":{"floors":2,"width":8,"depth":12,"wall":"cream","roof":"tile","sign":""},
+    "market":{"floors":3,"width":8,"depth":12,"wall":"cream","roof":"tile","sign":"鳴坂商店"},
+    "cafe":{"floors":2,"width":8,"depth":12,"wall":"mint","roof":"clay","sign":"喫茶"},
+    "apartments":{"floors":4,"width":8,"depth":12,"wall":"chalk","roof":"tile","sign":""},
+    "bookshop":{"floors":5,"width":8,"depth":12,"wall":"chalk","roof":"clay","sign":"本屋"}
   },
   "shops":[
     {"floors":2,"wall":"cream","roof":"tile","storey":3.2,"panes":3,"trim":"brownCloth"},

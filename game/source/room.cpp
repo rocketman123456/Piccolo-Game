@@ -36,7 +36,8 @@ namespace Narusaka
         }
         bool decode(const RoomCatalog& catalog,const Json& json, Layout& out)
         {
-            if (json["version"].int_value()!=1 || !json["pieces"].is_array() || !readCounts(catalog,json["stock"],out.stock)) return false;
+            const auto version=json["version"].number_value();
+            if (version!=4 || !json["pieces"].is_array() || !readCounts(catalog,json["stock"],out.stock)) return false;
             for (const auto& row : json["pieces"].array_items())
             {
                 if (!row["x"].is_number() || !row["y"].is_number() || !row["angle"].is_number()) return false;
@@ -45,6 +46,10 @@ namespace Narusaka
                 p.event=row["event"].string_value();
                 p.locked=row["locked"].bool_value();
                 p.npc=row["npc"].bool_value();
+                p.fromBag=row["fromBag"].bool_value();
+                if (!row["wallHeight"].is_number() || !row["storey"].is_number() || row["storey"].number_value()!=row["storey"].int_value()) return false;
+                p.wallHeight=float(row["wallHeight"].number_value());
+                p.storey=row["storey"].int_value();
                 if (!catalog.furniture.count(p.type) || !readCounts(catalog,row["contents"],p.contents)) return false;
                 out.pieces.push_back(std::move(p));
             }
@@ -53,7 +58,8 @@ namespace Narusaka
         bool same(const Piece& a, const Piece& b)
         {
             return a.id==b.id && a.type==b.type && a.parent==b.parent && a.x==b.x && a.y==b.y && a.angle==b.angle &&
-                   a.on==b.on && a.contents==b.contents && a.event==b.event && a.locked==b.locked && a.npc==b.npc;
+                   a.on==b.on && a.contents==b.contents && a.event==b.event && a.locked==b.locked && a.npc==b.npc &&
+                   a.fromBag==b.fromBag && a.wallHeight==b.wallHeight && a.storey==b.storey;
         }
     }
 
@@ -70,7 +76,8 @@ namespace Narusaka
             for (const auto& [id,n] : layout.stock) if (n) total[id]=n;
             for (const auto& p : layout.pieces)
             {
-                ++total[p.type];
+                // The test player's furniture bag supplies instances, never warehouse or cabinet stock.
+                if (!p.fromBag) ++total[p.type];
                 for (const auto& [id,n] : p.contents) if (n) total[id]+=n;
             }
             return total;
@@ -91,7 +98,8 @@ namespace Narusaka
             const bool protectedPiece=fixed || p->locked || !p->event.empty() || !p->npc || (!restoring && !p->contents.empty());
             if (!newer.count(id)) { if (protectedPiece) return false; continue; }
             const auto& q=*newer.at(id);
-            if (q.event!=p->event || q.npc!=p->npc || q.locked!=p->locked || (protectedPiece && p->type!=q.type) ||
+            if (q.event!=p->event || q.npc!=p->npc || q.locked!=p->locked ||
+                (protectedPiece && (p->type!=q.type || p->fromBag!=q.fromBag)) ||
                 ((!restoring || fixed) && p->contents!=q.contents)) return false;
             if (!fixed && !p->locked) continue;
             const Piece* node=p;
@@ -99,7 +107,8 @@ namespace Narusaka
             {
                 if (n>=old.size() || !newer.count(node->id)) return false;
                 const auto& next=*newer.at(node->id);
-                if (node->type!=next.type || node->parent!=next.parent || node->x!=next.x || node->y!=next.y || node->angle!=next.angle) return false;
+                if (node->type!=next.type || node->parent!=next.parent || node->x!=next.x || node->y!=next.y ||
+                    node->angle!=next.angle || node->wallHeight!=next.wallHeight || node->storey!=next.storey || node->fromBag!=next.fromBag) return false;
                 if (node->parent.empty()) break;
                 if (!old.count(node->parent)) return false;
                 node=old.at(node->parent);
@@ -120,7 +129,16 @@ namespace Narusaka
             auto number=[&](const char* key){return float(f[key].number_value());};
             Furniture def {f["id"].string_value(),f["name"].string_value(),f["model"].string_value(),f["action"].string_value(),
                            f["mount"].string_value(),number("w"),number("d"),number("h"),number("seat"),number("surface"),
-                           f["solid"].bool_value(),f["stock"].int_value()};
+                           f["solid"].bool_value(),f["stock"].int_value(),number("seatX"),number("seatY"),number("seatYaw"),
+                           f["structure"].bool_value(),number("inset")};
+            for (const auto& shape : f["colliders"].array_items())
+            {
+                const auto& a=shape.array_items();
+                if (a.size()!=6 && a.size()!=7) return false;
+                def.colliders.push_back({float(a[0].number_value()),float(a[1].number_value()),float(a[2].number_value()),
+                                         float(a[3].number_value()),float(a[4].number_value()),float(a[5].number_value()),
+                                         a.size()==7?float(a[6].number_value()):0.f});
+            }
             if (def.id.empty() || def.w<=0 || def.d<=0 || def.h<=0 || !furniture.emplace(def.id,def).second) return false;
         }
         for (const auto& style : data["styles"].array_items())
@@ -141,6 +159,21 @@ namespace Narusaka
                        r["style"].string_value(),r["floor"].int_value(),r["stairs"].int_value(),number("x"),number("y"),number("z"),
                        number("yaw"),number("w"),number("d"),number("height"),number("door"),r["editable"].bool_value()};
             room.source=r["source"].string_value();
+            room.plot=r["plot"].bool_value();
+            for (const auto& m:r["modules"].array_items())
+            {
+                if (m.array_items().size()!=5 || m[3].number_value()<=0 || m[4].number_value()<=0) return false;
+                room.modules.push_back({m[0].string_value(),float(m[1].number_value()),float(m[2].number_value()),
+                                        float(m[3].number_value()),float(m[4].number_value())});
+            }
+            if (room.modules.empty()!=room.plot) return false;
+            const auto& shell=r["shell"];
+            auto length=[&](const char* key){return float(shell[key].number_value());};
+            room.shell={length("wall"),length("ceiling"),length("doorWidth"),length("doorDepth"),length("doorHeight"),
+                        length("stairWidth"),length("flight"),length("landing")};
+            if (room.shell.wall<=0 || room.shell.ceiling<=0 || room.ceilingZ()<=0 || room.shell.doorWidth<=0 ||
+                room.shell.doorDepth<=0 || room.shell.doorHeight<=0 || room.shell.stairWidth<=0 ||
+                room.shell.flight<=0 || room.shell.landing<=0) return false;
             if (room.id.empty() || room.id.find_first_of("/\\")!=std::string::npos || !ids.insert(room.id).second ||
                 room.w<=0 || room.d<=0 || room.height<=0) return false;
             const auto file=root/"layouts"/(room.id+".json");
@@ -186,7 +219,12 @@ namespace Narusaka
     {
         auto data=loadFile(file);
         Layout next;
-        if (data["room"].string_value()!=state.room.id || !decode(*this,data,next) || !validate(state.room,next).empty()) return false;
+        if (data["room"].string_value()!=state.room.id || !decode(*this,data,next)) return false;
+        if (!validate(state.room,next).empty()) return false;
+        const auto& preset=data["preset"].string_value();
+        const auto& style=data["style"].string_value();
+        if (presets.count(preset)) state.room.preset=preset;
+        if (styles.count(style)) state.room.style=style;
         state.layout=std::move(next);
         return true;
     }
@@ -197,8 +235,9 @@ namespace Narusaka
         Json::array rows;
         for (const auto& p : state.layout.pieces)
             rows.emplace_back(Json::object{{"id",p.id},{"type",p.type},{"parent",p.parent},{"x",p.x},{"y",p.y},
-                {"angle",p.angle},{"on",p.on},{"event",p.event},{"locked",p.locked},{"npc",p.npc},{"contents",counts(p.contents)}});
-        Json data=Json::object{{"version",1},{"room",state.room.id},{"editable",state.room.editable},{"pieces",std::move(rows)},
+                {"angle",p.angle},{"on",p.on},{"event",p.event},{"locked",p.locked},{"npc",p.npc},{"contents",counts(p.contents)},
+                {"fromBag",p.fromBag},{"wallHeight",p.wallHeight},{"storey",p.storey}});
+        Json data=Json::object{{"version",4},{"room",state.room.id},{"editable",state.room.editable},{"pieces",std::move(rows)},
                                {"preset",state.room.preset},{"style",state.room.style},{"stock",counts(state.layout.stock)}};
         std::error_code ec;
         fs::create_directories(file.parent_path(),ec);

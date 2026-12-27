@@ -218,7 +218,10 @@ namespace Narusaka
     {
         const auto& panels=m_catalog["panels"].array_items();
         if (panels.empty()) {ImGui::TextDisabled("没有%s面板配置", subject());return;}
-        const int columns=std::min(int(panels.size()),ImGui::GetContentRegionAvail().x>=6*(2*ImGui::GetFontSize()+22)?6:3);
+        float labelWidth=0;
+        for (const auto& panel:panels)
+            labelWidth=std::max(labelWidth,ImGui::CalcTextSize(panel["label"].string_value().c_str()).x);
+        const int columns=std::min(int(panels.size()),columnWidth(6)>=labelWidth+2*ImGui::GetStyle().FramePadding.x?6:3);
         const float tabWidth=columnWidth(columns);
         for (size_t i=0;i<panels.size();++i)
         {

@@ -42,4 +42,14 @@ int main(int argc,char** argv)
     if (!inv.remove(0,1)) throw std::runtime_error("Unable to empty belt slot");
     inv.refillBelt(0,Turnip);
     if (inv.slots[0].quantity!=limit || inv.slots[8].item!=Empty) throw std::runtime_error("Belt refill duplicated goods");
+    Inventory produce;
+    produce.defs=inv.defs;
+    int revenue=story.money();
+    for (Item crop : {Tomato,Corn,Cabbage,Pumpkin})
+    {
+        const auto& d=produce.defs[crop];
+        revenue+=d.price;
+        if (d.price<=0 || !story.exchange({{d.id,1}}) || !produce.add({crop,1}) || !produce.move(0,72,1) ||
+            !produce.sell(story) || story.money()!=revenue || produce.count(crop)) throw std::runtime_error(d.id);
+    }
 }

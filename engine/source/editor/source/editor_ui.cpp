@@ -48,12 +48,18 @@ namespace Piccolo
             for (const auto& [old_name, name] : {std::pair {"World Objects", "Hierarchy"},
                                                  {"Components Details", "Inspector"},
                                                  {"Game Engine", "Scene"},
-                                                 {"File Content", "Assets"}})
+                                                 {"File Content", "Assets"},
+                                                 {"UI 编辑器", "UI Studio"},
+                                                 {"物品编辑器", "Item Studio"}})
             {
                 const std::string section = std::string("[Window][") + old_name + "]";
                 auto              pos     = ini.find(section);
                 if (pos != std::string::npos)
                     ini.replace(pos, section.size(), std::string("[Window][") + name + "]");
+                const std::string key = std::string("\n") + old_name + "=";
+                pos = ini.find(key);
+                if (pos != std::string::npos)
+                    ini.replace(pos + 1, key.size() - 2, name);
             }
             ImGui::LoadIniSettingsFromMemory(ini.c_str(), ini.size());
         }
@@ -222,16 +228,19 @@ namespace Piccolo
                         scene()->getEditorCamera()->setFOVx(camera->getFOVx());
             }
         }
-        if (!m_startup_tool.empty() && !m_ui_opened)
-        {
-            registry.find(m_startup_tool)->openAsset(m_startup_asset);
-            m_ui_opened = true;
-        }
         if (m_smoke && m_startup_tool.empty())
             runSmokeStep();
         else if (m_smoke && ++m_smoke_frame == 12)
         {
-            m_smoke_passed = registry.find(m_startup_tool)->previewReady();
+            const auto* tool = registry.find(m_startup_tool);
+            m_smoke_passed = tool->previewReady();
+            if (m_startup_tool == "ui")
+            {
+                const auto* panel = ImGui::FindWindowByName(tool->title());
+                const auto* scene = ImGui::FindWindowByName("Scene");
+                m_smoke_passed &= panel && scene && panel->DockNode && panel->DockNode == scene->DockNode &&
+                                  panel->DockTabIsVisible;
+            }
             m_smoke_complete = true;
             glfwSetWindowShouldClose(window()->getWindow(), GLFW_TRUE);
         }
@@ -271,6 +280,12 @@ namespace Piccolo
                     notify(editor->publishMessage());
                 }
             }
+        // Restored tabs consume their focus requests on the first draw. Give the requested tool the next frame.
+        if (!m_startup_tool.empty() && !m_ui_opened)
+        {
+            registry.find(m_startup_tool)->openAsset(m_startup_asset);
+            m_ui_opened = true;
+        }
         drawConfirmation();
         if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsAnyItemActive())
             m_history.finish();

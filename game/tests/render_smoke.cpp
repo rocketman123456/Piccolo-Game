@@ -67,7 +67,7 @@ int main(int argc, char** argv)
             if (!level || level->getLevelResUrl() != expected || level->getCurrentActiveCharacter().expired())
                 throw std::runtime_error(std::string("Expected playable level: ") + expected);
         };
-        auto cross = [&](Vector3 p, bool north = true) {
+        auto movePlayer = [&](Vector3 p, bool north) {
             auto level = ctx.m_world_manager->getCurrentActiveLevel().lock();
             auto player = level->getCurrentActiveCharacter().lock();
             auto object = player->getObject().lock();
@@ -75,6 +75,9 @@ int main(int argc, char** argv)
             player->setPosition(p);
             object->tryGetComponent(TransformComponent)->setPosition(p);
             object->tryGetComponent(MotorComponent)->resetMotion(p);
+        };
+        auto cross = [&](Vector3 p, bool north = true) {
+            movePlayer(p,north);
             ctx.m_input_system->onKey(GLFW_KEY_E, 0, GLFW_PRESS, 0);
             ctx.m_input_system->onKey(GLFW_KEY_E, 0, GLFW_RELEASE, 0);
         };
@@ -85,10 +88,22 @@ int main(int argc, char** argv)
                 if (!engine.tickOneFrame(1.f/60.f)) throw std::runtime_error("Kitayama preview failed");
         };
         frames("asset/level/kitayama.level.json");
+        movePlayer({-14,7,0},true);
+        for (int cycle=0;cycle<2;++cycle)
+        {
+            frames("asset/level/kitayama.level.json");
+            press(GLFW_KEY_H);
+            if (!ui.game.ownsEscape()) throw std::runtime_error("House controls unavailable");
+            press(GLFW_KEY_ESCAPE);
+            if (ui.game.ownsEscape()) press(GLFW_KEY_ESCAPE);
+            if (ui.game.ownsEscape()) throw std::runtime_error("House controls stuck");
+            press(cycle==0 ? GLFW_KEY_LEFT_BRACKET : GLFW_KEY_F4);
+        }
         cross({-1.85f,-6,0});
-        press(GLFW_KEY_T);
+        frames("asset/level/kitayama.level.json");
+        press(GLFW_KEY_E);
         if (!ui.game.talking()) throw std::runtime_error("Animal dialogue did not open");
-        press(GLFW_KEY_ENTER);
+        press(GLFW_KEY_E);
         if (ui.game.talking()) throw std::runtime_error("Animal dialogue did not close");
         press(GLFW_KEY_M);
         press(GLFW_KEY_M);
@@ -110,7 +125,8 @@ int main(int argc, char** argv)
         cross({-8,-12.5f,0});
         frames("asset/level/kitayama.level.json");
         cross({-1.85f,-6,0});
-        press(GLFW_KEY_T);
+        frames("asset/level/kitayama.level.json");
+        press(GLFW_KEY_E);
         auto returned = ctx.m_world_manager->gameState();
         if (!returned || !ui.game.talking() || returned->dialogueSource() != StoryRuntime::Interaction::Special)
             throw std::runtime_error("Missing cross-map dialogue");
@@ -154,9 +170,9 @@ int main(int argc, char** argv)
             const auto& items=ctx.m_world_manager->gameState()->items();
             return items.count(id)?items.at(id).int_value():0;
         };
-        auto work=[&](int slot,bool prop) {
+        auto work=[&](int slot,bool prop,int key=GLFW_KEY_E) {
             press(GLFW_KEY_1+slot-1);
-            press(GLFW_KEY_R);
+            press(key);
             advance(3);
             if (!objectNamed("Ritsu")->tryGetComponent(AnimationComponent)->paused() ||
                 objectNamed("KitayamaHeldTool")->tryGetComponent(MeshComponent)->isVisible()!=prop)
@@ -165,17 +181,18 @@ int main(int argc, char** argv)
         };
         cross({4,-8.15f,0});
         advance(2);
-        work(1,true);
+        work(5,true);
         work(5,false);
-        work(4,true);
+        work(5,true);
         advance(43);
-        work(4,true);
+        work(5,true);
         advance(43);
         work(1,false);
         if (count("turnip")!=1 || count("turnip_seed")!=7) throw std::runtime_error("Harvest failed");
         cross({-4.8f,3.5f,0});
         advance(2);
-        if (count("turnip_seed")!=8) throw std::runtime_error("Missing seed refill");
+        if (count("turnip_seed")!=8 || count("tomato_seed")!=4 || count("corn_seed")!=4 ||
+            count("cabbage_seed")!=4 || count("pumpkin_seed")!=4) throw std::runtime_error("Missing seed refill");
         auto openChest=[&] {
             cross({3.6f,4.8f,0},false);
             advance(3);
@@ -252,7 +269,7 @@ int main(int argc, char** argv)
             throw std::runtime_error("Sale did not settle exactly once");
         if (!ctx.m_world_manager->gameState()->exchange({{"turnip",3}})) throw std::runtime_error("Missing crop grant");
         advance(2);
-        drag(point(200,8),tray,1);
+        drag(crop,tray,1);
         drag(button,button);
         if (count("turnip")!=2 || ctx.m_world_manager->gameState()->money()!=before+72)
             throw std::runtime_error("Right drag did not sell exactly one crop");
@@ -267,7 +284,7 @@ int main(int argc, char** argv)
             throw std::runtime_error("Trade lost or starter kit duplicated on return");
         cross({4,-8.15f,0});
         advance(2);
-        work(6,false);
+        work(6,false,GLFW_KEY_R);
         if (count("carrot_seed")!=5) throw std::runtime_error("Tilled soil lost on return");
         g_is_editor_mode=true;
         advance(2);
@@ -455,6 +472,58 @@ int main(int argc, char** argv)
                 if (!engine.tickOneFrame(1.f/60.f) || std::abs(player->getPosition().z-p.z)>.02f)
                     throw std::runtime_error("Lost elevated preview pose");
         }
+        Narusaka::RoomCatalog catalog;
+        if (!catalog.load(ctx.m_asset_manager->getFullPath("asset"))) throw std::runtime_error("No room catalog");
+        const auto home=std::find_if(catalog.rooms.begin(),catalog.rooms.end(),[](const auto& r){return r.scene=="street" && r.editable && !r.plot;});
+        if (home==catalog.rooms.end()) throw std::runtime_error("No editable home");
+        const auto at=Narusaka::worldPose(*home,{0,2,0,180});
+        const Vector3 foot(at.x,at.y,at.z);
+        const Quaternion inward(Radian(at.angle*.01745329252f),Vector3::UNIT_Z);
+        player->setRotation(inward);player->setPosition(foot);
+        object->tryGetComponent(TransformComponent)->setRotation(inward);
+        object->tryGetComponent(TransformComponent)->setPosition(foot);
+        object->tryGetComponent(MotorComponent)->resetMotion(foot);
+        auto advance=[&](int n) {while (n--) if (!engine.tickOneFrame(1.f/60.f)) throw std::runtime_error("Decoration frame failed");};
+        auto press=[&](int k) {key(window,k,0,GLFW_PRESS,0);key(window,k,0,GLFW_RELEASE,0);advance(3);};
+        advance(4);press(GLFW_KEY_I);
+        if (!ui.game.ownsEscape() || ctx.m_window_system->getFocusMode()) throw std::runtime_error("Furniture bag did not release pointer");
+        press(GLFW_KEY_1);
+        auto level=ctx.m_world_manager->getCurrentActiveLevel().lock();
+        auto held=[&]() -> std::shared_ptr<GObject> {
+            for (const auto& [_,o] : level->getAllGObjects())
+                if (o->getName().find(home->id+":")==0 && o->getName().find("_1",home->id.size()+1)!=std::string::npos &&
+                    o->tryGetComponent(MeshComponent) && o->tryGetComponent(MeshComponent)->isVisible()) return o;
+            return {};
+        };
+        auto model=held();
+        if (!model || !ui.game.ownsEscape() || !ctx.m_window_system->getFocusMode()) throw std::runtime_error("Missing in-world furniture");
+        const auto id=model->getID();
+        const auto before=ctx.m_render_system->getObjectWorldBounds(id);
+        if (!before) throw std::runtime_error("Furniture not submitted to renderer");
+        const auto direction=player->getRotation()*Vector3::NEGATIVE_UNIT_Y;
+        cursor(window,640,360);cursor(window,720,360);
+        key(window,GLFW_KEY_W,0,GLFW_PRESS,0);press(GLFW_KEY_R);
+        for (int i=0;i<90 && (player->getPosition()-foot).length()<Narusaka::Room::cell+.05f;++i) advance(1);
+        key(window,GLFW_KEY_W,0,GLFW_RELEASE,0);advance(2);
+        const auto after=ctx.m_render_system->getObjectWorldBounds(id);
+        if ((player->getPosition()-foot).length()<.1f) throw std::runtime_error("Decoration froze movement");
+        if ((direction-player->getRotation()*Vector3::NEGATIVE_UNIT_Y).length()<.01f) throw std::runtime_error("Decoration froze camera");
+        if (!after || (after->getCenter()-before->getCenter()).length()<.1f)
+            throw std::runtime_error("Decoration froze model: "+model->getName()+", travel="+std::to_string((player->getPosition()-foot).length()));
+        press(GLFW_KEY_ESCAPE);press(GLFW_KEY_ESCAPE);
+        if (ui.game.ownsEscape() || held() || ctx.m_render_system->getObjectWorldBounds(id))
+            throw std::runtime_error("Decoration preview leaked");
+        const auto lot=std::find_if(catalog.rooms.begin(),catalog.rooms.end(),[](const auto& r){return r.plot && r.scene=="street";});
+        if (lot==catalog.rooms.end()) throw std::runtime_error("Missing construction plot");
+        const auto entry=Narusaka::worldPose(*lot,{0,1,0,0});
+        const Vector3 position(entry.x,entry.y,entry.z);
+        player->setPosition(position);
+        object->tryGetComponent(TransformComponent)->setPosition(position);
+        object->tryGetComponent(MotorComponent)->resetMotion(position);
+        advance(5);press(GLFW_KEY_H);
+        if (!ui.game.ownsEscape() || ctx.m_window_system->getFocusMode()) throw std::runtime_error("House panel missing");
+        press(GLFW_KEY_ESCAPE);press(GLFW_KEY_ESCAPE);
+        if (ui.game.ownsEscape()) throw std::runtime_error("House panel did not close");
     }
     engine.clear();
     engine.shutdownEngine();

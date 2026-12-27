@@ -378,7 +378,7 @@ namespace Piccolo
             Scope id(slot);
             PushItemWidth(GetContentRegionAvail().x * .58f);
             field(entry, "label", "正在做什么");
-            const char* tabs[] = {"时间", "地点与行为", "对话", "特殊剧情"};
+            const char* tabs[] = {"Time", "Activities", "Dialogue", "Events"};
             const int columns = GetContentRegionAvail().x < 365 ? 2 : 4;
             const float tab_width = (GetContentRegionAvail().x - (columns - 1)*GetStyle().ItemSpacing.x) / columns;
             for (int i = 0; i < 4; ++i)

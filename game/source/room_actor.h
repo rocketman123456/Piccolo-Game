@@ -48,10 +48,8 @@ namespace Narusaka
         void         release(size_t person);
         bool         seated(size_t person) const;
 
-        // Runtime-generated clips for the shared flat skeleton.
-        const std::shared_ptr<const Piccolo::AnimationClip>& sitClip() const { return m_sit; }
-        const std::shared_ptr<const Piccolo::AnimationClip>& sleepClip() const { return m_sleep; }
-        const RoomCatalog* catalog() const { return m_catalog; }
+        RoomPose restPose(const Claim&,float scale) const;
+        const std::shared_ptr<const Piccolo::AnimationClip>& restClip(const Claim&) const;
 
     private:
         struct Seat : Claim
@@ -63,7 +61,7 @@ namespace Narusaka
         const RoomCatalog*            m_catalog {};
         const std::vector<RoomState>* m_rooms {};
         std::map<std::string, Seat>   m_seats; // key: room id + '\n' + piece id
-        std::shared_ptr<const Piccolo::AnimationClip> m_sit, m_sleep;
+        std::shared_ptr<const Piccolo::AnimationClip> m_sit, m_low, m_sleep;
         std::weak_ptr<Piccolo::Level> m_level;
         Piccolo::Vector3 m_return, m_rest;
         Seat*                         m_player {};

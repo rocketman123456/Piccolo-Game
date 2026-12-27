@@ -39,6 +39,7 @@ namespace Piccolo
         void setVisible(bool visible) { m_visible = visible; }
         bool isVisible() const { return m_visible; }
         void setSkin(const SubMeshRes& skin);
+        float skinHeightScale() const;
         bool fadesWhenObstructing() const { return m_fade_when_obstructing; }
 
     private:

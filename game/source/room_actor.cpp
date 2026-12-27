@@ -3,6 +3,7 @@
 #include "runtime/function/character/character.h"
 #include "runtime/function/framework/component/animation/animation_component.h"
 #include "runtime/function/framework/component/motor/motor_component.h"
+#include "runtime/function/framework/component/mesh/mesh_component.h"
 #include "runtime/function/framework/component/transform/transform_component.h"
 #include "runtime/function/framework/level/level.h"
 #include "runtime/function/framework/object/object.h"
@@ -69,42 +70,44 @@ namespace Narusaka
     void RoomActor::buildClips()
     {
         if (m_sit) return;
-        // Sitting: pelvis dropped to a ~45 cm seat, thighs horizontal, knees bent,
-        // feet on the floor; a slight chest lean and relaxed arms.
-        const float sit[13][3] = {
-            {.06f, 0, 0},      // hips (pitch handled by dz at runtime)
-            {.06f, 0, 0},      // chest
-            {-.04f, 0, 0},     // head
-            {-.08f, 0, 0},     // RArm
-            {-.25f, 0, 0},     // RElbow
-            {-1.45f, 0, 0},    // RThigh
-            {1.6f, 0, 0},      // RKnee
-            {-.135f, 0, 0},    // RShoe
-            {-.08f, 0, 0},     // LArm
-            {-.25f, 0, 0},     // LElbow
-            {-1.45f, 0, 0},    // LThigh
-            {1.6f, 0, 0},      // LKnee
-            {-.135f, 0, 0}     // LShoe
+        float sit[13][3] = {
+            {0}, {.06f}, {-.04f},
+            {-.23f,-.10f}, {-.95f}, {-1.57f}, {1.54f}, {.03f},
+            {-.23f,.10f}, {-.95f}, {-1.57f}, {1.54f}, {.03f}
         };
-        m_sit = makeClip(sit);
-        // Sleeping: body pitched back horizontal, knees slightly bent, arms at
-        // the sides; dz places the pelvis on the mattress at runtime.
+        m_sit=makeClip(sit);
+        // A low cushion needs the shins forward, not through the floor.
+        for (int leg:{5,10})
+        {
+            sit[leg][0]=-1.79f;
+            sit[leg+1][0]=.66f;
+            sit[leg+2][0]=.36f;
+        }
+        m_low=makeClip(sit);
         const float sleep[13][3] = {
-            {1.35f, 0, 0},
-            {.12f, 0, 0},
-            {-.18f, 0, .1f},
-            {.15f, 0, 0},
-            {-.55f, 0, 0},
-            {-.18f, 0, 0},
-            {.3f, 0, 0},
-            {-.1f, 0, 0},
-            {.15f, 0, 0},
-            {-.55f, 0, 0},
-            {-.18f, 0, 0},
-            {.3f, 0, 0},
-            {-.1f, 0, 0}
+            {-1.5707963f}, {0}, {.055f},
+            {0,-.12f}, {-.12f}, {-.05f}, {.10f}, {-.05f},
+            {0,.12f}, {-.12f}, {-.05f}, {.10f}, {-.05f}
         };
-        m_sleep = makeClip(sleep);
+        m_sleep=makeClip(sleep);
+    }
+
+    const std::shared_ptr<const AnimationClip>& RoomActor::restClip(const Claim& seat) const
+    {
+        return seat.def->action=="sleep"?m_sleep:seat.def->seat<.3f?m_low:m_sit;
+    }
+
+    RoomPose RoomActor::restPose(const Claim& seat,float scale) const
+    {
+        const auto& state=*seat.state;
+        const auto& f=*seat.def;
+        auto p=worldPose(state.room,localPose(*m_catalog,state.room,state.layout,*seat.piece));
+        const float a=p.angle*DEGREES;
+        p.x+=f.seatX*std::cos(a)-f.seatY*std::sin(a);
+        p.y+=f.seatX*std::sin(a)+f.seatY*std::cos(a);
+        p.z+=f.seat+((f.action=="sleep"?.13f:.10f)-.9f)*scale;
+        p.angle+=f.seatYaw;
+        return p;
     }
 
     void RoomActor::setRooms(const RoomCatalog* catalog, const std::vector<RoomState>* rooms)
@@ -186,13 +189,10 @@ namespace Narusaka
         m_return     = player->getPosition();
         m_posePhase  = 0.f;
 
-        const bool lying = seat->def->action == "sleep";
-        const auto& clip = lying ? m_sleep : m_sit;
-        RoomPose world = worldPose(state.room, localPose(*m_catalog, state.room, state.layout, piece));
-        const float z = world.z + seat->def->seat;
+        const auto world=restPose(*seat,object->tryGetComponent(MeshComponent)->skinHeightScale());
         anim->setLocomotionRatio(0);
-        anim->poseGesture(clip, 0.f);
-        m_rest={world.x,world.y,z+(lying?.15f:.08f)-.9f};
+        anim->poseGesture(restClip(*seat),0.f);
+        m_rest={world.x,world.y,world.z};
         pose->setPosition(m_rest);
         pose->setRotation(Quaternion(Radian(world.angle * DEGREES), Vector3::UNIT_Z));
         pose->tick(0);
@@ -207,7 +207,7 @@ namespace Narusaka
         auto object=player ? player->getObject().lock() : nullptr;
         if (!object || !m_player) return;
         m_posePhase=std::fmod(m_posePhase+dt*.25f,1.f);
-        object->tryGetComponent(AnimationComponent)->poseGesture(m_player->def->action=="sleep"?m_sleep:m_sit,m_posePhase);
+        object->tryGetComponent(AnimationComponent)->poseGesture(restClip(*m_player),m_posePhase);
         auto* pose=object->tryGetComponent(TransformComponent);
         pose->setPosition(m_rest);
         pose->tick(0);

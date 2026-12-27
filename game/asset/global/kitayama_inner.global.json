@@ -20,7 +20,7 @@
     "positive_z_map":"asset/texture/narusaka_day/specular_Z+.hdr"
   },
   "brdf_map":"asset/texture/global/brdf_schilk.hdr",
-  "color_grading_strength":0.45,
+  "color_grading_strength":0.92,
   "color_grading_map":"asset/texture/narusaka_grade.png",
   "sky_color":{
     "r":0.53,

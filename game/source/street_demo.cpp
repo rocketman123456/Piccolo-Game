@@ -231,19 +231,13 @@ namespace Narusaka
         auto* anim = object->tryGetComponent(AnimationComponent);
         auto* pose = object->tryGetComponent(TransformComponent);
         if (!anim || !pose) return;
-        const auto& def = *resident.seat->def;
-        const auto& piece = *resident.seat->piece;
-        auto world = worldPose(resident.seat->state->room,
-                               localPose(*m_seats.catalog(), resident.seat->state->room,
-                                         resident.seat->state->layout, piece));
-        const bool lying = def.action == "sleep";
-        const float z = world.z + def.seat;
-        const Vector3 rest {world.x, world.y, z + (lying ? .15f : .08f) - .9f};
+        const auto world=m_seats.restPose(*resident.seat,object->tryGetComponent(MeshComponent)->skinHeightScale());
+        const Vector3 rest {world.x,world.y,world.z};
         pose->setPosition(rest);
         pose->setRotation(Quaternion(Radian(world.angle * .01745329252f), Vector3::UNIT_Z));
         pose->tick(0);
         anim->setLocomotionRatio(0);
-        anim->poseGesture(lying ? m_seats.sleepClip() : m_seats.sitClip(), std::fmod(resident.seatTime*.25f,1.f));
+        anim->poseGesture(m_seats.restClip(*resident.seat),std::fmod(resident.seatTime*.25f,1.f));
         resident.posing = true;
         if (auto scene = m_scene.lock())
             scene->moveResident(resident.body, walker(resident).collisionShape(), rest);

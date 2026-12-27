@@ -1,4 +1,5 @@
 #include "room_runtime.h"
+#include "runtime/function/framework/component/motor/motor_component.h"
 #include "street_demo.h"
 #include "runtime/function/character/character.h"
 #include "runtime/function/framework/level/level.h"
@@ -31,6 +32,53 @@ namespace Narusaka
             // Destruction alone leaves stale colliders in ray queries until the next physics tick.
             if (auto object=level.getGObjectByID(id).lock()) visibility(*object,false,false);
             level.deleteGObjectByID(id);
+        }
+        bool inside(const Room& r,RoomPose p)
+        {
+            const float margin=r.plot?-.65f:.15f;
+            return p.z>=-.55f && p.z<=(r.plot?r.height:0)+.55f && std::abs(p.x)<=r.w/2-margin && p.y>=margin && p.y<=r.d-margin;
+        }
+        void restoreFoot(Level& level,const RoomCatalog& catalog,const RoomState& room,const Vector3& safe)
+        {
+            auto player=level.getCurrentActiveCharacter().lock();
+            if (!player) return;
+            const auto& p=player->getPosition();
+            const auto& r=room.room;
+            const auto foot=roomLocal(r,{p.x,p.y,p.z,0});
+            auto clear=[&](RoomPose q) {
+                if (catalog.blocked(room,q,Room::playerRadius)) return false;
+                if (!r.plot || q.z<.55f) return true;
+                return std::any_of(room.layout.pieces.begin(),room.layout.pieces.end(),[&](const Piece& piece){
+                    if (piece.type=="build_stairs")
+                    {
+                        const float a=piece.angle*.01745329252f,x=q.x-piece.x,y=q.y-piece.y;
+                        const float run=y*std::cos(a)-x*std::sin(a);
+                        return std::abs(run)<=3 && std::abs(x*std::cos(a)+y*std::sin(a))<=.9f && std::abs(q.z-(run+3)*r.height/6)<.15f;
+                    }
+                    return piece.storey==1 && piece.type=="build_floor" && std::abs(q.z-r.height)<.55f &&
+                           std::abs(piece.x-q.x)<=Room::cell/2+.001f && std::abs(piece.y-q.y)<=Room::cell/2+.001f;
+                });
+            };
+            if (clear(foot)) return;
+            auto best=roomLocal(r,{safe.x,safe.y,safe.z,0});
+            if (!clear(best)) best={r.plot?0.f:r.door,r.plot?-.5f:.72f,0,0};
+            auto distance=[&](RoomPose q){return std::hypot(q.x-foot.x,q.y-foot.y)+std::abs(q.z-foot.z);};
+            float nearest=clear(best)?distance(best):1e6f;
+            const float margin=Room::playerRadius+r.shell.wall+.02f;
+            for (int floor=0;floor<=int(r.plot);++floor)
+                for (float y=margin;y<r.d-margin;y+=.25f) for (float x=margin-r.w/2;x<r.w/2-margin;x+=.25f)
+                {
+                    if (r.stairs && r.stairs*x>r.w/2-r.shell.stairWidth && y>r.stairStart() && y<r.stairEnd()) continue;
+                    RoomPose q{x,y,floor*r.height,0};
+                    const float d=distance(q);
+                    if (d<nearest && clear(q)) {nearest=d;best=q;}
+                }
+            const auto world=worldPose(r,best);
+            const Vector3 destination(world.x,world.y,world.z);
+            player->setPosition(destination);
+            auto avatar=player->getObject().lock();
+            avatar->tryGetComponent(TransformComponent)->setPosition(destination);
+            avatar->tryGetComponent(MotorComponent)->resetMotion(destination);
         }
         Json transform(RoomPose p)
         {
@@ -77,6 +125,16 @@ namespace Narusaka
     {
         detach();
         if (!catalog.load(g_runtime_global_context.m_asset_manager->getFullPath("asset"))) return false;
+        const auto ui=catalog.root.parent_path()/"ui";
+        if (!strip.load(ui/"room-actions.ui.json") || !toast.load(ui/"prompt.ui.json"))
+        {
+            LOG_ERROR("Room UI: {} {}",strip.error(),toast.error());
+            return false;
+        }
+        strip.on("previous",[this](int){ select(-1); });
+        strip.on("next",[this](int){ select(1); });
+        strip.on("accept",[this](int){ activate(); });
+        strip.on("leave",[this](int){ close(); });
         world=level;
         folder=directory.empty() ? fs::path{} : directory/"rooms";
         std::set<std::string> buildings;
@@ -102,7 +160,7 @@ namespace Narusaka
                     if (catalog.read(file,saved) && mayRestore(state,saved)) state=std::move(saved);
                 }
             }
-            buildings.insert(room.building);
+            if (!room.plot) buildings.insert(room.building);
             rooms.push_back(std::move(state));
         }
         if (rooms.empty()) return false;
@@ -153,27 +211,104 @@ namespace Narusaka
         notice.clear(); timeout=0;
         reachable.clear(); manualTarget=false;
     }
+    std::vector<RoomPose> RoomRuntime::occupants() const
+    {
+        const auto level=world.lock();
+        const auto& r=rooms[current].room;
+        std::vector<RoomPose> result;
+        const auto player=level->getCurrentActiveCharacter().lock();
+        const auto avatar=player ? player->getObject().lock() : nullptr;
+        for (const auto& [_,o] : level->getAllGObjects())
+        {
+            if (o==avatar || !o->tryGetComponent(AnimationComponent)) continue;
+            const auto* transform=o->tryGetComponent(TransformComponent);
+            if (!transform) continue;
+            const auto point=local(r,transform->getPosition());
+            if (inside(r,point)) result.push_back(point);
+        }
+        return result;
+    }
+    void RoomRuntime::showDraft()
+    {
+        auto level=world.lock();
+        if (!level) return;
+        const auto& scene=decor.scene(draft);
+        if (decor.takeRebuild())
+        {
+            if (&scene==&draft) restoreFoot(*level,catalog,draft,pickup);
+            if (&scene!=&draft) pickup=level->getCurrentActiveCharacter().lock()->getPosition();
+            Objects batch;
+            if (!build(*level,scene,batch))
+            {
+                for (auto id : batch) removeFurniture(*level,id);
+                close();notify("家具加载失败，保留原布置");return;
+            }
+            if (!staging)
+            {
+                for (auto id : objects[current])
+                {
+                    auto o=level->getGObjectByID(id).lock();
+                    visibility(*o,false,false);
+                    if (auto* light=o->tryGetComponent(PointLightComponent)) light->m_flux=Vector3::ZERO;
+                }
+                staging=true;
+            }
+            for (auto id : staged) removeFurniture(*level,id);
+            staged=std::move(batch);
+        }
+        if (!staging || &scene==&draft) return;
+        size_t lamp=scene.layout.pieces.size();
+        for (size_t i=0;i<scene.layout.pieces.size();++i)
+        {
+            const auto& p=scene.layout.pieces[i];
+            const auto& f=catalog.furniture.at(p.type);
+            const bool lit=p.on && f.action=="switch";
+            if (decor.moving(p))
+            {
+                auto pos=worldPose(scene.room,localPose(catalog,scene.room,scene.layout,p));
+                auto move=[&](size_t index) {
+                    auto o=level->getGObjectByID(staged[index]).lock();
+                    visibility(*o,true,false);
+                    auto* t=o->tryGetComponent(TransformComponent);
+                    t->setPosition({pos.x,pos.y,pos.z});
+                    t->setRotation(Quaternion(Radian(pos.angle*.01745329252f),Vector3::UNIT_Z));
+                };
+                move(i);
+                if (lit) {pos.z+=f.h*.8f;move(lamp);}
+            }
+            if (lit) ++lamp;
+        }
+    }
+    void RoomRuntime::clearDraft()
+    {
+        if (!staging) return;
+        if (auto level=world.lock())
+        {
+            for (auto id : staged) removeFurniture(*level,id);
+            for (auto id : objects[current])
+            {
+                auto o=level->getGObjectByID(id).lock();
+                visibility(*o,true,true);
+                if (auto* light=o->tryGetComponent(PointLightComponent)) light->m_flux={380,275,180};
+            }
+            // The player may have walked into the space vacated by a lifted piece.
+            restoreFoot(*level,catalog,rooms[current],entry);
+        }
+        staged.clear();staging=false;
+    }
     bool RoomRuntime::apply(RoomState next)
     {
         auto level=world.lock();
         if (!level) return false;
         const auto& r=next.room;
-        std::vector<RoomPose> occupants;
         if (editing)
         {
             if (!mayEdit(rooms[current],next)) { notify("没有权限或库存不足"); return false; }
             for (const auto& p : rooms[current].layout.pieces)
                 if (actors && actors->seatBusy(r.id,p.id)) { notify("居民正在使用房间，请稍后再布置"); return false; }
-            for (const auto& [_,o] : level->getAllGObjects())
-            {
-                if (!o->tryGetComponent(AnimationComponent)) continue;
-                const auto point=local(r,o->tryGetComponent(TransformComponent)->getPosition());
-                if (std::abs(point.z)<.55f && std::abs(point.x)<r.w/2 && point.y>0 && point.y<r.d) occupants.push_back(point);
-            }
-            if (auto player=level->getCurrentActiveCharacter().lock()) occupants.push_back(local(r,player->getPosition()));
         }
         else if (!mayRestore(rooms[current],next)) { notify("房间状态无效"); return false; }
-        auto error=catalog.validate(r,next.layout,occupants);
+        auto error=catalog.validate(r,next.layout,editing ? occupants() : std::vector<RoomPose>{});
         if (!error.empty()) { notify(error); return false; }
         Objects batch;
         if (!build(*level,next,batch) || (!folder.empty() && !catalog.save(folder/(r.id+".json"),next)))
@@ -204,7 +339,22 @@ namespace Narusaka
     void RoomRuntime::tick(float dt)
     {
         timeout-=dt;
-        if (modal())
+        if (editing)
+        {
+            const auto level=world.lock();
+            auto player=level ? level->getCurrentActiveCharacter().lock() : nullptr;
+            if (!player) {close();return;}
+            const auto& r=rooms[current].room;
+            const auto foot=local(r,player->getPosition());
+            if (!inside(r,foot))
+            {
+                close();current=SIZE_MAX;notify("离开房间，已取消布置");return;
+            }
+            const auto ahead=local(r,player->getPosition()+player->getRotation()*Vector3::NEGATIVE_UNIT_Y);
+            decor.aim(foot,{ahead.x-foot.x,ahead.y-foot.y,0,0});
+            return;
+        }
+        if (usingPiece)
         {
             if (posing) actors->tickPlayerPose(dt);
             actors->holdCamera();
@@ -226,16 +376,15 @@ namespace Narusaka
         {
             const auto& r=rooms[i].room;
             const auto point=local(r,foot);
-            if (std::abs(point.z)>.55f || std::abs(point.x)>r.w/2-.15f || point.y<.15f || point.y>r.d-.15f) continue;
+            if (!inside(r,point)) continue;
             current=i;
-            if (!level->getInteractionPrompt().empty()) break;
             float nearest=1.85f*1.85f;
             const auto& layout=rooms[i].layout;
             for (size_t j=0;j<layout.pieces.size();++j)
             {
                 const auto& p=layout.pieces[j];
                 const auto& f=catalog.furniture.at(p.type);
-                if (f.action.empty() && p.event.empty()) continue;
+                if ((f.action.empty() && p.event.empty()) || std::abs(point.z-p.storey*r.height)>.55f) continue;
                 const auto pos=worldPose(r,localPose(catalog,r,layout,p));
                 const float distance=(pos.x-foot.x)*(pos.x-foot.x)+(pos.y-foot.y)*(pos.y-foot.y);
                 if (distance>=1.85f*1.85f) continue;
@@ -245,6 +394,7 @@ namespace Narusaka
                 reachable.push_back(j);
                 if (distance<nearest) { nearest=distance; target=j; }
             }
+            if (target!=SIZE_MAX) std::rotate(reachable.begin(),std::find(reachable.begin(),reachable.end(),target),reachable.end());
             break;
         }
         if (manualTarget && current==previousRoom && std::find(reachable.begin(),reachable.end(),previousTarget)!=reachable.end())
