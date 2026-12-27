@@ -27,18 +27,16 @@ def emit_landmark(kind,z,spec,preview=False):
     w,d = width/2,depth/2
     opening = 1.08
 
-    def solid(u,v,h,a,b,c,color):
-        center = x+u,y+side*v,z+h
-        box(*center,a,b,c,color)
-        collider(*center,a,b,c)
+    def place(kind,u,v,a,b,c,color,level=0,**options):
+        emit_component(component(kind,a,b,c,color,**options),x+u,y+v,z+level)
 
-    box(x,y,z+.01,width-.36,depth-.36,.02,'cedar')
-    solid(0,d-.09,1.39,width,.18,2.78,wall)
-    solid(0,-d+.09,2.57,2*opening,.18,.42,wall)
-    solid(0,0,2.84,width,depth,.12,'beam')
+    place('build_floor',0,0,width-.36,depth-.36,.25,'cedar')
+    place('build_wall',0,d-.09,width,.18,2.78,wall)
+    place('build_door',0,-d+.09,2*opening,.18,2.78,wall,opening=2*opening,head=2.36)
+    place('build_roof',0,0,width,depth,.12,'beam',2.90)
     for edge in (-1,1):
-        solid(edge*(w-.09),0,1.39,.18,depth-.36,2.78,wall)
-        solid(edge*(w+opening)/2,-d+.09,1.39,w-opening,.18,2.78,wall)
+        place('build_wall',edge*(w-.09),0,.18,depth-.36,2.78,wall)
+        place('build_wall',edge*(w+opening)/2,-d+.09,w-opening,.18,2.78,wall)
         box(x+edge*(opening+.06),y-side*(d+.06),z+1.18,.12,.12,2.36,'red')
     box(x,y-side*(d+.065),z+2.43,opening*2+.36,.13,.14,'beam')
 

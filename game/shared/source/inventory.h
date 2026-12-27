@@ -23,6 +23,11 @@ namespace Narusaka
         std::string id,name,category,description,icon;
         int limit=1,price=0,durability=0,grant=0;
         std::string crop;
+        // Gameplay rules from the catalog.
+        // action: hoe | chop | mine | water — what the held tool does to a plot.
+        // recipe: catalog ids consumed to produce one of this item.
+        std::string action;
+        std::vector<std::string> recipe;
     };
     struct Stack
     {
@@ -33,6 +38,7 @@ namespace Narusaka
     struct Inventory
     {
         static constexpr int belt=8, page=24, maximum=48;
+        static constexpr int storage=maximum, sale=storage+page;
         std::vector<ItemDef> defs;
         std::array<Stack,maximum> slots {};
         std::array<Stack,page> chest {};
@@ -55,6 +61,8 @@ namespace Narusaka
         bool reserve(int row,int quantity);
         int total() const;
         bool sell(Piccolo::StoryRuntime& story);
+        bool craft(Item output,Piccolo::StoryRuntime& story);
+        bool transfer(int from,int to,int quantity,bool storing,bool selling,Piccolo::StoryRuntime& story);
         Json snapshot() const;
         bool restore(const Json& data);
     };

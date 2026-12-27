@@ -1,4 +1,9 @@
 #include "editor/include/editor_ui.h"
+#ifdef PICCOLO_GAME_RUNTIME
+#include "game_controls.h"
+#include <cstdio>
+#include "runtime/function/input/input_system.h"
+#endif
 #include "editor/include/editor_projects.h"
 #include "runtime/function/story/story.h"
 #include "editor/include/editor_global_context.h"
@@ -90,7 +95,14 @@ namespace Piccolo
                 }
             }
             else
+            {
+#ifdef PICCOLO_GAME_RUNTIME
+                using Narusaka::Text::get;
+                ImGui::TextDisabled("%s",get("play.bar",{{"keys",get("play.keys")}}).c_str());
+#else
                 ImGui::TextDisabled("Play mode     /     Left Alt to release cursor     /     Esc to stop");
+#endif
+            }
             ImGui::EndMenuBar();
         }
 
@@ -247,12 +259,17 @@ namespace Piccolo
                                   m_story_editor.visible(StoryEditor::Workspace::Resources);
                 togglePlay();
             }
-            if (m_smoke_frame == 9)
+            if (m_smoke_frame == 9 || m_smoke_frame == 14)
             {
                 const auto state = g_runtime_global_context.m_world_manager->gameState();
                 const auto* residents = m_story_editor.residentDraft(level->getStoryUrl());
-                m_smoke_passed &= state && residents && *residents == state->definition()["residents"];
+                m_smoke_passed &= !g_is_editor_mode && state && residents && *residents == state->definition()["residents"];
                 togglePlay();
+            }
+            if (m_smoke_frame == 11 || m_smoke_frame == 16)
+            {
+                m_smoke_passed &= g_is_editor_mode && !g_runtime_global_context.m_world_manager->gameState() && !modified();
+                if (m_smoke_frame == 11) return togglePlay();
                 m_smoke_complete = true;
                 glfwSetWindowShouldClose(window, true);
             }
@@ -301,6 +318,47 @@ namespace Piccolo
         }
         if (m_smoke_frame == 9)
             togglePlay();
+#ifdef PICCOLO_GAME_RUNTIME
+        if (gameOverlay && m_smoke_target.empty())
+        {
+            auto& events=ImGui::GetIO();
+            if (m_smoke_frame==10)
+            {
+                glfwFocusWindow(window);
+                g_runtime_global_context.m_window_system->setFocusMode(true);
+                ImGuiContextHook script;
+                script.Type=ImGuiContextHookType_EndFramePost;
+                script.UserData=this;
+                script.Callback=[](ImGuiContext* ctx,ImGuiContextHook* hook) {
+                    auto& io=ctx->IO;
+                    const int frame=static_cast<EditorUI*>(hook->UserData)->m_smoke_frame;
+                    if (frame>=14) { ImGui::RemoveContextHook(ctx,hook->HookId); return; }
+                    io.BackendFlags|=ImGuiBackendFlags_HasGamepad;
+                    io.ConfigFlags&=~ImGuiConfigFlags_NavEnableGamepad;
+                    if (frame==10) io.AddKeyAnalogEvent(ImGuiKey_GamepadLStickUp,true,1.f);
+                };
+                ImGui::AddContextHook(ImGui::GetCurrentContext(),&script);
+            }
+            if (m_smoke_frame==12)
+            {
+                const auto commands=g_runtime_global_context.m_input_system->getGameCommand();
+                if (!Narusaka::Controls::usingPad() || !(commands & unsigned(GameCommand::forward)))
+                {
+                    std::fprintf(stderr,"Play input failed: pad=%d command=%u capture=%d focused=%d\n",Narusaka::Controls::usingPad(),commands,
+                                 g_runtime_global_context.m_window_system->getFocusMode(),glfwGetWindowAttrib(window,GLFW_FOCUSED));
+                    m_smoke_passed=false;
+                }
+                events.AddKeyAnalogEvent(ImGuiKey_GamepadLStickUp,false,0.f);
+                events.AddKeyEvent(ImGuiKey_W,true);
+            }
+            if (m_smoke_frame==14)
+            {
+                m_smoke_passed &= !Narusaka::Controls::usingPad() &&
+                    !(g_runtime_global_context.m_input_system->getGameCommand() & unsigned(GameCommand::forward));
+                events.AddKeyEvent(ImGuiKey_W,false);
+            }
+        }
+#endif
         if (m_smoke_frame == 15)
             togglePlay();
         if (m_smoke_frame == 18)
@@ -312,7 +370,9 @@ namespace Piccolo
             m_show_triggers = true;
             m_show_navigation = true;
             scene->onGObjectSelected(k_invalid_gobject_id);
-            scene->getEditorCamera()->lookAt({46,-43,96},{46,0,0},Vector3::UNIT_Z);
+            // Keep the configured camera for lighting and level-switch comparisons.
+            if (!level->getStoryUrl().empty())
+                scene->getEditorCamera()->lookAt({46, -43, 96}, {46, 0, 0}, Vector3::UNIT_Z);
         }
         if (m_smoke_frame == 26 && !level->getStoryUrl().empty())
         {

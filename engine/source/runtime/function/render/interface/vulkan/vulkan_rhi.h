@@ -301,8 +301,7 @@ namespace Piccolo
                                                                const VkAllocationCallbacks* pAllocator);
 
         QueueFamilyIndices      findQueueFamilies(VkPhysicalDevice physical_device);
-        bool                    checkDeviceExtensionSupport(VkPhysicalDevice physical_device);
-        bool                    isDeviceSuitable(VkPhysicalDevice physical_device);
+        bool                    isDeviceSuitable(VkPhysicalDevice physical_device, bool& portability_subset);
         SwapChainSupportDetails querySwapChainSupport(VkPhysicalDevice physical_device);
 
         VkFormat findDepthFormat();

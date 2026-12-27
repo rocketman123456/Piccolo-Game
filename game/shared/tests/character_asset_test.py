@@ -130,7 +130,7 @@ class CharacterAssetTest(unittest.TestCase):
                     height=180, tempo=100)
         walks, runs, gestures = set(), set(), set()
         baked = library(studio.catalog)
-        for stem in ('farm_strike', 'farm_sow', 'farm_water', 'farm_harvest'):
+        for stem in ('farm_hoe', 'farm_axe', 'farm_pick', 'farm_sow', 'farm_water', 'farm_harvest'):
             clip = json.loads((ASSETS/FOLDER/(stem+'.animation_clip.json')).read_text())
             self.assertEqual(clip, baked[stem])
             channels = clip['clip_data']['node_channels']

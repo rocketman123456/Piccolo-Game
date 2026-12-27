@@ -1,0 +1,11 @@
+{
+  "root": {"title":"quick.title", "items":["explore", "build"]},
+  "explore": {"title":"quick.explore", "items":["map", "guide", "bag", "journal"]},
+  "build": {"title":"quick.build", "items":["materials", "furniture", "plan"]},
+  "files": {"title":"quick.journal", "items":["save", "load", "resume"]},
+  "world": {"title":"quick.context", "items":["interact", "next", "map"]},
+  "resident": {"title":"quick.context", "items":["talk", "next", "journal", "map"]},
+  "shop": {"title":"quick.context", "items":["trade", "next", "journal", "map"]},
+  "plot": {"title":"quick.context", "items":["work", "use", "bag", "next"]},
+  "furnishing": {"title":"quick.context", "items":["interact", "roomActions", "next", "bag"]}
+}

@@ -1,5 +1,6 @@
 #pragma once
-#include "room.h"
+#include "room_navigation.h"
+#include "runtime/core/math/quaternion.h"
 #include "runtime/core/math/vector3.h"
 #include "runtime/resource/res_type/data/animation_clip.h"
 #include <map>
@@ -34,6 +35,8 @@ namespace Narusaka
         void setRooms(const RoomCatalog* catalog, const std::vector<RoomState>* rooms);
         bool seatBusy(const std::string& room, const std::string& piece) const;
         void refresh(const RoomState& state);
+        const RoomNavigation* interior(Piccolo::Vector3 p) const;
+        const RoomNavigation& navigationFor(const Claim& claim) const {return navigation.at(claim.state);}
 
         // Player pose lifecycle (RoomRuntime calls these through StreetDemo).
         bool beginPlayerPose(const std::shared_ptr<Piccolo::Level>& level, const RoomState& state, const Piece& piece);
@@ -49,9 +52,10 @@ namespace Narusaka
         bool         seated(size_t person) const;
 
         RoomPose restPose(const Claim&,float scale) const;
-        const std::shared_ptr<const Piccolo::AnimationClip>& restClip(const Claim&) const;
+        const std::shared_ptr<const Piccolo::AnimationClip>& restClip(const Claim&,float scale);
 
     private:
+        std::map<const RoomState*,RoomNavigation> navigation;
         struct Seat : Claim
         {
             bool accessible {};
@@ -61,7 +65,9 @@ namespace Narusaka
         const RoomCatalog*            m_catalog {};
         const std::vector<RoomState>* m_rooms {};
         std::map<std::string, Seat>   m_seats; // key: room id + '\n' + piece id
-        std::shared_ptr<const Piccolo::AnimationClip> m_sit, m_low, m_sleep;
+        std::shared_ptr<const Piccolo::AnimationClip> m_sleep, m_playerClip;
+        std::map<int,std::shared_ptr<const Piccolo::AnimationClip>> m_seatedClips;
+        Piccolo::Quaternion m_returnRotation, m_restRotation;
         std::weak_ptr<Piccolo::Level> m_level;
         Piccolo::Vector3 m_return, m_rest;
         Seat*                         m_player {};

@@ -4,13 +4,12 @@ import argparse
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
 import tempfile
 
-from editor_frames import MAX_MEAN_ERROR, blank, mean_error, read_scene
+from editor_frames import MAX_MEAN_ERROR, VALIDATION_ERROR, blank, mean_error, read_scene
 from point_light_frames import LEVEL, lamp
 
 
@@ -90,13 +89,13 @@ def main(editor, engine):
         prepare_levels(root, engine)
         env = dict(os.environ,
                    VK_INSTANCE_LAYERS=os.pathsep.join(("VK_LAYER_LUNARG_screenshot", "VK_LAYER_KHRONOS_validation")),
-                   VK_LAYER_ENABLES="VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT",
+                   VK_LAYER_VALIDATE_SYNC="1",
                    VK_SCREENSHOT_DIR=str(root), VK_SCREENSHOT_FRAMES=",".join(map(str, FRAMES)))
         result = subprocess.run([executable, "--smoke-test", "--switch-level", SECOND_LEVEL.as_posix()], cwd=root, env=env, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, errors="replace", timeout=90)
         if result.returncode:
             raise ValueError(f"Level switch smoke test exited with {result.returncode}\n{result.stdout}")
-        if re.search(r"hazard detected\b|\bVUID-|\bSYNC-HAZARD-|validation error", result.stdout, re.IGNORECASE):
+        if VALIDATION_ERROR.search(result.stdout):
             raise ValueError(f"Vulkan validation failed during level switching\n{result.stdout}")
         check_frames(root)
 

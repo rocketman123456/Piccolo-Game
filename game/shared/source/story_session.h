@@ -1,5 +1,6 @@
 #pragma once
 #include "street_demo.h"
+#include "game_controls.h"
 #include "runtime/function/story/story_saves.h"
 #include "runtime/function/story/story_asset.h"
 #include <filesystem>
@@ -12,12 +13,18 @@ namespace Narusaka
     {
     public:
         StorySession(const Piccolo::Level& level, const std::string& url, const std::filesystem::path& directory);
-        bool key(int key);
+        bool command(Controls::Request request);
+        const auto& targets() const { return m_shops.targets(); }
+        bool selectTarget(std::string_view id) { return !m_shopping && m_shops.selectTarget(id); }
         void tick(Piccolo::Level& level, float dt, StreetDemo::Action action);
         void draw(float x, float y, float width, float height) const;
         bool modal() const { return m_resume || m_journal || m_shopping || m_demo.talking(); }
         bool talking() const { return m_demo.talking(); }
-        const std::string& shop() const { return m_shop; }
+        bool journal() const { return m_journal; }
+        bool hasSaves() const { return bool(m_saves); }
+        const std::string& shop() const { return m_shops.id(); }
+        const Piccolo::Vector3& shopPosition() const { return m_shops.position(); }
+        bool openShop();
         StreetDemo& demo() { return m_demo; }
         const StreetDemo& demo() const { return m_demo; }
         void checkpoint(const Piccolo::Level& level);
@@ -31,7 +38,7 @@ namespace Narusaka
         void reloadIfChanged(const Piccolo::Level& level);
         Piccolo::StoryWatch m_watch;
         float m_poll {};
-        std::string m_shop;
+        NearbyTargets m_shops;
         int m_product {};
         mutable int m_clickedProduct {-1};
         bool m_shopping {};

@@ -1,4 +1,4 @@
-#include "inventory.h"
+#include "item_catalog.h"
 #include "runtime/function/story/story.h"
 #include <fstream>
 #include <stdexcept>
@@ -8,6 +8,23 @@ int main(int argc,char** argv)
     Inventory inv;
     std::string error;
     if (argc!=2 || !inv.load(argv[1],error)) throw std::runtime_error(error);
+    if (inv.defs[Hoe].action!="hoe" || inv.defs[Soup].recipe!=std::vector<std::string>{"turnip","carrot"})
+        throw std::runtime_error("Missing farm rules");
+    std::ifstream catalog(argv[1]);
+    const auto rows=Json::parse(std::string(std::istreambuf_iterator<char>(catalog),{}),error).array_items();
+    auto reject=[&](Item id,const char* field,Json value) {
+        auto bad=rows;
+        auto def=bad[id].object_items();
+        def[field]=value;
+        bad[id]=def;
+        if (parseCatalog(bad,inv.defs,error) || inv.defs[Hoe].action!="hoe" || inv.defs[Soup].recipe.front()!="turnip")
+            throw std::runtime_error("Invalid catalog replaced working rules");
+    };
+    reject(Hoe,"action","unknown");
+    reject(Stone,"action","water");
+    reject(Soup,"recipe",Json::array{"missing"});
+    reject(Apron,"recipe",Json::array{});
+    error.clear();
     int limit=inv.defs[Turnip].limit;
     if (!inv.add({Turnip,limit+3}) || inv.slots[0].quantity!=limit || inv.slots[1].quantity!=3 ||
         !inv.move(0,2,5) || !inv.move(1,0,0) || inv.slots[0].quantity!=limit-2)
@@ -42,6 +59,13 @@ int main(int argc,char** argv)
     if (!inv.remove(0,1)) throw std::runtime_error("Unable to empty belt slot");
     inv.refillBelt(0,Turnip);
     if (inv.slots[0].quantity!=limit || inv.slots[8].item!=Empty) throw std::runtime_error("Belt refill duplicated goods");
+    Inventory kitchen;
+    kitchen.defs=inv.defs;
+    if (!kitchen.add({Wood,1}) || !kitchen.add({Stone,1}) || kitchen.craft(Apron,story) ||
+        kitchen.transfer(0,Inventory::storage,1,true,false,story) || kitchen.count(Wood)!=1 || kitchen.count(Stone)!=1 ||
+        kitchen.chest[0].item!=Empty || kitchen.count(Apron)) throw std::runtime_error("Rejected exchange mutated containers");
+    if (!story.exchange({{"wood",1},{"stone",1}}) || !kitchen.craft(Apron,story) || kitchen.count(Wood) || kitchen.count(Stone) ||
+        kitchen.count(Apron)!=1 || story.items().at("apron").int_value()!=1) throw std::runtime_error("Recipe not settled atomically");
     Inventory produce;
     produce.defs=inv.defs;
     int revenue=story.money();

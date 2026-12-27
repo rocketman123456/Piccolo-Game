@@ -87,6 +87,15 @@ namespace Narusaka
         auto scene=m_scene.lock();
         auto& waypoints=person.route;
         if ((goal-p).length()<.04f) {waypoints.clear();return true;}
+        if (waypoints.empty() && person.seat)
+        {
+            const auto& nav=m_seats.navigationFor(*person.seat);
+            if (nav.inside(p))
+            {
+                if (!nav.route(p,&goal,waypoints)) {releaseSeat(person);return false;}
+                std::reverse(waypoints.begin(),waypoints.end());
+            }
+        }
         if (waypoints.empty() && !route(m_story.definition()["locations"],p,goal,waypoints)) return false;
         while (!waypoints.empty() && (waypoints.back()-p).length()<.04f) waypoints.pop_back();
         if (waypoints.empty()) return true;

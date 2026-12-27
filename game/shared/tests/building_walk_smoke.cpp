@@ -195,7 +195,7 @@ int main(int argc, char** argv)
         if (!catalog.load(world.ctx.m_asset_manager->getFullPath("asset"))) fail("Catalog");
         auto lot=std::find_if(catalog.rooms.begin(),catalog.rooms.end(),[](const auto& r){return r.plot && r.scene=="street";});
         if (lot==catalog.rooms.end()) fail("Missing plot");
-        Narusaka::RoomState preview{*lot,Narusaka::housePlan(*lot,true)};
+        Narusaka::RoomState preview{*lot,Narusaka::residence(catalog,*lot,true)};
         auto& parts=preview.layout.pieces;
         parts.erase(std::remove_if(parts.begin(),parts.end(),[](const Narusaka::Piece& p){return p.type=="build_roof";}),parts.end());
         Narusaka::Piece turn{"turn","build_stairs","",-1.25f,5,180};

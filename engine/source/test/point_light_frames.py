@@ -4,13 +4,12 @@ import argparse
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
 import tempfile
 
-from editor_frames import blank, read_scene
+from editor_frames import VALIDATION_ERROR, blank, read_scene
 
 
 # EditorUI::beforeTick disables directional shadows at these two frames.
@@ -59,13 +58,13 @@ def capture(editor, directory):
     directory.mkdir()
     env = dict(os.environ,
                VK_INSTANCE_LAYERS=os.pathsep.join(("VK_LAYER_LUNARG_screenshot", "VK_LAYER_KHRONOS_validation")),
-               VK_LAYER_ENABLES="VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT",
+               VK_LAYER_VALIDATE_SYNC="1",
                VK_SCREENSHOT_DIR=str(directory), VK_SCREENSHOT_FRAMES=",".join(map(str, FRAMES.values())))
     result = subprocess.run([editor, "--smoke-test"], cwd=editor.parent, env=env, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, errors="replace", timeout=90)
     if result.returncode:
         raise ValueError(f"{directory.name} editor exited with {result.returncode}\n{result.stdout}")
-    if re.search(r"hazard detected\b|\bVUID-|\bSYNC-HAZARD-|validation error", result.stdout, re.IGNORECASE):
+    if VALIDATION_ERROR.search(result.stdout):
         raise ValueError(f"{directory.name} Vulkan validation failed\n{result.stdout}")
 
 

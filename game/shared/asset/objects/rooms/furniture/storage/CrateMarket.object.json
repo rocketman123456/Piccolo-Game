@@ -49,6 +49,28 @@
                   "z":1
                 }
               }
+            },
+            {
+              "material":"asset/objects/narusaka/paint.material.json",
+              "obj_file_ref":"asset/objects/rooms/furniture/storage/CrateMarketLid.obj",
+              "transform":{
+                "position":{
+                  "x":0,
+                  "y":0.375,
+                  "z":0.56
+                },
+                "rotation":{
+                  "w":1,
+                  "x":0,
+                  "y":0,
+                  "z":0
+                },
+                "scale":{
+                  "x":1,
+                  "y":1,
+                  "z":1
+                }
+              }
             }
           ]
         }

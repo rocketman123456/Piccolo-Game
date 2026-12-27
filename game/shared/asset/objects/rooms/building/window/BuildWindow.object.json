@@ -49,6 +49,50 @@
                   "z":1
                 }
               }
+            },
+            {
+              "material":"asset/objects/narusaka/paint.material.json",
+              "obj_file_ref":"asset/objects/rooms/building/window/BuildWindowSill.obj",
+              "transform":{
+                "position":{
+                  "x":0,
+                  "y":0,
+                  "z":0
+                },
+                "rotation":{
+                  "w":1,
+                  "x":0,
+                  "y":0,
+                  "z":0
+                },
+                "scale":{
+                  "x":1,
+                  "y":1,
+                  "z":1
+                }
+              }
+            },
+            {
+              "material":"asset/objects/narusaka/paint.material.json",
+              "obj_file_ref":"asset/objects/rooms/building/window/BuildWindowLintel.obj",
+              "transform":{
+                "position":{
+                  "x":0,
+                  "y":0,
+                  "z":0
+                },
+                "rotation":{
+                  "w":1,
+                  "x":0,
+                  "y":0,
+                  "z":0
+                },
+                "scale":{
+                  "x":1,
+                  "y":1,
+                  "z":1
+                }
+              }
             }
           ]
         }

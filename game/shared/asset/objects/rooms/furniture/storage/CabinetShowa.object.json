@@ -49,6 +49,50 @@
                   "z":1
                 }
               }
+            },
+            {
+              "material":"asset/objects/narusaka/paint.material.json",
+              "obj_file_ref":"asset/objects/rooms/furniture/storage/CabinetShowaLeft.obj",
+              "transform":{
+                "position":{
+                  "x":-0.46634615384615374,
+                  "y":-0.2109375,
+                  "z":0.95
+                },
+                "rotation":{
+                  "w":1,
+                  "x":0,
+                  "y":0,
+                  "z":0
+                },
+                "scale":{
+                  "x":1,
+                  "y":1,
+                  "z":1
+                }
+              }
+            },
+            {
+              "material":"asset/objects/narusaka/paint.material.json",
+              "obj_file_ref":"asset/objects/rooms/furniture/storage/CabinetShowaRight.obj",
+              "transform":{
+                "position":{
+                  "x":0.46634615384615374,
+                  "y":-0.2109375,
+                  "z":0.95
+                },
+                "rotation":{
+                  "w":1,
+                  "x":0,
+                  "y":0,
+                  "z":0
+                },
+                "scale":{
+                  "x":1,
+                  "y":1,
+                  "z":1
+                }
+              }
             }
           ]
         }

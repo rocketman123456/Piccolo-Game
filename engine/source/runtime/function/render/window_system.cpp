@@ -16,6 +16,8 @@ namespace Piccolo
 #ifdef __APPLE__
         glfwInitHint(GLFW_COCOA_MENUBAR, !m_hidden);
 #endif
+        // Use the engine's linked loader even when the SDK isn't on the system search path.
+        glfwInitVulkanLoader(vkGetInstanceProcAddr);
         if (!glfwInit())
         {
             LOG_FATAL(__FUNCTION__, "failed to initialize GLFW");

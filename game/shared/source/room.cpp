@@ -1,11 +1,15 @@
 #include "room.h"
+#include "building_structure.h"
 #include "room_construction.h"
+#include "building_finish.h"
 #include <charconv>
 #include "runtime/resource/asset_manager/asset_manager.h"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <set>
+#include <limits>
+#include <unordered_map>
 
 namespace Narusaka
 {
@@ -36,38 +40,151 @@ namespace Narusaka
             }
             return true;
         }
+        bool integer(const Json& value)
+        {
+            const auto n=value.number_value();
+            return value.is_number() && n>=std::numeric_limits<int>::min() && n<=std::numeric_limits<int>::max() && n==std::floor(n);
+        }
+        bool validLinks(const Layout& layout)
+        {
+            enum Visit {Fresh,Active,Done};
+            struct Node {const Piece* piece;Visit visit=Fresh;};
+            std::unordered_map<std::string_view,Node> nodes;
+            for (const auto& p:layout.pieces)
+                if (p.id.empty() || !nodes.emplace(p.id,Node{&p}).second) return false;
+            for (auto& [_,root]:nodes)
+            {
+                auto* node=&root;
+                while (node->visit==Fresh)
+                {
+                    node->visit=Active;
+                    if (node->piece->parent.empty()) break;
+                    auto it=nodes.find(node->piece->parent);
+                    if (it==nodes.end() || it->second.visit==Active || it->second.piece->storey!=root.piece->storey) return false;
+                    node=&it->second;
+                }
+                for (node=&root;node->visit==Active;node=&nodes.at(node->piece->parent))
+                {
+                    node->visit=Done;
+                    if (node->piece->parent.empty()) break;
+                }
+            }
+            return true;
+        }
         bool decode(const RoomCatalog& catalog,const Json& json, Layout& out)
         {
-            const auto version=json["version"].number_value();
-            if (version!=4 || !json["pieces"].is_array() || !readCounts(catalog,json["stock"],out.stock)) return false;
-            for (const auto& row : json["pieces"].array_items())
-            {
-                if (!row["x"].is_number() || !row["y"].is_number() || !row["angle"].is_number()) return false;
+            if (json["version"].number_value()!=6 || !readCounts(catalog,json["stock"],out.stock)) return false;
+            const auto& structure=json["structure"];
+            const auto& furniture=json["furniture"];
+            if (!structure["walls"].is_array() || !structure["areas"].is_array() || !structure["stairs"].is_array() || !furniture.is_array()) return false;
+            std::map<int,Piece> ordered;
+            auto readPart=[&](const Json& row,double x,double y,int level){
+                const auto& order=row["order"];
+                if (level<0 || level>=Room::maxStoreys || !std::isfinite(x) || !std::isfinite(y) || std::abs(x)>1024 || std::abs(y)>1024) return false;
+                if (!integer(order) || order.int_value()<0 || !row["angle"].is_number()) return false;
                 Piece p {row["id"].string_value(),row["type"].string_value(),row["parent"].string_value(),
-                         float(row["x"].number_value()),float(row["y"].number_value()),float(row["angle"].number_value()),row["on"].bool_value()};
+                         float(x),float(y),float(row["angle"].number_value()),row["on"].bool_value()};
                 p.event=row["event"].string_value();
                 p.locked=row["locked"].bool_value();
                 p.npc=row["npc"].bool_value();
                 p.fromBag=row["fromBag"].bool_value();
-                if (!row["wallHeight"].is_number() || !row["storey"].is_number() || row["storey"].number_value()!=row["storey"].int_value()) return false;
+                if (!row["wallHeight"].is_number()) return false;
                 p.wallHeight=float(row["wallHeight"].number_value());
-                p.storey=row["storey"].int_value();
+                if (isWindow(p.type) && !row["sill"].is_null())
+                {
+                    if (!integer(row["sill"])) return false;
+                    p.sill=row["sill"].int_value();
+                }
+                p.storey=level;
+                if (!std::isfinite(p.angle) || !std::isfinite(p.wallHeight) || p.wallHeight<0) return false;
                 if (!catalog.furniture.count(p.type) || !readCounts(catalog,row["contents"],p.contents)) return false;
+                const auto& finish=row["finish"];
+                if (!finish.is_null() && !finish.is_string()) return false;
+                p.finish=finish.string_value();
+                for (auto key:{"trim","group"}) if (!row[key].is_null() && !row[key].is_string()) return false;
+                p.trim=row["trim"].string_value();p.group=row["group"].string_value();
+                return validFinish(catalog,p) && ordered.emplace(order.int_value(),std::move(p)).second;
+            };
+            for (const auto* list:{&furniture,&structure["stairs"]}) for (const auto& row:list->array_items())
+            {
+                if (!integer(row["storey"]) || !row["x"].is_number() || !row["y"].is_number() ||
+                    !readPart(row,row["x"].number_value(),row["y"].number_value(),row["storey"].int_value())) return false;
+            }
+            for (const auto& w:structure["walls"].array_items())
+            {
+                if (!integer(w["level"]) || !integer(w["fixed"]) || !integer(w["first"]) || !integer(w["last"]) ||
+                    !w["vertical"].is_bool() || w["last"].number_value()<w["first"].number_value()) return false;
+                for (auto key:{"spans","openings","hangers"})
+                {
+                    if (!w[key].is_array()) return false;
+                    for (const auto& row:w[key].array_items())
+                    {
+                        if (!row["along"].is_number() || !row["normal"].is_number()) return false;
+                        double u=w["first"].number_value()+row["along"].number_value();
+                        if (u<w["first"].number_value() || u>w["last"].number_value()+1) return false;
+                        double v=w["fixed"].number_value()+.5+row["normal"].number_value();
+                        if (w["vertical"].bool_value()) std::swap(u,v);
+                        if (!readPart(row,u*Room::cell,v*Room::cell,w["level"].int_value())) return false;
+                    }
+                }
+            }
+            for (const auto& r:structure["areas"].array_items())
+            {
+                if (!integer(r["level"]) || !integer(r["x"]) || !integer(r["y"]) || !integer(r["width"]) || !integer(r["depth"]) ||
+                    !r["roof"].is_bool() || !r["tiles"].is_array()) return false;
+                for (const auto& row:r["tiles"].array_items())
+                {
+                    const double x=row["u"].number_value(),y=row["v"].number_value();
+                    if (x<=0 || y<=0 || x>=r["width"].number_value() || y>=r["depth"].number_value() ||
+                        !readPart(row,(r["x"].number_value()+x)*Room::cell,(r["y"].number_value()+y)*Room::cell,r["level"].int_value())) return false;
+                }
+            }
+            out.pieces.reserve(ordered.size());
+            for (auto& [order,p]:ordered)
+            {
+                if (order!=out.pieces.size()) return false;
                 out.pieces.push_back(std::move(p));
+            }
+            if (!validLinks(out)) return false;
+            // Bindings and dimensions must describe the same structure as the projected pieces.
+            const BuildingStructure model(catalog,out);
+            auto match=[](const Json& rows,const std::vector<int>& ids){
+                if (rows.array_items().size()!=ids.size()) return false;
+                for (int i=0;i<int(ids.size());++i) if (rows[i]["order"].int_value()!=ids[i]) return false;
+                return true;
+            };
+            if (!model.valid || !match(furniture,model.furnishings) || !match(structure["stairs"],model.stairs) ||
+                structure["walls"].array_items().size()!=model.walls.size() || structure["areas"].array_items().size()!=model.surfaces.size()) return false;
+            for (int i=0;i<int(model.walls.size());++i)
+            {
+                const auto& w=model.walls[i];const auto& row=structure["walls"][i];
+                if (w.vertical!=row["vertical"].bool_value() || w.fixed!=row["fixed"].int_value() ||
+                    w.first!=row["first"].int_value() || w.last!=row["last"].int_value() || w.level!=row["level"].int_value() ||
+                    !match(row["spans"],w.spans) || !match(row["openings"],w.openings) || !match(row["hangers"],w.hangers)) return false;
+            }
+            for (int i=0;i<int(model.surfaces.size());++i)
+            {
+                const auto& r=model.surfaces[i];const auto& row=structure["areas"][i];
+                if (r.roof!=row["roof"].bool_value() || r.level!=row["level"].int_value() || !match(row["tiles"],r.tiles) ||
+                    r.left!=row["x"].int_value() || r.bottom!=row["y"].int_value() || r.right-r.left!=row["width"].int_value() ||
+                    r.top-r.bottom!=row["depth"].int_value()) return false;
             }
             return true;
         }
-        bool same(const Piece& a, const Piece& b)
-        {
-            return a.id==b.id && a.type==b.type && a.parent==b.parent && a.x==b.x && a.y==b.y && a.angle==b.angle &&
-                   a.on==b.on && a.contents==b.contents && a.event==b.event && a.locked==b.locked && a.npc==b.npc &&
-                   a.fromBag==b.fromBag && a.wallHeight==b.wallHeight && a.storey==b.storey;
-        }
+    }
+
+    bool samePiece(const Piece& a, const Piece& b)
+    {
+        return a.id==b.id && a.type==b.type && a.parent==b.parent && a.x==b.x && a.y==b.y && a.angle==b.angle &&
+               a.on==b.on && a.contents==b.contents && a.event==b.event && a.locked==b.locked && a.npc==b.npc &&
+               a.fromBag==b.fromBag && a.wallHeight==b.wallHeight && a.storey==b.storey && a.sill==b.sill &&
+               a.finish==b.finish && a.trim==b.trim && a.group==b.group;
     }
 
     bool sameLayout(const Layout& a,const Layout& b)
     {
-        return a.stock==b.stock && std::equal(a.pieces.begin(),a.pieces.end(),b.pieces.begin(),b.pieces.end(),same);
+        return a.stock==b.stock &&
+               std::equal(a.pieces.begin(),a.pieces.end(),b.pieces.begin(),b.pieces.end(),samePiece);
     }
 
     static bool permitted(const RoomState& before,const RoomState& after,bool restoring)
@@ -111,7 +228,9 @@ namespace Narusaka
                 if (n>=old.size() || !newer.count(node->id)) return false;
                 const auto& next=*newer.at(node->id);
                 if (node->type!=next.type || node->parent!=next.parent || node->x!=next.x || node->y!=next.y ||
-                    node->angle!=next.angle || node->wallHeight!=next.wallHeight || node->storey!=next.storey || node->fromBag!=next.fromBag) return false;
+                    node->angle!=next.angle || node->wallHeight!=next.wallHeight || node->sill!=next.sill ||
+                    node->storey!=next.storey || node->fromBag!=next.fromBag || node->finish!=next.finish ||
+                    node->trim!=next.trim || node->group!=next.group) return false;
                 if (node->parent.empty()) break;
                 if (!old.count(node->parent)) return false;
                 node=old.at(node->parent);
@@ -142,6 +261,7 @@ namespace Narusaka
                            f["mount"].string_value(),number("w"),number("d"),number("h"),number("seat"),number("surface"),
                            f["solid"].bool_value(),f["stock"].int_value(),number("seatX"),number("seatY"),number("seatYaw"),
                            f["structure"].bool_value(),number("inset")};
+            def.windowHeight=f["windowHeight"].int_value();
             def.stackable=f["stackable"].bool_value();
             if (def.stackable && (def.mount!="floor" || def.surface<def.h)) return false;
             for (const auto& shape : f["colliders"].array_items())
@@ -200,9 +320,12 @@ namespace Narusaka
             if (fs::exists(file))
             {
                 const auto meta=loadFile(file);
-                if (meta["editable"].is_bool()) room.editable=meta["editable"].bool_value();
-                if (meta["preset"].is_string()) room.preset=meta["preset"].string_value();
-                if (styles.count(meta["style"].string_value())) room.style=meta["style"].string_value();
+                if (meta["version"].number_value()==6)
+                {
+                    if (meta["editable"].is_bool()) room.editable=meta["editable"].bool_value();
+                    if (meta["preset"].is_string()) room.preset=meta["preset"].string_value();
+                    if (styles.count(meta["style"].string_value())) room.style=meta["style"].string_value();
+                }
             }
             rooms.push_back(std::move(room));
         }
@@ -258,22 +381,98 @@ namespace Narusaka
         return true;
     }
 
+    static Json::object encode(const RoomCatalog& c,const Layout& layout)
+    {
+        if (!validLinks(layout)) return {};
+        BuildingStructure model(c,layout);
+        if (!model.valid) return {};
+        auto part=[&](int id){
+            const auto& p=layout.pieces[id];
+            Json::object row{{"order",id},{"id",p.id},{"type",p.type},{"parent",p.parent},{"angle",p.angle},
+                {"on",p.on},{"event",p.event},{"locked",p.locked},{"npc",p.npc},{"contents",counts(p.contents)},
+                {"fromBag",p.fromBag},{"wallHeight",p.wallHeight}};
+            if (!p.finish.empty()) row["finish"]=p.finish;
+            if (!p.trim.empty()) row["trim"]=p.trim;
+            if (!p.group.empty()) row["group"]=p.group;
+            if (isWindow(p.type)) row["sill"]=p.sill;
+            return row;
+        };
+        auto freeParts=[&](const std::vector<int>& list){
+            Json::array rows;
+            for (int id:list)
+            {
+                const auto& p=layout.pieces[id];auto row=part(id);
+                row["x"]=p.x;row["y"]=p.y;row["storey"]=p.storey;rows.emplace_back(std::move(row));
+            }
+            return rows;
+        };
+        Json::array walls,areas;
+        for (const auto& w:model.walls)
+        {
+            auto bindings=[&](const std::vector<int>& ids){
+                Json::array rows;
+                for (int id:ids)
+                {
+                    const auto& p=layout.pieces[id];auto row=part(id);
+                    row["along"]=double(w.vertical?p.y:p.x)/Room::cell-w.first;
+                    row["normal"]=double(w.vertical?p.x:p.y)/Room::cell-w.fixed-.5;
+                    rows.emplace_back(std::move(row));
+                }
+                return rows;
+            };
+            walls.emplace_back(Json::object{{"level",w.level},{"vertical",w.vertical},{"fixed",w.fixed},{"first",w.first},{"last",w.last},
+                {"spans",bindings(w.spans)},{"openings",bindings(w.openings)},{"hangers",bindings(w.hangers)}});
+        }
+        for (const auto& r:model.surfaces)
+        {
+            Json::array rows;
+            for (int id:r.tiles)
+            {
+                const auto& p=layout.pieces[id];auto row=part(id);
+                row["u"]=double(p.x)/Room::cell-r.left;row["v"]=double(p.y)/Room::cell-r.bottom;rows.emplace_back(std::move(row));
+            }
+            areas.emplace_back(Json::object{{"level",r.level},{"roof",r.roof},{"x",r.left},{"y",r.bottom},
+                {"width",r.right-r.left},{"depth",r.top-r.bottom},{"tiles",std::move(rows)}});
+        }
+        return {{"version",6},{"structure",Json::object{{"walls",std::move(walls)},{"areas",std::move(areas)},{"stairs",freeParts(model.stairs)}}},
+                {"furniture",freeParts(model.furnishings)},{"stock",counts(layout.stock)}};
+    }
+
     bool RoomCatalog::save(const fs::path& file, const RoomState& state) const
     {
         if (!validate(state.room,state.layout).empty()) return false;
-        Json::array rows;
-        for (const auto& p : state.layout.pieces)
-            rows.emplace_back(Json::object{{"id",p.id},{"type",p.type},{"parent",p.parent},{"x",p.x},{"y",p.y},
-                {"angle",p.angle},{"on",p.on},{"event",p.event},{"locked",p.locked},{"npc",p.npc},{"contents",counts(p.contents)},
-                {"fromBag",p.fromBag},{"wallHeight",p.wallHeight},{"storey",p.storey}});
-        Json::object fields{{"version",4},{"room",state.room.id},{"editable",state.room.editable},{"pieces",std::move(rows)},
-                               {"preset",state.room.preset},{"style",state.room.style},{"stock",counts(state.layout.stock)}};
+        auto fields=encode(*this,state.layout);
+        if (fields.empty()) return false;
+        fields["room"]=state.room.id;fields["editable"]=state.room.editable;
+        fields["preset"]=state.room.preset;fields["style"]=state.room.style;
         if (state.room.custom)
         {
             fields["courses"]=state.room.courses;
             fields["width"]=state.room.w;
             fields["depth"]=state.room.d;
         }
+        Json data(std::move(fields));
+        std::error_code ec;
+        fs::create_directories(file.parent_path(),ec);
+        return !ec && Piccolo::AssetManager::writeJson(file,data.dump());
+    }
+
+    bool RoomCatalog::readBlueprint(const fs::path& file, Layout& out) const
+    {
+        Layout next;
+        if (!decode(*this,loadFile(file),next) || next.pieces.empty() || !next.stock.empty()) return false;
+        out=std::move(next);
+        return true;
+    }
+
+    bool RoomCatalog::saveBlueprint(const fs::path& file, const Layout& layout) const
+    {
+        if (layout.pieces.empty() || !layout.stock.empty()) return false;
+        for (const auto& p:layout.pieces) if (!furniture.count(p.type) || !validFinish(*this,p) ||
+            p.storey<0 || p.storey>=Room::maxStoreys || !std::isfinite(p.angle) || !std::isfinite(p.wallHeight) || p.wallHeight<0 ||
+            !(std::abs(p.x)<=1024 && std::abs(p.y)<=1024)) return false;
+        auto fields=encode(*this,layout);
+        if (fields.empty()) return false;
         Json data(std::move(fields));
         std::error_code ec;
         fs::create_directories(file.parent_path(),ec);

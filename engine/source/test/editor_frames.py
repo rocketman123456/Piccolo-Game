@@ -9,6 +9,7 @@ import sys
 import tempfile
 
 
+VALIDATION_ERROR = re.compile(r"hazard detected\b|\bVUID-|\bSYNC-HAZARD-|validation error", re.IGNORECASE)
 RESIZES = ((20, 21, 23), (27, 28, 30))
 # EditorUI::beforeTick renders shadows on, off, then on again in each pipeline.
 SHADOWS = {"forward": (36, 37, 38), "deferred": (39, 40, 41)}
@@ -98,14 +99,14 @@ def main(editor, verify_shadows=False):
     groups = RESIZES + tuple(SHADOWS.values()) if verify_shadows else RESIZES
     with tempfile.TemporaryDirectory(prefix="piccolo-frames-") as directory:
         env = dict(os.environ, VK_INSTANCE_LAYERS="VK_LAYER_LUNARG_screenshot",
-                   VK_LAYER_ENABLES="VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT",
+                   VK_LAYER_VALIDATE_SYNC="1",
                    VK_SCREENSHOT_DIR=directory,
                    VK_SCREENSHOT_FRAMES=",".join(str(i) for group in groups for i in group))
         result = subprocess.run([editor, "--smoke-test"], env=env, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, errors="replace")
         if result.returncode:
             raise ValueError(f"Editor smoke test exited with {result.returncode}\n{result.stdout}")
-        if re.search(r"hazard detected\b|\bVUID-|\bSYNC-HAZARD-", result.stdout, re.IGNORECASE):
+        if VALIDATION_ERROR.search(result.stdout):
             raise ValueError(f"Vulkan validation failed during the editor smoke test\n{result.stdout}")
         check_frames(Path(directory))
         if verify_shadows:

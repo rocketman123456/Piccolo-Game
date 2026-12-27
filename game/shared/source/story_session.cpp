@@ -41,53 +41,54 @@ namespace Narusaka
         m_timeout = 4.f;
     }
 
-    bool StorySession::key(int key)
+    bool StorySession::openShop()
     {
-        if (key == GLFW_KEY_ESCAPE)
+        if (modal() || shop().empty()) return false;
+        if (!m_demo.story().shopOpen(shop())) message("尚未营业");
+        else
         {
-            if (m_journal) key = GLFW_KEY_J;
-            else if (m_shopping) key = GLFW_KEY_BACKSPACE;
+            m_product = 0;
+            m_pauseWalkers = m_shopping = true;
         }
+        return true;
+    }
+
+    bool StorySession::command(Controls::Request request)
+    {
+        using Controls::Action;
+        const auto action=request.action==Action::Interact?Action::Confirm:request.action;
+        int key=request.key;
         if (m_resume)
         {
-            if (key == GLFW_KEY_ENTER || key == GLFW_KEY_F8) m_request = Request::Resume;
-            if (key == GLFW_KEY_N || key == GLFW_KEY_BACKSPACE) m_resume = false;
+            if (action==Action::Confirm || action==Action::Resume || action==Action::Talk) m_request=Request::Resume;
+            if (action==Action::Restart || action==Action::Cancel) m_resume=false;
             return true;
         }
         if (m_shopping)
         {
             auto& story = m_demo.story();
-            const auto& goods = story.definition()["shops"][m_shop]["stock"].object_items();
+            const auto& goods = story.definition()["shops"][shop()]["stock"].object_items();
             const int count = int(goods.size());
-            if (key == GLFW_KEY_B || key == GLFW_KEY_BACKSPACE)
+            if (action==Action::Cancel)
                 m_shopping = false;
-            else if (count && (key == GLFW_KEY_DOWN || key == GLFW_KEY_UP))
-                m_product = (m_product + (key == GLFW_KEY_UP ? -1 : 1) + count) % count;
-            else if (count && key == GLFW_KEY_ENTER)
+            else if (count && (action==Action::Down || action==Action::Up))
+                m_product = (m_product + (action==Action::Up ? -1 : 1) + count) % count;
+            else if (count && (action==Action::Confirm || action==Action::Talk))
             {
                 const auto& product = std::next(goods.begin(),m_product)->first;
                 std::string error;
-                if (story.buy(m_shop,product,error))
+                if (story.buy(shop(),product,error))
                 {
                     m_pending = true;
-                    m_shopping = !talking() && story.shopOpen(m_shop);
+                    m_shopping = !talking() && story.shopOpen(shop());
                     message("已购买：" + story.definition()["goods"][product]["label"].string_value());
                 }
                 else message(std::move(error));
             }
             return true;
         }
-        if (key == GLFW_KEY_B && !m_journal && !talking() && !m_shop.empty())
-        {
-            if (!m_demo.story().shopOpen(m_shop)) message("尚未营业");
-            else
-            {
-                m_product = 0;
-                m_pauseWalkers = m_shopping = true;
-            }
-            return true;
-        }
-        if (key == GLFW_KEY_J)
+        if (action==Action::Trade) return openShop();
+        if (action==Action::Journal || (m_journal && action==Action::Cancel))
         {
             m_journal = !m_journal;
             m_pauseWalkers = m_journal;
@@ -102,21 +103,22 @@ namespace Narusaka
             else if (talking()) m_demo.scroll(step);
             return true;
         }
+        if (m_journal && (action==Action::Up || action==Action::Down))
+            key=GLFW_KEY_1+(m_slot+(action==Action::Up?1:0))%3;
         if (m_journal && key >= GLFW_KEY_1 && key <= GLFW_KEY_3)
         {
             m_slot = key - GLFW_KEY_0;
             m_slot_used = m_saves && m_saves->exists(m_slot);
             return true;
         }
-        if (m_saves && (key == GLFW_KEY_F6 || key == GLFW_KEY_F9 || key == GLFW_KEY_F8))
+        if (m_saves && (action==Action::Save || action==Action::Load || action==Action::Resume))
         {
-            m_request = key == GLFW_KEY_F6 ? Request::Save : key == GLFW_KEY_F9 ? Request::Load : Request::Resume;
+            m_request=action==Action::Save?Request::Save:action==Action::Load?Request::Load:Request::Resume;
             return true;
         }
         if (m_journal) return true;
-        if (m_demo.story().timeline().active() && key != GLFW_KEY_BACKSPACE && key != GLFW_KEY_ESCAPE && key != GLFW_KEY_T && key != GLFW_KEY_ENTER)
-            return true;
-        if (key == GLFW_KEY_M && !talking()) m_demo.toggleMap();
+        if (!talking() && action==Action::Map) { m_demo.toggleMap(); return true; }
+        if (!talking() && action==Action::Guide) { m_demo.cycleDestination(); return true; }
         return false;
     }
 
@@ -134,7 +136,7 @@ namespace Narusaka
 
     void StorySession::updateShop(const Level& level)
     {
-        m_shop.clear();
+        m_shops.begin();
         const auto& data = m_demo.story().definition();
         const auto player = level.getCurrentActiveCharacter().lock();
         if (!player) return;
@@ -146,12 +148,13 @@ namespace Narusaka
             const auto& xyz = data["locations"][shop["location"].string_value()]["position"];
             const Vector3 point {float(xyz[0].number_value()),float(xyz[1].number_value()),float(xyz[2].number_value())};
             const float distance = (player->getPosition()-point).squaredLength();
-            if (distance < nearest && view.canReach(point))
+            if (distance < 1.5f*1.5f && view.canReach(point))
             {
-                nearest = distance;
-                m_shop = id;
+                m_shops.add(id,point,distance<nearest);
+                nearest=std::min(distance,nearest);
             }
         }
+        m_shops.finish();
     }
 
     void StorySession::reloadIfChanged(const Level& level)
@@ -174,7 +177,7 @@ namespace Narusaka
         if (m_shopping && product >= 0)
         {
             m_product = product;
-            key(GLFW_KEY_ENTER);
+            command({Controls::Action::Confirm});
         }
         const auto request = std::exchange(m_request, Request::None);
         if (request == Request::Load || request == Request::Resume)

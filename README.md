@@ -8,13 +8,19 @@
 
 需要 Git、CMake 3.19+、C/C++17 编译器和支持 JSON AST 导出的 `clang++`。即使用其他编译器构建引擎，反射生成器也需要 `clang++`。未自动找到时，在配置命令中添加 `-DPICCOLO_CLANGXX=/path/to/clang++`。
 
-- **macOS**：安装 Xcode。Apple Silicon 可通过 MoltenVK 运行 Vulkan；可用 `VULKAN_SDK` 指定包含 MoltenVK 和 `glslangValidator` 的 SDK。
+推荐安装 [LunarG Vulkan SDK 1.4.370.0](https://vulkan.lunarg.com/sdk/home)，与 GitHub Actions 一致。配置 CMake 前将 `VULKAN_SDK` 指向含 `include`、`lib` 和 `bin` 的目录（macOS 为 `macOS/`，Linux 为 `x86_64/`，Windows 为 SDK 安装目录）。显式路径不完整时配置会失败。运行时按头文件、加载器和设备支持的版本选择 Vulkan API，最高 1.4；着色器保持 Vulkan 1.0 兼容。
+
+- **macOS**：安装 Xcode。使用 SDK 时可选装 MoltenVK，或使用 KosmicKrisp。Apple Silicon 也可运行 `brew install vulkan-headers vulkan-loader vulkan-validationlayers molten-vk glslang spirv-tools`。
 - **Windows**：安装 Visual Studio 的 C++ 桌面开发工具和 LLVM 工具，或另装 LLVM。运行编辑器需要支持 Vulkan 的显卡驱动。
 - **Linux**：准备 Clang、Vulkan 开发库和驱动，以及 GLFW 所需的 X11 开发包。Ubuntu 示例：
 
 ```sh
-sudo apt install build-essential cmake clang libvulkan-dev libxrandr-dev libxrender-dev libxinerama-dev libxcursor-dev libxi-dev libglvnd-dev libglfw3-dev libglew-dev
+sudo apt install build-essential cmake clang libvulkan-dev glslang-tools vulkan-validationlayers libxrandr-dev libxrender-dev libxinerama-dev libxcursor-dev libxi-dev libglvnd-dev libglfw3-dev libglew-dev
 ```
+
+未指定 SDK 时，macOS 查找 Homebrew 和 `/usr/local`，Linux 查找系统 Vulkan 和 glslang；未找到完整工具链时使用仓库内置版本。Windows 未指定 SDK 时直接使用内置版本。Debug 构建找不到验证层时会警告并继续。可用 `VK_LAYER_PATH` 和 `VK_DRIVER_FILES` 指定验证层和驱动。
+
+macOS 上如果 `VK_ICD_FILENAMES` 只指向 Vulkan Tools 的 `VkICD_mock_icd.json`，引擎会改用构建时找到的真实驱动。显式设置的 `VK_DRIVER_FILES` 优先。启动日志会显示实际选中的 GPU 名称。
 
 在仓库根目录执行以下命令，只构建引擎、编辑器和测试。默认不启动窗口。
 

@@ -62,6 +62,20 @@ int main(int argc, char** argv)
     probes.add(probe, {});
     probes.tick(view, true, 0, false);
     if (probes.events().size()!=1 || probes.events().front().id!="front") throw std::runtime_error("Wrong focus");
+    probe.m_center={-4,-4.1f,0};
+    probe.m_id="other";
+    probe.m_prompt="Other";
+    probes.add(probe,{});
+    probes.beginFrame();
+    probes.tick(view,false,0,false);
+    if (probes.targets().size()!=2 || !probes.selectTarget("other") || probes.targetPrompt()!="Other")
+        throw std::runtime_error("Cannot select second visible target");
+    probes.beginFrame();
+    probes.tick(view,true,0,false);
+    if (probes.events().size()!=1 || probes.events().front().id!="other") throw std::runtime_error("Used nearest instead of selection");
+    probes.beginFrame();
+    probes.tick({{-4,-4.05f,0},Vector3::UNIT_Y,nullptr},true,0,false);
+    if (!probes.events().empty() || probes.selectTarget("other")) throw std::runtime_error("Stale interaction was retargeted");
     tick();
     tick();
     for (const auto rotation : {world.player->getRotation(), Quaternion(0,0,0,1)})

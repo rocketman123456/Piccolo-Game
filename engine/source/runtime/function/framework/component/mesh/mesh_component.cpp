@@ -189,6 +189,29 @@ namespace Piccolo
         if (m_visible) m_submitted = false;
     }
 
+    void MeshComponent::setPartRotations(size_t first,const Quaternion* rotations,size_t count)
+    {
+        // The render thread can still be reading the previous snapshot.
+        auto parts=std::make_shared<MeshParts>(*m_parts);
+        for (size_t i=0;i<count;++i)
+        {
+            auto pose=m_mesh_res.m_sub_meshes.at(first+i).m_transform;
+            pose.m_rotation=pose.m_rotation*rotations[i];
+            parts->at(first+i).m_transform_desc.m_transform_matrix=pose.getMatrix();
+        }
+        m_parts=std::move(parts);
+        if (m_visible) m_submitted=false;
+    }
+
+    void MeshComponent::setPartTransforms(size_t first,const Transform* transforms,size_t count)
+    {
+        auto parts=std::make_shared<MeshParts>(*m_parts);
+        for (size_t i=0;i<count;++i)
+            parts->at(first+i).m_transform_desc.m_transform_matrix=transforms[i].getMatrix();
+        m_parts=std::move(parts);
+        if (m_visible) m_submitted=false;
+    }
+
     void MeshComponent::tick(float delta_time)
     {
         const auto& render = g_runtime_global_context.m_render_system;

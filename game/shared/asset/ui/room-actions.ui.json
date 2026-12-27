@@ -5,6 +5,6 @@
     {"type":"Button","style":"close","visible":"$multiple","pointerOnly":true,"onClick":"previous","text":"<","x":10,"y":39,"width":46,"height":42},
     {"type":"Button","style":"sell","pointerOnly":true,"onClick":"accept","bind":"action","fontSize":17,"x":60,"y":39,"width":348,"height":42},
     {"type":"Button","style":"close","visible":"$multiple","pointerOnly":true,"onClick":"next","text":">","x":412,"y":39,"width":46,"height":42},
-    {"type":"Button","style":"close","pointerOnly":true,"onClick":"leave","text":"Esc 返回","x":464,"y":39,"width":104,"height":42}
+    {"type":"Button","style":"close","pointerOnly":true,"onClick":"leave","bind":"leaveLabel","x":464,"y":39,"width":104,"height":42}
   ]
 }

@@ -1,4 +1,6 @@
 #include "room_build_ui.h"
+#include "game_controls.h"
+#include <GLFW/glfw3.h>
 #include "runtime/function/global/global_context.h"
 #include "runtime/resource/asset_manager/asset_manager.h"
 #include <algorithm>
@@ -16,13 +18,17 @@ namespace Narusaka
         }
         UIColor tint(unsigned rgb,int alpha=255) { return rgba(rgb>>16,rgb>>8,rgb,alpha); }
     }
-    bool RoomBuildUI::open(const RoomCatalog& assets,RoomState& state)
+    bool RoomBuildUI::open(const RoomCatalog& assets,RoomState& state,bool grid)
     {
         if (!ui.load(g_runtime_global_context.m_asset_manager->getFullPath("asset/ui/room_build.ui.json"))) return false;
-        catalog=&assets; draft=&state;
+        catalog=&assets; draft=&state; planner=grid; rows_.clear(); cursor=command=0; heading.clear(); action=None;
+        ui.on("menuRow",[this](int i){ choose(i); });
+        if (!grid) return true;
         const auto& r=state.room;
         cells=r.courses.empty()?RoomGrid(r).starter(r):r.courses;
+        initial=cells;
         undo.clear(); redo.clear(); layer=0; wall=false; paint='W'; keys.clear();
+        cursorX=RoomGrid(r).nx/2; cursorY=RoomGrid(r).ny/2;
         for (const auto& [key,_] : assets.materials) keys+=key;
         keys+='.';
         ui.set("top",r.top);
@@ -43,19 +49,107 @@ namespace Narusaka
         ui.on("floor",[this](int){ wall=false; layer=-1; });
         ui.on("roof",[this](int){ wall=false; layer=12; });
         ui.on("wall",[this](int){ wall=!wall; layer=0; });
-        ui.on("undo",[this](int){ if (!undo.empty()) {redo.push_back(std::move(cells)); cells=std::move(undo.back()); undo.pop_back();} });
-        ui.on("redo",[this](int){ if (!redo.empty()) {undo.push_back(std::move(cells)); cells=std::move(redo.back()); redo.pop_back();} });
-        ui.on("shell",[this](int){
-            auto shell=RoomGrid(draft->room).starter(draft->room);
-            if (cells!=shell) { checkpoint(); cells=std::move(shell); }
-        });
-        ui.on("clear",[this](int){
-            if (cells.find_first_not_of('.')!=std::string::npos) { checkpoint(); cells.assign(cells.size(),'.'); }
-        });
+        ui.on("undo",[this](int){ undoStep(); });
+        ui.on("redo",[this](int){ redoStep(); });
+        ui.on("shell",[this](int){ shell(); });
+        ui.on("clear",[this](int){ clear(); });
         ui.on("cancel",[this](int){ action=Cancel; });
         ui.on("save",[this](int){ action=Save; });
         ui.on("continue",[this](int){ action=Furnish; });
+        ui.on("more",[this](int){ action=More; });
         return true;
+    }
+    void RoomBuildUI::rows(std::vector<Row> items,const std::string& heading)
+    {
+        rows_=std::move(items); this->heading=heading; cursor=0; command=0;
+        if (rows_.empty()) return;
+        while (cursor<int(rows_.size()) && !rows_[cursor].enabled) ++cursor;
+        list();
+    }
+    std::vector<std::string> RoomBuildUI::actionIds() const
+    {
+        std::vector<std::string> ids;
+        for (const auto& row:rows_) ids.push_back(row.id);
+        return ids;
+    }
+    bool RoomBuildUI::selectAction(const std::string& id)
+    {
+        for (size_t i=0;i<rows_.size();++i)
+            if (rows_[i].id==id && rows_[i].enabled) { choose(int(i)); return true; }
+        return false;
+    }
+    int RoomBuildUI::takeCommand()
+    {
+        // The menu row that was activated; the caller maps it onto its own action.
+        return std::exchange(command,0);
+    }
+    void RoomBuildUI::list()
+    {
+        Json::array visible;
+        for (size_t i=0;i<rows_.size();++i)
+            visible.emplace_back(Json::object{{"text",(int(i)==cursor?"> ":"  ")+rows_[i].text},{"enabled",rows_[i].enabled}});
+        ui.set("menuRows",std::move(visible));
+        ui.set("menuTitle",heading);
+        ui.set("menuHeight",88+34*int(rows_.size()));
+    }
+    void RoomBuildUI::choose(int index)
+    {
+        if (index<0 || index>=int(rows_.size()) || !rows_[index].enabled || cursor>=int(rows_.size())) return;
+        cursor=index;
+        if (rows_[cursor].key) command=rows_[cursor].key; else rows_.clear();
+    }
+    bool RoomBuildUI::menuKey(int key)
+    {
+        if (rows_.empty()) return false;
+        if (key==GLFW_KEY_ESCAPE || key==GLFW_KEY_Q) { rows_.clear(); return true; }
+        if (key==GLFW_KEY_UP || key==GLFW_KEY_DOWN || key==GLFW_KEY_TAB)
+        {
+            const int n=int(rows_.size());
+            if (n) { do { cursor=(cursor+(key==GLFW_KEY_UP?-1:1)+n)%n; } while (!rows_[cursor].enabled); list(); }
+            return true;
+        }
+        if (key==GLFW_KEY_E || key==GLFW_KEY_ENTER || key==GLFW_KEY_KP_ENTER) { choose(cursor); return true; }
+        if (key>=GLFW_KEY_1 && key<=GLFW_KEY_9) { choose(key-GLFW_KEY_1); return true; }
+        return true;
+    }
+    void RoomBuildUI::undoStep()
+    {
+        if (!undo.empty()) {redo.push_back(std::move(cells)); cells=std::move(undo.back()); undo.pop_back();}
+    }
+    void RoomBuildUI::redoStep()
+    {
+        if (!redo.empty()) {undo.push_back(std::move(cells)); cells=std::move(redo.back()); redo.pop_back();}
+    }
+    void RoomBuildUI::shell()
+    {
+        auto shell=RoomGrid(draft->room).starter(draft->room);
+        if (cells!=shell) { checkpoint(); cells=std::move(shell); }
+    }
+    void RoomBuildUI::clear()
+    {
+        if (cells.find_first_not_of('.')!=std::string::npos) { checkpoint(); cells.assign(cells.size(),'.'); }
+    }
+    void RoomBuildUI::key(int key)
+    {
+        const RoomGrid grid(draft->room);
+        switch (key)
+        {
+        case GLFW_KEY_UP: case GLFW_KEY_W: cursorY=std::min(cursorY+1,grid.ny-1); break;
+        case GLFW_KEY_DOWN: case GLFW_KEY_S: cursorY=std::max(cursorY-1,0); break;
+        case GLFW_KEY_RIGHT: case GLFW_KEY_D: cursorX=std::min(cursorX+1,grid.nx-1); break;
+        case GLFW_KEY_LEFT: case GLFW_KEY_A: cursorX=std::max(cursorX-1,0); break;
+        case GLFW_KEY_PAGE_UP: case GLFW_KEY_PAGE_DOWN:
+            paint=keys[(keys.find(paint)+(key==GLFW_KEY_PAGE_UP?keys.size()-1:1))%keys.size()];
+            break;
+        case GLFW_KEY_E:
+        case GLFW_KEY_SPACE:
+            previousX=-1; marked=false; paintTo(cursorX,cursorY);
+            break;
+        case GLFW_KEY_Z: undoStep(); break;
+        case GLFW_KEY_Y: redoStep(); break;
+        case GLFW_KEY_O: shell(); break;
+        case GLFW_KEY_DELETE: clear(); break;
+        }
     }
     void RoomBuildUI::checkpoint()
     {
@@ -71,7 +165,12 @@ namespace Narusaka
         if (!rect.contains(mouse)) { previousX=-1; return; }
         const auto p=mouse-rect.pos;
         const GridAxis axis{rect.size.x/g.nx};
-        const int x=axis.index(p.x),y=g.ny-1-axis.index(p.y);
+        paintTo(axis.index(p.x),g.ny-1-axis.index(p.y));
+    }
+    void RoomBuildUI::paintTo(int x,int y)
+    {
+        const auto& r=draft->room;
+        const RoomGrid g(r);
         if (previousX<0) { previousX=x; previousY=y; }
         gridLine(previousX,previousY,x,y,[&](int u,int v) {
             for (int z=layer;z<=(wall?11:layer);++z)
@@ -118,7 +217,8 @@ namespace Narusaka
             if (code!='.') color=tint(catalog->materials.at(code).color);
             else if (layer>=0 && (code=cells[i-g.nx*g.ny])!='.') color=tint(catalog->materials.at(code).color,85);
             c.fill(p+Vector2{1,1},p+Vector2{step,step},color);
-            if (UIRect{p,{step,step}}.contains(mouse)) c.outline(p,p+Vector2{step,step},allowed?rgba(255,214,120):rgba(237,117,89));
+            if ((x==cursorX && y==cursorY) || (!Controls::usingPad() && UIRect{p,{step,step}}.contains(mouse)))
+                c.outline(p,p+Vector2{step,step},allowed?rgba(255,214,120):rgba(237,117,89));
         }
         const float scale=step/cellSize;
         for (const auto& piece : draft->layout.pieces)
@@ -134,8 +234,14 @@ namespace Narusaka
     RoomBuildUI::Action RoomBuildUI::draw(Vector2 origin,Vector2 size,const std::string& notice)
     {
         action=None;
+        ui.set("planner",planner && rows_.empty());
+        ui.set("moreLabel",Text::get("room.more"));
+        ui.set("menuOpen",!rows_.empty());
+        ui.set("menuHint",Text::get("quick.help")+" · "+Text::get("room.back"));
+        ui.set("instructions",Text::get("room.plan"));
         ui.set("layer",wall?"整墙高度":layer<0?"地面铺装":layer==12?"顶层屋面":"第 "+std::to_string(layer+1)+" / 12 格高");
         ui.set("brush",wall?"改单格":"整墙画笔");
+        ui.set("cancelLabel",Text::get("room.cancel"));
         ui.set("notice",notice.empty() && draft->room.courses.empty()?"确认后将用拼装外壳替换本层原有外观":notice);
         ui.draw(origin,size,true,std::min({1.f,size.x/768,size.y/624}));
         return action;

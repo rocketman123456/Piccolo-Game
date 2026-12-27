@@ -1,6 +1,7 @@
 #include "launcher.h"
 #include "start_screen.h"
 #include "runtime/function/input/input_system.h"
+#include "runtime/resource/asset_manager/asset_manager.h"
 #include <iostream>
 #include <cstdlib>
 
@@ -28,6 +29,7 @@ int Narusaka::runGame(const Launch& launch)
         std::cerr << "Missing " << config << '\n';
         return 1;
     }
+    if (launch.registerFeatures) launch.registerFeatures();
     PiccoloEngine engine;
     Narusaka::PlayerUI ui;
     ui.title = launch.title;
@@ -37,7 +39,7 @@ int Narusaka::runGame(const Launch& launch)
     auto* window = ctx.m_window_system->getWindow();
     ctx.m_window_system->setTitle(launch.window.c_str());
     ctx.m_window_system->registerOnKeyFunc([window,&ui](int key, int, int action, int) {
-        if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS && !ui.game.ownsEscape())
+        if (!ui.title && key == GLFW_KEY_ESCAPE && action == GLFW_PRESS && !ui.game.ownsEscape())
             glfwSetWindowShouldClose(window, GLFW_TRUE);
     });
     auto resize = [](GLFWwindow*, int width, int height) {
@@ -49,6 +51,13 @@ int Narusaka::runGame(const Launch& launch)
     resize(window, width, height);
     glfwSetFramebufferSizeCallback(window, resize);
     ui.initialize({ctx.m_window_system, ctx.m_render_system});
+    if (!Controls::loadBindings(ctx.m_asset_manager->getFullPath("asset")))
+    {
+        std::cerr << "Missing or invalid asset/ui/input-bindings.json\n";
+        engine.clear();
+        engine.shutdownEngine();
+        return 1;
+    }
     // Render only the title until confirmation: no world ticks, audio triggers or saves.
     while (ui.title && !ctx.m_window_system->shouldClose())
     {

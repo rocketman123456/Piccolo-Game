@@ -31,7 +31,7 @@ endif()
 add_dependencies(${TARGET_NAME} ${SHADER_COMPILE_TARGET})
 target_include_directories(${TARGET_NAME} PUBLIC
     $<BUILD_INTERFACE:${vulkan_include}>
-    $<BUILD_INTERFACE:${ENGINE_ROOT_DIR}/shader/generated/cpp>
+    $<BUILD_INTERFACE:${PROJECT_BINARY_DIR}/engine/shader/generated/cpp>
     $<BUILD_INTERFACE:${ENGINE_ROOT_DIR}/source>
     $<BUILD_INTERFACE:${JSON_INCLUDE}>
     $<BUILD_INTERFACE:${THIRD_PARTY_DIR}/vulkanmemoryallocator/include>

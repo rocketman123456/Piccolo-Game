@@ -1,3 +1,4 @@
+#include "game_controls.h"
 #include "story_session.h"
 #include "runtime/function/ui/ui_document.h"
 #include "runtime/resource/asset_manager/asset_manager.h"
@@ -26,10 +27,10 @@ namespace Narusaka
                 const auto& n = ui["widths"][id];
                 return n.is_number() ? float(n.number_value()) : fallback;
             }
-            const char* text(const char* id, const char* fallback) const
+            std::string text(const char* id, const char* fallback) const
             {
                 const auto& s = ui["text"][id];
-                return s.is_string() ? s.string_value().c_str() : fallback;
+                return std::string(Text::lookup(std::string("story.")+id,s.is_string()?s.string_value().c_str():fallback));
             }
             UIColor navy = color("panel",rgba(15,30,43,244)), gold = color("gold",rgba(255,206,116));
             UIColor paper = color("paper",rgba(251,245,226)), teal = color("accent",rgba(125,221,201));
@@ -90,7 +91,7 @@ namespace Narusaka
         const auto at = projectLabel(camera.getPersProjMatrix()*camera.getViewMatrix(),head,origin,size);
         if (!at) return;
         GameCanvas canvas;
-        const auto& text = m_chat->lines.array_items()[m_line].string_value();
+        const auto text = Narusaka::Controls::hints(m_chat->lines.array_items()[m_line].string_value());
         const float wrap = std::min(225.f, size.x-48);
         const auto box = canvas.measure(text, wrap, 17) + Vector2(26,16);
         if (box.x+12 > size.x || box.y+12 > size.y) return;
@@ -125,7 +126,7 @@ namespace Narusaka
         const auto navy=ui.navy, gold=ui.gold, teal=ui.teal, paper=ui.paper, muted=ui.muted;
         if (!m_error.empty())
         {
-            badge(canvas,{x+18,y+18},m_error,gold,width-64,navy);
+            badge(canvas,{x+18,y+18},Controls::hints(m_error),gold,width-64,navy);
             return;
         }
         const auto labelFor = [&](const std::string& id) -> const std::string& {
@@ -137,7 +138,7 @@ namespace Narusaka
         const auto& stops = data["navigation"].array_items();
         if (!stops.empty() && !talking())
         {
-            std::string guide = "[N]  导航   ";
+            std::string guide = Text::get("quick.guide")+"  ";
             if (m_destination >= stops.size()) guide += "关闭";
             else
             {
@@ -152,8 +153,8 @@ namespace Narusaka
             badge(canvas,{x+18,y+18},guide,gold,width-64,navy);
             if (m_readTime>0 && !m_map.overview())
             {
-                auto line = m_observation;
-                if (count==clues.size()) line += "\n" + m_story.current()["objective"].string_value();
+                auto line = Controls::hints(m_observation);
+                if (count==clues.size()) line += "\n" + Controls::hints(m_story.current()["objective"].string_value());
                 badge(canvas,{x+18,y+66},line,paper,std::min(460.f,width*.55f),navy);
             }
             m_map.draw(x,y,width,height,canvas.measure(guide).x+64,m_positions);
@@ -165,12 +166,11 @@ namespace Narusaka
                 if (auto camera = g_runtime_global_context.m_render_system->getRenderCamera())
                     drawChatter(*camera,{x,y},{width,height});
             const auto& state = m_story.current();
-            std::string task = state["objective"].string_value();
+            std::string task = Controls::hints(state["objective"].string_value());
             if (state["target"].is_string()) task += "   " + std::to_string(int(std::round(m_distance))) + " m";
             const auto& weather = data["climate"][m_story.weather()]["label"].string_value();
             auto clock = m_story.dateTime();
             if (!weather.empty()) clock += "  " + weather;
-            clock += ui.text("journalHint","    [J] 手册");
             const auto wrap = width-64;
             const auto size = canvas.measure(task,wrap);
             if (!task.empty()) badge(canvas,{x+18,y+18},task,teal,wrap,navy);
@@ -187,7 +187,7 @@ namespace Narusaka
         {
             auto& overlay = document<struct Timeline>("asset/ui/story-timeline.ui.json");
             overlay.set("fade",ink(rgba(0,0,0,uint8_t(std::round(timeline.opacity()*255)))));
-            overlay.set("skip",ui.text("skip","[Backspace] 跳过"));
+            overlay.set("skip",Controls::hints(ui.text("skip","[Backspace] 跳过")));
             overlay.set("muted",ink(muted));
             overlay.draw({x,y},{width,height},false);
             if (timeline.dialogue().is_null()) return;
@@ -221,9 +221,9 @@ namespace Narusaka
         const auto& speaker = timeline.active() ? line["speaker"].string_value() : m_story.speaker();
         doc.set("speaker",speaker.empty() ? ui.text("narrator","旁白") :
                 speaker == "$player" ? ui.text("player","律") : labelFor(speaker));
-        std::string keys = timeline.active() || m_choice < 0 ? ui.text("continue","[E] 继续") :
-                           ui.text("choose","[上下] 选择   [E] 确认");
-        if (content > room) keys += "   [PgUp/PgDn] 翻页";
+        std::string keys = Controls::hints(timeline.active() || m_choice < 0 ? ui.text("continue","[E] 继续") :
+                           ui.text("choose","[上下] 选择   [E] 确认"));
+        if (content > room) keys += Text::get("story.pages");
         doc.set("keys",keys);
         doc.set("body",body);
         doc.set("width",wrap);
@@ -307,11 +307,11 @@ namespace Narusaka
             }
         }
         }
-        std::string controls = "[J] 返回   [PgUp/PgDn] 翻页";
+        std::string controls=Text::get("story.controls");
         if (m_saves)
-            controls += "\n[1-3] 档位 " + std::to_string(m_slot) + (m_slot_used ? "  有存档" : "  空") +
-                        "   [F6] 保存   [F9] 读取   [F8] 恢复自动存档";
-        else controls += "\n编辑器试玩不写入玩家存档";
+            controls+=Text::get("story.slot",{{"slot",std::to_string(m_slot)}})+
+                      Text::get(m_slot_used?"story.full":"story.empty")+Text::get("quick.files");
+        else controls+=Text::get("story.preview");
         const float footer = h-canvas.measure(controls,wrap,15).y-16;
         const float room = footer-64;
         doc.set("controls",controls);
@@ -336,7 +336,7 @@ namespace Narusaka
         const auto& story = m_demo.story();
         const auto& data = story.definition();
         const Theme ui {data["ui"]};
-        const auto& shop = data["shops"][m_shop];
+        const auto& shop = data["shops"][this->shop()];
         const auto& stock = shop["stock"].object_items();
         const float w = std::min(width-24,ui.width("shop",480.f));
         const int rows = std::max(1, std::min(int(stock.size()),int((height-112)/32)));
@@ -346,9 +346,9 @@ namespace Narusaka
         auto& doc = document<struct Shop>("asset/ui/story-shop.ui.json");
         palette(doc,ui);
         doc.set("title",shop["label"].string_value()+"    "+std::to_string(story.money())+ui.text("unit"," 元"));
-        if (m_stockShop!=m_shop || m_stockProduct!=m_product || m_stockRows!=rows || m_shopVersion!=story.revision())
+        if (m_stockShop!=this->shop() || m_stockProduct!=m_product || m_stockRows!=rows || m_shopVersion!=story.revision())
         {
-        m_stockShop=m_shop; m_stockProduct=m_product; m_stockRows=rows; m_shopVersion=story.revision();
+        m_stockShop=this->shop(); m_stockProduct=m_product; m_stockRows=rows; m_shopVersion=story.revision();
         Json::array items;
         int i=0;
         for (const auto& [id,_] : stock)
@@ -358,7 +358,7 @@ namespace Narusaka
             const auto& good=data["goods"][id];
             const bool current=i-1==m_product;
             const auto label=(current ? "> " : "  ")+good["label"].string_value()+"    "+
-                std::to_string(good["price"].int_value())+ui.text("unit"," 元")+"   x"+std::to_string(story.stock(m_shop,id));
+                std::to_string(good["price"].int_value())+ui.text("unit"," 元")+"   x"+std::to_string(story.stock(this->shop(),id));
             items.emplace_back(Json::object{{"text",label},{"color",ink(current ? ui.gold : ui.paper)},
                 {"background",ink(current ? rgba(100,75,39,224) : 0)}});
         }
@@ -366,7 +366,7 @@ namespace Narusaka
         }
         doc.set("stock",m_stockRowsData);
         doc.set("footer",h-29);
-        doc.set("keys",ui.text("shopKeys","上下选择  E 购买  Esc 返回"));
+        doc.set("keys",Controls::hints(ui.text("shopKeys","[上下] 选择   [E] 购买   [Esc] 返回")));
         doc.on("buy",[this,first](int i) { m_clickedProduct = first+i; });
         doc.draw(p,{w,h});
     }
@@ -382,7 +382,7 @@ namespace Narusaka
         {
             const float w = std::min(430.f,width-42);
             badge(canvas,{x+(width-w-28)/2,y+height*.38f},
-                  ui.text("resume","找到上次的进度\n\n[E] 继续游戏      [N] 重新开始"),ui.teal,w,ui.navy);
+                  Controls::hints(ui.text("resume","找到上次的进度\n\n[E] 继续游戏      [Esc] 重新开始")),ui.teal,w,ui.navy);
         }
         else if (m_shopping) drawShop(x,y,width,height);
         else if (m_journal) drawJournal(x,y,width,height);
@@ -390,9 +390,9 @@ namespace Narusaka
         {
             m_demo.draw(x,y,width,height);
             if (!talking() && !m_demo.residentLine().empty())
-                badge(canvas,{x+18,y+height*.53f},m_demo.residentLine(),ui.paper,width-64,ui.navy);
+                badge(canvas,{x+18,y+height*.53f},Controls::hints(m_demo.residentLine()),ui.paper,width-64,ui.navy);
         }
         if (m_timeout > 0)
-            badge(canvas,{x+18,y+height*.24f},m_notice,ui.gold,width-64,ui.navy);
+            badge(canvas,{x+18,y+height*.24f},Controls::hints(m_notice),ui.gold,width-64,ui.navy);
     }
 }

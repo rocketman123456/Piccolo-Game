@@ -24,6 +24,13 @@ static void check(bool ok, const char* message)
 
 int main(int argc, char** argv)
 {
+    NearbyTargets targets;
+    targets.add("first",{1,0,0},true);
+    targets.add("second",{2,0,0},false);
+    check(targets.selectTarget("second") && targets.position().x==2,"Second resident not selected");
+    targets.begin();
+    targets.add("first",{1,0,0},true);
+    check(!targets.finish() && targets.id()=="first" && !targets.selectTarget("second"),"Stale resident still selectable");
     if (argc != 2) return 1;
     Tests::TestWorld world(argv[1]);
     world.ctx.m_audio_system = std::make_shared<AudioSystem>(AudioSystem::Output::Offline);
@@ -104,7 +111,7 @@ int main(int argc, char** argv)
     };
     auto act = [&](StorySession& session, Action action = Action::None) {
         session.tick(level,0,action);
-        world.ctx.m_input_system->setDialogueActive(session.modal());
+        world.ctx.m_input_system->setGameplayBlocked(session.modal());
     };
     {
         AppearanceWatch appearance;
@@ -148,7 +155,7 @@ int main(int argc, char** argv)
         StorySession shopping(level,url,{});
         act(shopping);
         const auto& story=shopping.demo().story();
-        check(shopping.key(GLFW_KEY_B),"Shop anchor not detected");
+        check(shopping.command({Controls::Action::Trade}),"Shop anchor not detected");
         if (level.getTimeOfDay()=="day")
         {
             check(shopping.modal(),"Open shop did not capture input");
@@ -156,10 +163,10 @@ int main(int argc, char** argv)
             const auto time=story.dateTime();
             shopping.tick(level,8,Action::None);
             check(story.dateTime()==time,"Clock advanced in shop");
-            shopping.key(GLFW_KEY_ENTER);
+            shopping.command({Controls::Action::Confirm});
             check(story.money()==88 && story.stock("general","postcard")==2 && story.items().at("postcard")==1 &&
                   story.quests().at("postcard")=="active","Purchase did not start the side quest");
-            shopping.key(GLFW_KEY_ESCAPE);
+            shopping.command({Controls::Action::Cancel});
             check(!shopping.modal(),"Shop retained controls");
             for (const auto& [_,object] : level.getAllGObjects())
                 if (object->getName()=="Mio") place(object->tryGetComponent(TransformComponent)->getPosition()-Vector3(0,.85f,0));
@@ -168,9 +175,9 @@ int main(int argc, char** argv)
             check(story.quests().at("postcard")=="completed" && !story.items().count("postcard") &&
                   story.affection("Mio")==25 && story.hasClue("last_bus") && story.state()=="start",
                   "Side quest did not update inventory and relationship independently of main story");
-            shopping.key(GLFW_KEY_J);
+            shopping.command({Controls::Action::Journal});
             paint(shopping);
-            shopping.key(GLFW_KEY_ESCAPE);
+            shopping.command({Controls::Action::Cancel});
             check(!shopping.modal(),"Journal retained controls");
             StoryRuntime restored;
             std::string error;
@@ -190,21 +197,21 @@ int main(int argc, char** argv)
         StorySession preview(level,url,{});
         act(preview,Action::Talk);
         act(preview,Action::First);
-        check(!preview.key(GLFW_KEY_F6) && preview.demo().state()=="accepted", "Editor saved to player storage");
+        check(!preview.command({Controls::Action::Save}) && preview.demo().state()=="accepted", "Editor saved to player storage");
         StorySession session(level,url,root);
         act(session,Action::Talk);
         check(session.talking(), "Cannot talk before save");
         paint(session);
-        session.key(GLFW_KEY_J);
-        session.key(GLFW_KEY_2);
-        session.key(GLFW_KEY_F6);
+        session.command({Controls::Action::Journal});
+        session.command({Controls::Action::Local,GLFW_KEY_2});
+        session.command({Controls::Action::Save});
         act(session);
         paint(session);
-        session.key(GLFW_KEY_J);
+        session.command({Controls::Action::Journal});
         act(session,Action::Next);
         act(session,Action::Confirm);
         check(session.demo().state()=="later", "Arrow choice did not decline");
-        session.key(GLFW_KEY_F9);
+        session.command({Controls::Action::Load});
         act(session);
         check(session.talking() && session.demo().state()=="start", "Dialogue slot did not restore");
         act(session,Action::First);
@@ -221,7 +228,7 @@ int main(int argc, char** argv)
     StorySession restored(level,url,root);
     check(restored.modal() && !restored.talking(), "Resume prompt missing");
     paint(restored);
-    restored.key(GLFW_KEY_ENTER);
+    restored.command({Controls::Action::Confirm});
     act(restored);
     check(!restored.modal() && restored.demo().state()=="heard" && world.player->getPosition().x<1.f,
           "Resume did not restore progress and player position");
@@ -263,12 +270,12 @@ int main(int argc, char** argv)
     std::array<float,8192> sound {};
     check(world.ctx.m_audio_system->soundCount()==1 && world.ctx.m_audio_system->mix(sound.data(),4096) &&
           std::any_of(sound.begin(),sound.end(),[](float v){return std::abs(v)>.0001f;}),"Missing stage sound");
-    restored.key(GLFW_KEY_F6);
+    restored.command({Controls::Action::Save});
     act(restored);
     frames(16);
     check(story.timeline().dialogue()["speaker"]=="Nao" && camera->m_fov_x==45.f,"Failed to pause at dialogue");
     paint(restored);
-    restored.key(GLFW_KEY_F9);
+    restored.command({Controls::Action::Load});
     act(restored);
     check(std::abs(position(nao).x-middle)<.001f && !world.ctx.m_audio_system->soundCount(),"Rewind restarted audio or lost movement");
     frames(16);
@@ -277,7 +284,7 @@ int main(int argc, char** argv)
     frames(10);
     check(story.timeline().opacity()==1 && story.timeline().dialogue()["text"].is_string(),"Missing blackout narration");
     paint(restored);
-    restored.key(GLFW_KEY_F8);
+    restored.command({Controls::Action::Resume});
     act(restored);
     check(story.timeline().opacity()==1 && story.timeline().dialogue().is_object(),"Lost dialogue on auto resume");
     act(restored,Action::Talk);
@@ -285,7 +292,7 @@ int main(int argc, char** argv)
     check(!restored.modal() && !animation->paused() && animation->soloLayer()==-1 && story.items().at("tape")==1,
           "Timeline failed to release control or duplicated reward");
     StorySession fresh(level,url,root);
-    fresh.key(GLFW_KEY_N);
+    fresh.command({Controls::Action::Restart});
     act(fresh);
     check(!fresh.modal() && fresh.demo().state()=="start", "New game inherited progress");
     ImGui::DestroyContext();

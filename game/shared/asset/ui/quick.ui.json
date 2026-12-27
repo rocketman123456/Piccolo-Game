@@ -1,0 +1,10 @@
+{
+  "type":"Panel", "anchor":"center", "width":396, "height":"$height", "radius":14, "background":[20,37,46,248],
+  "children":[
+    {"type":"Text", "x":20, "y":15, "bind":"title", "fontSize":21, "color":[255,228,158]},
+    {"type":"List", "x":16, "y":54, "width":364, "bind":"items", "spacing":5, "pointerOnly":true, "onSelect":"choose",
+     "row":{"height":43, "pointerOnly":true, "padding":[14,9,14,9], "radius":7, "fontSize":17, "color":[245,247,235], "hover":[55,112,95]}},
+    {"type":"Text", "x":20, "y":"$helpY", "width":272, "bind":"help", "fontSize":14, "color":[180,216,210]},
+    {"type":"Button", "x":289, "y":"$backY", "width":91, "height":34, "radius":6, "pointerOnly":true, "onClick":"back", "bind":"back", "fontSize":14, "background":[57,78,85]}
+  ]
+}

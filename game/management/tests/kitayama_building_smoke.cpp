@@ -153,6 +153,7 @@ int main(int argc, char** argv)
             ++plots;
         }
         if (plots!=2*20*24) throw std::runtime_error("Incomplete fields");
+        using Narusaka::Controls::Action;
         Narusaka::Farm farm;
         farm.bind(*world.level,story);
         auto count=[&](const char* id) {
@@ -162,8 +163,9 @@ int main(int argc, char** argv)
         auto wait=[&](int n) { while (n--) farm.tick(*world.level,.1f); };
         auto use=[&](int slot,bool accepted=true) {
             world.player->setRotation(Quaternion(0,0,0,1));
-            farm.key(GLFW_KEY_1+slot-1);
-            farm.key(GLFW_KEY_R);
+            farm.tick(*world.level,0);
+            farm.command({Action::Local,GLFW_KEY_1+slot-1});
+            farm.command({Action::UseHeld});
             wait(3);
             auto* anim=world.player->getObject().lock()->tryGetComponent(AnimationComponent);
             if (anim->paused()!=accepted || farm.busy()!=accepted)
@@ -172,6 +174,16 @@ int main(int argc, char** argv)
             if (anim->paused() || farm.busy()) throw std::runtime_error("Farm action locked locomotion");
         };
         world.player->setPosition({-14.5f,-10.4f,0});
+        farm.tick(*world.level,0);
+        farm.command({Action::Local,GLFW_KEY_2});
+        for (int frames:{3,7})
+        {
+            farm.command({Action::UseHeld});
+            wait(frames);
+            if (!farm.busy()) throw std::runtime_error("Gesture ended before cancellation");
+            farm.command({Action::Cancel});
+            if (farm.busy() || count("wood")) throw std::runtime_error("Cancelled work consumed a resource");
+        }
         use(1,false);
         use(2);
         use(2,false);
@@ -209,27 +221,34 @@ int main(int argc, char** argv)
         ctx.m_window_system=std::make_shared<WindowSystem>();
         Narusaka::Farm game(saves);
         game.bind(*world.level,story);
-        game.key(GLFW_KEY_B);
-        game.key(GLFW_KEY_U);
+        auto choose=[](Narusaka::Farm& bag,int row) {
+            bag.command({Action::Menu});
+            if (!bag.actionsOpen() || row>=bag.actionCount()) throw std::runtime_error("Missing inventory action");
+            while (row-->0) bag.command({Action::Down});
+            bag.command({Action::Confirm});
+        };
+        game.command({Action::Inventory});
+        choose(game,4);
         if (story.money()!=0 || !story.exchange({},105)) throw std::runtime_error("Invalid expansion charge");
-        game.key(GLFW_KEY_U);
-        game.key(GLFW_KEY_U);
-        game.key(GLFW_KEY_G);
+        choose(game,4);
+        choose(game,4); // After expansion this row changes to page selection.
+        choose(game,7);
         if (count("apron")!=1 || count("stone") || count("wood") || story.money()!=5)
             throw std::runtime_error("Crafting or one-time expansion failed");
-        game.key(GLFW_KEY_G);
-        game.key(GLFW_KEY_F);
+        choose(game,7);
+        choose(game,6);
         if (count("apron") || count("soup")!=1 || count("carrot") || count("turnip"))
             throw std::runtime_error("Equipment or cooking lost ingredients");
-        game.key(GLFW_KEY_X);
-        game.key(GLFW_KEY_ESCAPE);
+        choose(game,6);
+        game.command({Action::Cancel});
         if (count("soup")) throw std::runtime_error("Meal did not consume soup");
-        game.key(GLFW_KEY_1);
-        game.key(GLFW_KEY_R);
+        game.tick(*world.level,0);
+        game.command({Action::Local,GLFW_KEY_1});
+        game.command({Action::UseHeld});
         for (int i=0;i<9;++i) game.tick(*world.level,.1f);
-        game.scroll(1);
-        for (int i=0;i<5;++i) game.scroll(-1);
-        game.key(GLFW_KEY_R);
+        game.command({Action::PreviousSlot});
+        for (int i=0;i<5;++i) game.command({Action::NextSlot});
+        game.command({Action::UseHeld});
         for (int i=0;i<9;++i) game.tick(*world.level,.1f);
         if (count("turnip_seed")!=6 || !game.save()) throw std::runtime_error("Wheel selection or save failed");
         game.detach();
@@ -248,8 +267,8 @@ int main(int argc, char** argv)
         Narusaka::StreetDemo replay(*world.level,world.level->getStoryUrl(),1996);
         Narusaka::Farm recovered(saves);
         recovered.bind(*world.level,replay.story());
-        recovered.key(GLFW_KEY_B);
-        recovered.key(GLFW_KEY_G);
+        recovered.command({Action::Inventory});
+        choose(recovered,7);
         const auto& inventory=replay.story().items();
         if (replay.story().money()!=5 || !inventory.count("apron") || inventory.at("apron").int_value()!=1 ||
             inventory.at("turnip_seed").int_value()!=6) throw std::runtime_error("Backup lost inventory, equipment or money");
@@ -264,10 +283,11 @@ int main(int argc, char** argv)
             Narusaka::Farm planting(saves);
             planting.bind(*world.level,crops);
             auto interact=[&](Narusaka::Farm& f,int frames) {
-                f.key(GLFW_KEY_E);
+                f.tick(*world.level,0);
+                f.command({Action::Interact});
                 for (int i=0;i<frames;++i) f.tick(*world.level,.1f);
             };
-            planting.key(GLFW_KEY_7);
+            planting.command({Action::Local,GLFW_KEY_7});
             interact(planting,10);
             interact(planting,10);
             interact(planting,10);
@@ -384,7 +404,7 @@ int main(int argc, char** argv)
             if (!catalog.load(ctx.m_asset_manager->getFullPath("asset"))) throw std::runtime_error("Missing rooms");
             const auto lot=std::find_if(catalog.rooms.begin(),catalog.rooms.end(),[](const auto& r){return r.plot && r.scene=="kitayama";});
             if (lot==catalog.rooms.end() || lot->x+lot->w/2>=0 || lot->y<=4) throw std::runtime_error("Missing western plot");
-            Narusaka::RoomState house{*lot,Narusaka::housePlan(*lot,true)};
+            Narusaka::RoomState house{*lot,Narusaka::residence(catalog,*lot,true)};
             Narusaka::RoomRuntime runtime;
             if (!runtime.bind(level,{},&house)) throw std::runtime_error("House preview failed");
             const Vector3 foot(lot->x,lot->y-.55f,0);

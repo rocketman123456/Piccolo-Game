@@ -13,7 +13,9 @@ cmake -E chdir build-engine ctest -C Debug --output-on-failure
 
 Windows 启动 `bin\PiccoloEditor.exe`。编辑器读取可执行文件旁的 `PiccoloEditor.ini`，从 `DefaultWorld` 进入默认关卡。新配置省略 `-DPICCOLO_GAME_DIR=` 时，若仓库内有 `game/shared/asset` 和 `game/shared/configs`，CMake 默认使用该项目。各构建目录共用仓库的 `bin/` 和生成代码，**重新构建前请保留仅存于运行目录的关卡改动**。
 
-加 `-DPICCOLO_EDITOR_GPU_TESTS=ON` 可注册需要窗口和 Vulkan 设备的 `EditorSmoke`。macOS 可通过 `VULKAN_SDK` 指定含 MoltenVK、验证层和 `glslangValidator` 的 SDK。安装截图层与 Python 3.8+ 后还会注册 `PointLightSmoke` 与 `LevelSwitchSmoke`，使用临时关卡检查第 20 盏灯的投影和切换关卡前后的画面。`-DPICCOLO_JOLT_METAL=ON` 单独启用 Apple 平台的 Jolt Metal 计算测试，编辑器仍使用 Vulkan。
+加 `-DPICCOLO_EDITOR_GPU_TESTS=ON` 可注册需要窗口和 Vulkan 设备的 `EditorSmoke`。[Vulkan SDK 配置](../README.md#快速开始)适用于三个平台。macOS 安装截图层与 Python 3.8+ 后还会注册 `PointLightSmoke` 与 `LevelSwitchSmoke`，使用临时关卡检查第 20 盏灯的投影和切换关卡前后的画面。`-DPICCOLO_JOLT_METAL=ON` 单独启用 Apple 平台的 Jolt Metal 计算测试，编辑器仍使用 Vulkan。
+
+`--smoke-test` 使用隐藏窗口，仍需可用的显示服务。Debug 构建安装验证层后，`EditorSmoke` 会检查 Vulkan 同步错误；验证错误会使测试失败，普通警告保留在日志中。Linux Debug CI 通过 `-DPICCOLO_REQUIRE_VALIDATION=ON` 让无截图层的冒烟测试在缺少验证层时失败。
 
 ## 运行时源码阅读路线
 

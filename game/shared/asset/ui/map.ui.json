@@ -4,7 +4,7 @@
     {"type":"Panel", "y":9, "width":4, "height":12, "background":[85,247,210]},
     {"type":"Text", "x":10, "y":8, "text":"$zone", "fontSize":"$fontSize", "color":[250,245,223], "wrap":false},
     {"type":"Text", "x":44, "y":8, "text":"$floor", "fontSize":"$fontSize", "color":[85,247,210]},
-    {"type":"Text", "anchor":"top-right", "width":48, "y":8, "text":"$hint", "fontSize":"$fontSize", "color":[85,247,210], "wrap":false},
+    {"type":"Text", "anchor":"top-right", "width":"auto", "y":8, "text":"$hint", "fontSize":"$fontSize", "color":[85,247,210], "wrap":false},
     {"type":"Custom", "id":"terrain", "y":30, "height":"$mapHeight"}
   ]
 }

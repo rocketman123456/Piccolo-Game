@@ -1,10 +1,10 @@
 """Bake the two Kitayama maps. North is +Y, distances in metres."""
 import json
 import random
-from math import atan2, cos, hypot, sin, pi
+from math import cos, sin, pi
 from pathlib import Path
 
-from buildings import plot_grid, sloped_panel
+from buildings import component as building_part, emit_component, plot_grid, sloped_panel
 from character_asset import component, mesh, url
 from geometry import box, collider, face, faces, puff, rings, shapes, sway, transform, vec, write_obj
 from environment_models import emit
@@ -33,31 +33,23 @@ def export(name, destination=out):
 
 def shrine(ruin,spec):
     # Raised veranda: the ramp's upper surface joins the deck, not the bottom of its slab.
+    def place(kind,x,y,z,w,d,h,color,**options):
+        emit_component(building_part(kind,w,d,h,color,**options),x,y,z)
     box(0,0,.29,8.5,5.5,.58,'road')
-    box(0,0,.64,8.8,5.8,.16,'beam')
-    collider(0,0,.31,8.8,5.8,.76)
-    rise,run=.72,2.1
-    angle=atan2(rise,run)
-    collider(0,-2.9-run/2+.08*sin(angle),rise/2-.08*cos(angle)-.03,2.12,hypot(run,rise),.16,angle)
-    for i in range(6):
-        h=rise*(i+1)/6
-        box(0,-5+(i+.5)*run/6,h/2,2.12,run/6,h,'stone')
-    def wall(x,y,w,d,*,between_walls=False):
-        box(x,y,2.03,w,d-.36 if between_walls else d,2.62,spec['wall'])
-        collider(x,y,2.08,w,d,2.72)
-    wall(0,2.43,7.7,.18)
-    box(0,.42,3.41,7.7,4.2,.14,'beam')
-    collider(0,.42,3.41,7.7,4.2,.14)
+    place('build_floor',0,0,.72,8.8,5.8,.16,'beam')
+    collider(0,0,.25,8.5,5.5,.58)
+    place('build_stairs',0,-3.95,0,2.12,2.1,.72,'stone',steps=6)
+    place('build_wall',0,2.43,.72,7.7,.18,2.62,spec['wall'])
+    place('build_roof',0,.42,3.48,7.7,4.2,.14,'beam')
     for i in range(-18,19):
         if abs(i)>=6:
             box(i*.2,-1.72,2,.185,.12,2.48,('wood','cedar','beam')[i%3])
     for s in (-1,1):
-        wall(s*3.76,.42,.18,4.2,between_walls=True)
-        wall(s*2.46,-1.59,2.78,.18)
+        place('build_wall',s*3.76,.42,.72,.18,3.84,2.62,spec['wall'])
+        place('build_wall',s*2.46,-1.59,.72,2.78,.18,2.62,spec['wall'])
         collider(s*2.9,-2.78,1.09,2.98,.18,.74)
         for x in (1.22,3.7):
-            collider(s*x,-2.52,2.1,.31,.31,3.1)
-            box(s*x,-2.52,2.1,.31,.31,3.1,'wood' if ruin else 'red')
+            place('build_wall',s*x,-2.52,.55,.31,.31,3.1,'wood' if ruin else 'red')
             box(s*x,-2.52,.87,.39,.39,.32,'dark')
         for j in range(7):
             if ruin and s==1 and j in (2,3,4): continue

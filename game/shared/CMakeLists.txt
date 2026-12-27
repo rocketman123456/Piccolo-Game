@@ -1,11 +1,14 @@
-add_library(GameRuntime STATIC source/game_runtime.cpp source/launcher.cpp source/street_demo.cpp source/street_map.cpp
+add_library(GameRuntime STATIC source/game_runtime.cpp source/gameplay.cpp source/play_feature.cpp source/game_controls.cpp source/game_text.cpp source/launcher.cpp source/street_demo.cpp source/street_map.cpp
                                source/inventory.cpp source/item_catalog.cpp
                                source/story_session.cpp source/story_hud.cpp source/appearance_watch.cpp source/resident_route.cpp
                                source/room.cpp source/room_placement.cpp source/room_templates.cpp source/room_runtime.cpp
-                               source/room_interaction.cpp source/room_decor.cpp source/room_actor.cpp
-                               source/house.cpp source/house_panel.cpp
+                               source/room_interaction.cpp source/room_decor.cpp source/room_actor.cpp source/room_navigation.cpp
+                               source/house.cpp source/house_panel.cpp source/building_structure.cpp
+                               source/room_transform.cpp source/room_snapping.cpp source/finish_tools.cpp source/storey_tools.cpp
+                               source/construction_view.cpp source/group_tools.cpp
+                               source/building_edit.cpp source/building_blueprint.cpp source/building_topology.cpp source/building_finish.cpp
                                source/room_construction.cpp source/room_build_ui.cpp)
-target_include_directories(GameRuntime PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/source" "${CMAKE_CURRENT_SOURCE_DIR}/../management/source")
+target_include_directories(GameRuntime PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/source")
 target_link_libraries(GameRuntime PUBLIC PiccoloRuntime)
 
 set(game_config "${BINARY_ROOT_DIR}/Narusaka.ini")
@@ -28,8 +31,17 @@ if(Python3_Interpreter_FOUND)
 endif()
 
 if(PICCOLO_BUILD_TESTS)
+    add_executable(GameplaySmoke tests/gameplay_smoke.cpp)
+    target_link_libraries(GameplaySmoke PRIVATE GameRuntime)
+    add_test(NAME GameplaySmoke COMMAND GameplaySmoke "${CMAKE_CURRENT_SOURCE_DIR}/asset")
     # The original daytime fixtures exercise the port, not the startup map.
     set(game_config "${BINARY_ROOT_DIR}/NarusakaStreet.ini")
+    add_executable(BuildingTopologySmoke tests/building_topology_smoke.cpp tests/structure_cases.cpp
+                   tests/incremental_cases.cpp tests/snapping_cases.cpp tests/finish_cases.cpp
+                   tests/storey_tools_cases.cpp tests/construction_view_cases.cpp tests/group_cases.cpp)
+    target_link_libraries(BuildingTopologySmoke PRIVATE GameRuntime)
+    add_dependencies(BuildingTopologySmoke NarusakaConfig)
+    add_test(NAME BuildingTopologySmoke COMMAND BuildingTopologySmoke "${game_config}")
     add_executable(RoomSmoke tests/room_smoke.cpp)
     target_link_libraries(RoomSmoke PRIVATE GameAssetEditors)
     add_dependencies(RoomSmoke NarusakaConfig)
@@ -80,7 +92,7 @@ if(PICCOLO_BUILD_TESTS)
         add_test(NAME ${scene}BuildingWalkSmoke COMMAND BuildingWalkSmoke "${BINARY_ROOT_DIR}/${scene}.ini")
     endforeach()
     add_executable(InventorySmoke tests/inventory_smoke.cpp)
-    target_link_libraries(InventorySmoke PRIVATE GameRuntime)
+    target_link_libraries(InventorySmoke PRIVATE ManagementFeature)
     add_test(NAME InventorySmoke COMMAND InventorySmoke "${CMAKE_CURRENT_SOURCE_DIR}/asset/items.json")
     add_executable(LandmarkSmoke tests/landmark_smoke.cpp)
     target_link_libraries(LandmarkSmoke PRIVATE GameRuntime)
@@ -128,18 +140,19 @@ if(PICCOLO_BUILD_TESTS)
     add_test(NAME WallCameraSmoke COMMAND WallCameraSmoke "${game_config}")
 
     add_executable(RenderSmoke tests/render_smoke.cpp)
-    target_link_libraries(RenderSmoke PRIVATE GameRuntime)
+    target_link_libraries(RenderSmoke PRIVATE ManagementFeature)
     add_dependencies(RenderSmoke NarusakaConfig)
     option(NARUSAKA_GPU_TESTS "Run windowed Vulkan tests with CTest" OFF)
     if(NARUSAKA_GPU_TESTS)
         add_test(NAME KitayamaRenderSmoke COMMAND RenderSmoke "${BINARY_ROOT_DIR}/Narusaka.ini" --kitayama)
+        add_test(NAME GamepadRenderSmoke COMMAND RenderSmoke "${BINARY_ROOT_DIR}/Narusaka.ini" --controls)
         add_test(NAME RenderSmoke COMMAND RenderSmoke "${game_config}")
         add_test(NAME NightRenderSmoke COMMAND RenderSmoke "${BINARY_ROOT_DIR}/NarusakaNight.ini")
         add_test(NAME MarketRenderSmoke COMMAND RenderSmoke "${BINARY_ROOT_DIR}/NarusakaMarket.ini" --market)
         add_test(NAME NightMarketRenderSmoke COMMAND RenderSmoke "${BINARY_ROOT_DIR}/NarusakaMarketNight.ini" --market)
         add_test(NAME MarketTimesSmoke COMMAND RenderSmoke "${BINARY_ROOT_DIR}/NarusakaMarket.ini" --market-times)
         add_test(NAME NightMarketTimesSmoke COMMAND RenderSmoke "${BINARY_ROOT_DIR}/NarusakaMarketNight.ini" --market-times)
-        set_tests_properties(KitayamaRenderSmoke RenderSmoke NightRenderSmoke MarketRenderSmoke NightMarketRenderSmoke
+        set_tests_properties(GamepadRenderSmoke KitayamaRenderSmoke RenderSmoke NightRenderSmoke MarketRenderSmoke NightMarketRenderSmoke
                              MarketTimesSmoke NightMarketTimesSmoke
                              PROPERTIES LABELS "gpu" TIMEOUT 90 RUN_SERIAL TRUE)
     endif()

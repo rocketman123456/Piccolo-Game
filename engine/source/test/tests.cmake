@@ -83,6 +83,13 @@ if(PICCOLO_EDITOR_GPU_TESTS)
             message(FATAL_ERROR "PICCOLO_CHECK_SHADOWS requires the macOS screenshot layer and Python 3.8+")
         endif()
         add_test(NAME EditorSmoke COMMAND "${editor_executable}" --smoke-test)
+        set_tests_properties(EditorSmoke PROPERTIES
+            ENVIRONMENT "VK_LAYER_VALIDATE_SYNC=1"
+            FAIL_REGULAR_EXPRESSION "Vulkan validation error:;VUID-;SYNC-HAZARD-;Hazard detected;failed to set up debug messenger")
+        option(PICCOLO_REQUIRE_VALIDATION "Fail the direct Debug editor smoke test if Vulkan validation is unavailable" OFF)
+        if(PICCOLO_REQUIRE_VALIDATION)
+            set_property(TEST EditorSmoke APPEND PROPERTY FAIL_REGULAR_EXPRESSION "Vulkan validation layers unavailable")
+        endif()
     endif()
     set_tests_properties(EditorSmoke PROPERTIES LABELS "gpu" TIMEOUT 90 RUN_SERIAL TRUE)
 endif()

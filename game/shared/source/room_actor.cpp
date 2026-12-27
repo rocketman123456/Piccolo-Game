@@ -16,6 +16,11 @@ namespace Narusaka
 
     namespace
     {
+        const Piece* find(const Layout& layout,const std::string& id)
+        {
+            for (const auto& p:layout.pieces) if (p.id==id) return &p;
+            return nullptr;
+        }
         // The district's shared flat skeleton, in topological order.
         const char* BONES[13] = {"hips","chest","head","RArm","RElbow","RThigh","RKnee","RShoe",
                                  "LArm","LElbow","LThigh","LKnee","LShoe"};
@@ -69,32 +74,33 @@ namespace Narusaka
 
     void RoomActor::buildClips()
     {
-        if (m_sit) return;
-        float sit[13][3] = {
-            {0}, {.06f}, {-.04f},
-            {-.23f,-.10f}, {-.95f}, {-1.57f}, {1.54f}, {.03f},
-            {-.23f,.10f}, {-.95f}, {-1.57f}, {1.54f}, {.03f}
-        };
-        m_sit=makeClip(sit);
-        // A low cushion needs the shins forward, not through the floor.
-        for (int leg:{5,10})
-        {
-            sit[leg][0]=-1.79f;
-            sit[leg+1][0]=.66f;
-            sit[leg+2][0]=.36f;
-        }
-        m_low=makeClip(sit);
+        if (m_sleep) return;
         const float sleep[13][3] = {
-            {-1.5707963f}, {0}, {.055f},
-            {0,-.12f}, {-.12f}, {-.05f}, {.10f}, {-.05f},
-            {0,.12f}, {-.12f}, {-.05f}, {.10f}, {-.05f}
+            {-Math_PI/2}, {.025f}, {.18f},
+            {-.045f,.13f}, {-.12f}, {-.09f,.045f}, {.16f}, {-.04f},
+            {-.045f,-.13f}, {-.12f}, {-.09f,-.045f}, {.16f}, {-.04f}
         };
         m_sleep=makeClip(sleep);
     }
 
-    const std::shared_ptr<const AnimationClip>& RoomActor::restClip(const Claim& seat) const
+    const std::shared_ptr<const AnimationClip>& RoomActor::restClip(const Claim& seat,float scale)
     {
-        return seat.def->action=="sleep"?m_sleep:seat.def->seat<.3f?m_low:m_sit;
+        if (seat.def->action=="sleep") return m_sleep;
+        // Cache by seat height in rig millimetres. Both leg segments are .392 m;
+        // the thigh pivot is .016 m below the hips and the ankle .10 m above the sole.
+        const int height=std::lround(1000*seat.def->seat/scale);
+        auto& clip=m_seatedClips[height];
+        if (clip) return clip;
+        const float drop=(height*.001f-.016f)/.392f;
+        const float thigh=-std::acos(std::clamp(drop-1.f,-.32f,.16f));
+        const float shin=-std::acos(std::clamp(drop-std::cos(thigh),0.f,1.f));
+        const float sit[13][3] = {
+            {0}, {.075f}, {-.05f},
+            {-.26f,.055f}, {-1.08f}, {thigh}, {shin-thigh}, {-shin},
+            {-.26f,-.055f}, {-1.08f}, {thigh}, {shin-thigh}, {-shin}
+        };
+        clip=makeClip(sit);
+        return clip;
     }
 
     RoomPose RoomActor::restPose(const Claim& seat,float scale) const
@@ -103,8 +109,11 @@ namespace Narusaka
         const auto& f=*seat.def;
         auto p=worldPose(state.room,localPose(*m_catalog,state.room,state.layout,*seat.piece));
         const float a=p.angle*DEGREES;
-        p.x+=f.seatX*std::cos(a)-f.seatY*std::sin(a);
-        p.y+=f.seatX*std::sin(a)+f.seatY*std::cos(a);
+        // Bed anchors locate the pillow, not the pelvis. Leave room for the crown.
+        float y=f.seatY;
+        if (f.action=="sleep") y=std::min(0.f,std::max(y+.72f*scale,.90f*scale-f.d/2));
+        p.x+=f.seatX*std::cos(a)-y*std::sin(a);
+        p.y+=f.seatX*std::sin(a)+y*std::cos(a);
         p.z+=f.seat+((f.action=="sleep"?.13f:.10f)-.9f)*scale;
         p.angle+=f.seatYaw;
         return p;
@@ -115,6 +124,7 @@ namespace Narusaka
         m_catalog = catalog;
         m_rooms   = rooms;
         m_seats.clear();
+        navigation.clear();
         m_player  = nullptr;
         m_level.reset();
         if (catalog && rooms)
@@ -124,14 +134,23 @@ namespace Narusaka
         }
     }
 
+    const RoomNavigation* RoomActor::interior(Vector3 p) const
+    {
+        for (const auto& [state,nav]:navigation) if (state->room.plot && nav.inside(p)) return &nav;
+        return nullptr;
+    }
+
     void RoomActor::addSeats(const RoomState& state)
     {
+        // Only pieces added, removed or moved are re-rasterized; the grid is kept otherwise.
+        navigation[&state].update(*m_catalog,state);
         for (const auto& piece : state.layout.pieces)
         {
             const auto found = m_catalog->furniture.find(piece.type);
             if (found == m_catalog->furniture.end()) continue;
             const auto& def = found->second;
             if (def.action != "sit" && def.action != "sleep") continue;
+            const auto key=state.room.id + '\n' + piece.id;
             RoomPose world = worldPose(state.room, localPose(*m_catalog, state.room, state.layout, piece));
             Seat seat;
             seat.state = &state;
@@ -146,8 +165,12 @@ namespace Narusaka
                 if (std::abs(point.x)<state.room.w*.5f-.5f && point.y>.5f && point.y<state.room.d-.5f &&
                     !m_catalog->blocked(state,point,.32f)) { seat.accessible=true; break; }
             }
-            m_seats.emplace(state.room.id + '\n' + piece.id, seat);
+            m_seats.insert_or_assign(key,seat);
         }
+        // Seats whose piece left the layout or lost its action go; holders are released by the caller.
+        const RoomState* owner=&state;
+        for (auto it=m_seats.begin();it!=m_seats.end();)
+            if (it->second.state==owner && !find(state.layout,it->first.substr(it->first.find('\n')+1))) it=m_seats.erase(it); else ++it;
     }
 
     auto RoomActor::findSeat(const RoomState& state, const Piece& piece) -> Seat*
@@ -164,8 +187,12 @@ namespace Narusaka
 
     void RoomActor::refresh(const RoomState& state)
     {
+        // The piece vector was replaced: every seat pointer of this room is stale. Claims held
+        // on it are dropped first (StreetDemo releases the resident through refreshRoom).
+        if (m_player && m_player->state==&state) { m_player=nullptr; m_level.reset(); }
         for (auto it=m_seats.begin();it!=m_seats.end();)
             if (it->second.state==&state) it=m_seats.erase(it); else ++it;
+        navigation.erase(&state);
         addSeats(state);
     }
 
@@ -189,12 +216,17 @@ namespace Narusaka
         m_return     = player->getPosition();
         m_posePhase  = 0.f;
 
-        const auto world=restPose(*seat,object->tryGetComponent(MeshComponent)->skinHeightScale());
+        const float scale=object->tryGetComponent(MeshComponent)->skinHeightScale();
+        const auto world=restPose(*seat,scale);
+        m_playerClip=restClip(*seat,scale);
+        m_returnRotation=pose->getRotation();
+        m_restRotation=Quaternion(Radian(world.angle * DEGREES), Vector3::UNIT_Z);
         anim->setLocomotionRatio(0);
-        anim->poseGesture(restClip(*seat),0.f);
+        anim->poseGesture(m_playerClip,0.f);
         m_rest={world.x,world.y,world.z};
         pose->setPosition(m_rest);
-        pose->setRotation(Quaternion(Radian(world.angle * DEGREES), Vector3::UNIT_Z));
+        pose->setRotation(m_restRotation);
+        player->setPosition(m_rest);
         pose->tick(0);
         if (motor) motor->resetMotion(m_rest);
         return true;
@@ -207,9 +239,10 @@ namespace Narusaka
         auto object=player ? player->getObject().lock() : nullptr;
         if (!object || !m_player) return;
         m_posePhase=std::fmod(m_posePhase+dt*.25f,1.f);
-        object->tryGetComponent(AnimationComponent)->poseGesture(restClip(*m_player),m_posePhase);
+        object->tryGetComponent(AnimationComponent)->poseGesture(m_playerClip,m_posePhase);
         auto* pose=object->tryGetComponent(TransformComponent);
         pose->setPosition(m_rest);
+        pose->setRotation(m_restRotation);
         pose->tick(0);
         player->setPosition(m_rest);
     }
@@ -232,6 +265,7 @@ namespace Narusaka
         if (pose)
         {
             pose->setPosition(m_return);
+            pose->setRotation(m_returnRotation);
             player->setPosition(m_return);
             pose->tick(0);
         }

@@ -41,13 +41,15 @@ PARTS = {
    ('b',0,0,.14,.07,.07,.03,'gold')],
  'bed': [
    ('b',0,0,.2,1.05,2.05,.32,'wood'), ('b',0,0,.45,.97,1.97,.18,'white'),
-   ('b',0,-.82,.58,.6,.38,.12,'white'), ('b',0,.3,.56,1.0,1.15,.1,'blueCloth')]
+   ('b',0,-.77,.57,.6,.38,.06,'white'), ('b',0,.3,.535,.97,1.15,.03,'blueCloth')]
    + legs(0,0,.46,.92,.07,.1,'wood') + [('c',0,0,.275,1.05,2.05,.55)],
  'cabinet': [
-   ('b',0,0,.95,1.0,.5,1.9,'wood'), ('b',-.25,-.26,.95,.46,.04,1.7,'cedar'),
-   ('b',.25,-.26,.95,.46,.04,1.7,'cedar'), ('b',-.06,-.285,1.0,.03,.03,.14,'brass'),
-   ('b',.06,-.285,1.0,.03,.03,.14,'brass'), ('b',0,0,1.925,1.04,.54,.05,'cedar'),
-   ('c',0,0,.95,1.0,.5,1.9)],
+   ('b',0,.225,.95,1,.05,1.9,'wood'), ('b',0,0,.05,1,.5,.1,'wood'),
+   ('b',0,0,1.85,1,.5,.1,'wood'), ('b',0,0,1.925,1.04,.54,.05,'cedar'),
+   ('b',0,0,.95,1,.46,.04,'wood'), ('c',0,0,.95,1,.5,1.9)] +
+   [('b',x,0,.95,.05,.5,1.9,'wood') for x in (-.475,.475)] +
+   [part for sign in (-1,1) for part in (('b',sign*.245,-.27,.95,.48,.04,1.7,'cedar'),
+                                       ('b',sign*.06,-.305,1,.03,.03,.14,'brass'))],
  'bookshelf': [
    ('b',-.42,0,.95,.06,.32,1.9,'beam'), ('b',.42,0,.95,.06,.32,1.9,'beam')]
    + [('b',0,0,.3+k*.44,.78,.3,.05,'cedar') for k in range(5)]
@@ -107,9 +109,11 @@ PARTS = {
    ('b',0,0,.42,1.5,.45,.07,'cedar'), ('b',-.62,0,.19,.08,.4,.38,'wood'),
    ('b',.62,0,.19,.08,.4,.38,'wood'), ('c',0,0,.225,1.5,.45,.45)],
  'crate': [
-   ('b',0,0,.3,.6,.6,.6,'wood'), ('b',-.16,0,.305,.05,.63,.63,'beam'),
-   ('b',.16,0,.305,.05,.63,.63,'beam'), ('b',0,0,.61,.62,.62,.04,'cedar'),
-   ('c',0,0,.3,.6,.6,.6)],
+   ('b',0,0,.025,.6,.6,.05,'wood'), ('c',0,0,.3,.6,.6,.6)] +
+   [('b',x,0,.28,.04,.6,.56,'wood') for x in (-.28,.28)] +
+   [('b',0,y,.28,.52,.04,.56,'wood') for y in (-.28,.28)] +
+   [('b',x,0,.28,.05,.62,.56,'beam') for x in (-.16,.16)] +
+   [('b',0,0,.58,.62,.62,.04,'cedar')],
  'stool': [('b',0,0,.42,.4,.4,.06,'cedar')] + legs(0,0,.14,.14,.05,.38,'wood')
    + [('c',0,0,.225,.4,.4,.45)],
  'workbench': [
@@ -127,7 +131,7 @@ BASE = {
  'chair':    ('木椅','floor',2,2,.95,'sit',.49,0,True,6),
  'sofa':     ('沙发','floor',7,3,.85,'sit',.55,0,True,2),
  'cushion':  ('坐垫','rug',2,2,.18,'sit',.135,0,False,4),
- 'bed':      ('单人床','floor',4,8,.64,'sleep',.61,0,True,2),
+ 'bed':      ('单人床','floor',4,8,.60,'sleep',.55,0,True,2),
  'cabinet':  ('橱柜','floor',4,2,1.9,'store',0,0,True,3),
  'bookshelf':('书架','floor',4,2,1.9,'read',0,0,True,4),
  'table':    ('餐桌','floor',6,4,.74,'eat',0,.74,True,3),
@@ -174,7 +178,7 @@ STYLES = [
 ]
 
 # Local interaction anchors are inherited by all material variants.
-ANCHORS = {'bed': dict(seatYaw=180), 'sofa': dict(seatX=-.42, seatY=-.09)}
+ANCHORS = {'bed': dict(seatY=-.75, seatYaw=180), 'sofa': dict(seatX=-.42, seatY=-.09)}
 STRUCTURE = structure_parts()
 for fid, name in [('partition','木隔墙'), ('post','木立柱'), ('beam','吊顶横梁')]:
     PARTS[fid] = STRUCTURE[fid]
@@ -243,7 +247,7 @@ def model_name(fid):
 def model_folder(spec):
     base = spec['base']
     if base in HOUSE:
-        return 'building/' + base.removeprefix('build_')
+        return 'building/' + base.split('_')[1]
     if base in STRUCTURE:
         return 'building/structure'
     if spec['mount'] != 'floor':
@@ -261,19 +265,68 @@ def model_path(spec):
     return model_folder(spec) + '/' + model_name(spec['id'])
 
 
+def storage_sounds(folder):
+    import wave, struct, random, math
+    folder.mkdir(parents=True,exist_ok=True)
+    rng=random.Random(36)
+    for opening in (True,False):
+        with wave.open(str(folder/('storage_open.wav' if opening else 'storage_close.wav')), 'wb') as out:
+            out.setparams((1,2,24000,0,'NONE','not compressed'))
+            samples=[]
+            for i in range(9600):
+                t=i/24000
+                noise=rng.uniform(-1,1)
+                # Hinge friction and a short wooden strike at latch release/contact.
+                u=t-(.012 if opening else .298)
+                value=.055*math.sin(math.pi*t/.4)**2*(noise+math.sin((1900+(-830 if opening else 830)*t)*t))
+                if u>=0:
+                    value+=math.exp(-49*u)*(.38*math.sin(920*u)+.18*math.sin(1740*u)+.32*noise*math.exp(-220*u))
+                samples.append(round(value*32000))
+            out.writeframes(struct.pack('<9600h',*samples))
+
+
 def bake_models(models_dir, rooms_dir):
     from room_icons import thumbnail, SIZE
+    from item_icons import item_icons
+    storage_sounds(rooms_dir.parent/'audio')
+    (rooms_dir.parent/'item-icons.json').write_text(json.dumps(dict(size=SIZE, icons=item_icons()), indent=2)+'\n', encoding='utf8')
     icons = {}
     for fid, spec in FURNITURE.items():
         emit(spec['parts'], spec['remap'])
         name = model_path(spec)
         (models_dir/name).parent.mkdir(parents=True, exist_ok=True)
         icons[fid] = thumbnail(faces)
-        write_obj(models_dir, name, faces)
-        faces.clear()
-        sub = dict(material=MATERIAL, obj_file_ref=MODELS+name+'.obj', transform=transform())
+        groups=[(name,(0,0,0),spec['parts'])]
+        if fid.startswith('build_window'):
+            # Keep the full-height collider. Frame, sill and lintel move independently.
+            _,sill,lintel,*frame=spec['parts']
+            faces.clear()
+            emit(frame,spec['remap'])
+            groups=[(name,(0,0,0),frame), (name+'Sill',(0,0,0),[sill]),
+                    (name+'Lintel',(0,0,0),[lintel])]
+        if spec['action'] in ('store','open'):
+            # Fit once before splitting so hinges and handles share the same scale.
+            faces.clear()
+            shapes.clear()
+            parts=spec['parts']
+            if spec['base']=='cabinet':
+                groups[0]=(name,(0,0,0),parts[:-4])
+                for side,i in [('Left',-4),('Right',-2)]:
+                    _,x,y,z,w,*_=parts[i]
+                    groups.append((name+side,(x+(-w if x<0 else w)/2,y,z),[parts[i],parts[i+1]]))
+            else:
+                groups[0]=(name,(0,0,0),parts[:-1])
+                groups.append((name+'Lid',(0,spec['d']/2,.56),parts[-1:]))
+            emit(groups[0][2],spec['remap'])
+        meshes=[]
+        for model,pivot,blocks in groups:
+            if model!=name:
+                emit([(k,x-pivot[0],y-pivot[1],z-pivot[2],*args) for k,x,y,z,*args in blocks],spec['remap'])
+            write_obj(models_dir,model,faces)
+            faces.clear()
+            meshes.append(dict(material=MATERIAL,obj_file_ref=MODELS+model+'.obj',transform=transform(*pivot)))
         parts = [component('Transform', transform=transform()),
-                 component('Mesh', mesh_res=dict(sub_meshes=[sub]))]
+                 component('Mesh', mesh_res=dict(sub_meshes=meshes))]
         if shapes:
             parts.append(component('RigidBody', rigidbody_res=dict(
                 actor_type=1, inverse_mass=0, shapes=list(shapes))))
@@ -358,6 +411,7 @@ def bake(root,layout,prefabs,structures=False):
     furniture = [dict(id=f['id'], name=f['name'], model=MODELS+model_path(f)+'.object.json',
                        action=f['action'], mount=f['mount'], w=f['w'], d=f['d'], h=f['h'],
                        seat=f['seat'], surface=f['surface'], solid=f['solid'], stock=f['stock'],
+                       **(dict(windowHeight=round((HOUSE_PARTS[f['id']][-1]['head']-HOUSE_PARTS[f['id']][-1]['sill'])/CELL)) if f['id'].startswith('build_window') else {}),
                        **(dict(stackable=True) if f['id']=='crate' else {}),
                        **f['anchor'], **(dict(structure=True,colliders=[p[1:] for p in f['parts'] if p[0]=='c']) if f['structure'] else {}))
                   for f in FURNITURE.values()]

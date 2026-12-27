@@ -5,7 +5,6 @@
 #include "runtime/engine.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/render/render_camera.h"
-#include "runtime/function/render/render_debug_config.h"
 #include "runtime/function/render/render_system.h"
 #include "runtime/function/render/window_system.h"
 
@@ -15,35 +14,46 @@ namespace Piccolo
 {
     unsigned int k_complement_control_command = 0xFFFFFFFF;
 
+    namespace
+    {
+        using Clock = std::chrono::steady_clock;
+        float seconds(Clock::time_point from, Clock::time_point to)
+        {
+            return std::chrono::duration<float>(to - from).count();
+        }
+    }
+
+    void InputSystem::emit(const KeyEvent& event)
+    {
+        for (const auto& listener : m_on_key_event) listener(event);
+    }
+
     void InputSystem::onKey(int key, int scancode, int action, int mods)
     {
-        if (key == GLFW_KEY_F10)
-        {
-            if (auto& debug = g_runtime_global_context.m_render_debug_config; debug && action == GLFW_PRESS)
-                debug->sound_sources = !debug->sound_sources;
-            return;
-        }
-        if (key == GLFW_KEY_F7)
-        {
-            if (action == GLFW_PRESS && g_runtime_global_context.m_render_debug_config)
-            {
-                using Mode = RenderDebugConfig::Collisions;
-                auto& mode = g_runtime_global_context.m_render_debug_config->collisions;
-                switch (mode)
-                {
-                    case Mode::Off:         mode = Mode::Wireframe; break;
-                    case Mode::Wireframe:   mode = Mode::Solid; break;
-                    case Mode::Solid:       mode = Mode::PhysicsOnly; break;
-                    case Mode::PhysicsOnly: mode = Mode::Off; break;
-                }
-            }
-            return;
-        }
         if (!g_is_editor_mode)
         {
             onKeyInGameMode(key, scancode, action, mods);
+            const auto now = Clock::now();
+            if (action == GLFW_PRESS)
+            {
+                m_held[key] = {now, now};
+                emit({key, KeyPhase::Press, 0.f});
+            }
+            else if (action == GLFW_RELEASE)
+            {
+                const float duration=heldSeconds(key);
+                if (m_held.erase(key)) emit({key, KeyPhase::Release, duration});
+            }
+            // GLFW_REPEAT is replaced by the timed Repeat/Hold stages in tick().
         }
     }
+
+    float InputSystem::heldSeconds(int key) const
+    {
+        const auto it = m_held.find(key);
+        return it == m_held.end() ? 0.f : seconds(it->second.pressed, Clock::now());
+    }
+
 
     void InputSystem::onKeyInGameMode(int key, int scancode, int action, int mods)
     {
@@ -54,12 +64,7 @@ namespace Piccolo
             switch (key)
             {
                 case GLFW_KEY_E:
-                    m_interaction_pressed = (m_game_command & (unsigned int)GameCommand::invalid) == 0;
-                    break;
-                case GLFW_KEY_ESCAPE:
-                    // close();
-                    break;
-                case GLFW_KEY_R:
+                    requestInteraction();
                     break;
                 case GLFW_KEY_A:
                     m_game_command |= (unsigned int)GameCommand::left;
@@ -87,9 +92,6 @@ namespace Piccolo
                 case GLFW_KEY_LEFT_SHIFT:
                     m_game_command |= (unsigned int)GameCommand::sprint;
                     break;
-                case GLFW_KEY_F:
-                    m_game_command ^= (unsigned int)GameCommand::free_carema;
-                    break;
                 default:
                     break;
             }
@@ -98,11 +100,6 @@ namespace Piccolo
         {
             switch (key)
             {
-                case GLFW_KEY_ESCAPE:
-                    // close();
-                    break;
-                case GLFW_KEY_R:
-                    break;
                 case GLFW_KEY_W:
                     m_game_command &= (k_complement_control_command ^ (unsigned int)GameCommand::forward);
                     break;
@@ -182,6 +179,7 @@ namespace Piccolo
         window_system->registerOnResetFunc([this] {
             clear();
             m_have_cursor_position = false;
+            m_held.clear();
         });
         window_system->registerOnCursorPosFunc(
             std::bind(&InputSystem::onCursorPos, this, std::placeholders::_1, std::placeholders::_2));
@@ -189,6 +187,22 @@ namespace Piccolo
 
     void InputSystem::tick()
     {
+        // Stages for held keys: Repeat after the delay at the interval, Hold on every tick.
+        const auto now = Clock::now();
+        if (g_is_editor_mode) m_held.clear();
+        for (auto it=m_held.begin(); it!=m_held.end(); )
+        {
+            const int key=it->first;
+            auto& held=it->second;
+            const float elapsed = seconds(held.pressed, now);
+            if (elapsed >= m_repeat_delay && seconds(held.lastRepeat, now) >= m_repeat_interval)
+            {
+                held.lastRepeat = now;
+                emit({key, KeyPhase::Repeat, elapsed});
+            }
+            if (isKeyDown(key)) emit({key, KeyPhase::Hold, elapsed});
+            it=m_held.upper_bound(key); // A listener can change capture, resetting all held keys.
+        }
         calculateCursorDeltaAngles();
         m_cursor_delta_yaw += Radian(m_pad_yaw);
         m_cursor_delta_pitch += Radian(m_pad_pitch);

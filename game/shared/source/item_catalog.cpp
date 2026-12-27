@@ -44,8 +44,28 @@ namespace Narusaka
             error=d.id+"：种子必须关联可种植的作物，其他物品不能关联作物";
             if ((row.object_items().count("crop") && !row["crop"].is_string()) ||
                 (seed ? !cropFor(d.crop) : !d.crop.empty())) return false;
+            error=d.id+"：工具动作必须是 hoe/chop/mine/water 之一";
+            if (tool!=bool(row.object_items().count("action"))) return false;
+            if (tool)
+            {
+                d.action=row["action"].string_value();
+                if (!row["action"].is_string() || (d.action!="hoe" && d.action!="chop" && d.action!="mine" && d.action!="water"))
+                    return false;
+            }
+            error=d.id+"：配方必须是物品标识数组";
+            if (row.object_items().count("recipe"))
+            {
+                if ((i!=Soup && i!=Apron) || row["recipe"].array_items().empty()) return false;
+                for (const auto& input:row["recipe"].array_items())
+                {
+                    if (!input.is_string()) return false;
+                    d.recipe.push_back(input.string_value());
+                }
+            }
             parsed.push_back(std::move(d));
         }
+        for (const auto& def:parsed) for (const auto& input:def.recipe)
+            if (input==def.id || !ids.count(input)) { error=def.id+"：无效配方材料 "+input; return false; }
         result=std::move(parsed);
         error.clear();
         return true;

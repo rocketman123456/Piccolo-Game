@@ -1044,6 +1044,9 @@ static void ImGui_ImplGlfw_UpdateMouseCursor()
 
 // Update gamepad inputs
 static inline float Saturate(float v) { return v < 0.0f ? 0.0f : v  > 1.0f ? 1.0f : v; }
+#ifdef PICCOLO_MAC_GAMEPAD
+extern "C" int Piccolo_ReadMacGamepad(GLFWgamepadstate* state);
+#endif
 static void ImGui_ImplGlfw_UpdateGamepads()
 {
     ImGuiIO& io = ImGui::GetIO();
@@ -1053,7 +1056,11 @@ static void ImGui_ImplGlfw_UpdateGamepads()
     io.BackendFlags &= ~ImGuiBackendFlags_HasGamepad;
 #if GLFW_HAS_GAMEPAD_API && !defined(EMSCRIPTEN_USE_EMBEDDED_GLFW3)
     GLFWgamepadstate gamepad;
-    if (!glfwGetGamepadState(GLFW_JOYSTICK_1, &gamepad))
+    if (
+#ifdef PICCOLO_MAC_GAMEPAD
+        !Piccolo_ReadMacGamepad(&gamepad) &&
+#endif
+        !glfwGetGamepadState(GLFW_JOYSTICK_1, &gamepad))
         return;
     #define MAP_BUTTON(KEY_NO, BUTTON_NO, _UNUSED)          do { io.AddKeyEvent(KEY_NO, gamepad.buttons[BUTTON_NO] != 0); } while (0)
     #define MAP_ANALOG(KEY_NO, AXIS_NO, _UNUSED, V0, V1)    do { float v = gamepad.axes[AXIS_NO]; v = (v - V0) / (V1 - V0); io.AddKeyAnalogEvent(KEY_NO, v > 0.10f, Saturate(v)); } while (0)

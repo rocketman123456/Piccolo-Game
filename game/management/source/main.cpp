@@ -1,4 +1,5 @@
 #include "launcher.h"
+#include "management_feature.h"
 
 int main(int argc, char** argv)
 {
@@ -15,6 +16,7 @@ int main(int argc, char** argv)
     else if (night) config.replace_filename("NarusakaNight.ini");
     else if (street) config.replace_filename("NarusakaStreet.ini");
     std::string window = market ? "Narusaka  /  Market" : (street || night) ? "Narusaka" : "Narusaka  /  Kitayama  0.0.1";
-    if (night) window += "  /  Night    [L] Lights";
-    return Narusaka::runGame({config, window, street || night || market ? nullptr : "鸣坂北山", "Narusaka"});
+    if (night) window += "  /  Night";
+    return Narusaka::runGame({config, window, street || night || market ? nullptr : "title.kitayama", "Narusaka",
+                              Narusaka::registerManagementFeature});
 }

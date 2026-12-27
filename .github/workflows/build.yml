@@ -1,0 +1,172 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  SDK_VERSION: 1.4.370.0
+
+jobs:
+  build:
+    name: ${{ matrix.os }} / ${{ matrix.configuration }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2022]
+        configuration: [Debug, Release]
+        include:
+          - os: ubuntu-24.04
+            platform: linux
+            installer: linux-x86_64
+            suffix: tar.xz
+            sha256: bb620dd5874ca198e07aebaff9a5824af6dc15074927dc93c43dc525bf42fdc4
+          - os: macos-15
+            platform: mac
+            installer: macos
+            suffix: zip
+            sha256: 9129b49478ec1712354b67b48bc862875cde6616eb8477a994c41b3d8aac8348
+          - os: windows-2022
+            platform: windows
+            installer: windows-X64
+            suffix: exe
+            sha256: 05b984f7279c82b5e4cee9db326ade1f759230fa07a37f5f1f486f158f3a4102
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install Linux dependencies and software Vulkan driver
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libxrandr-dev libxrender-dev libxinerama-dev libxcursor-dev libxi-dev libglvnd-dev mesa-vulkan-drivers xvfb xauth
+          echo CC=clang >> "$GITHUB_ENV"
+          echo CXX=clang++ >> "$GITHUB_ENV"
+
+      - uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/downloads
+          key: vulkan-${{ matrix.platform }}-${{ env.SDK_VERSION }}-${{ matrix.sha256 }}
+
+      - name: Fetch and verify LunarG SDK
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          INSTALLER: vulkansdk-${{ matrix.installer }}-${{ env.SDK_VERSION }}.${{ matrix.suffix }}
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/downloads"
+          cd "$RUNNER_TEMP/downloads"
+          fetch() {
+            if [[ ! -f "$1" ]]; then
+              curl --fail --location --retry 3 -o "$1" "https://sdk.lunarg.com/sdk/download/$SDK_VERSION/$PLATFORM/$1"
+            fi
+            if [[ $RUNNER_OS == macOS ]]; then
+              echo "$2  $1" | shasum -a 256 --check
+            else
+              echo "$2  $1" | sha256sum --check
+            fi
+          }
+          fetch "$INSTALLER" "$SHA256"
+          if [[ $RUNNER_OS == Windows ]]; then
+            fetch "VulkanRT-X64-$SDK_VERSION-Components.zip" c6da9e9a9cd77302e93fa4d1c5e1bbe7587abad80108d5dbebebe0d9ee9dd82f
+          fi
+
+      - name: Install Linux SDK
+        if: runner.os == 'Linux'
+        run: |
+          cd "$RUNNER_TEMP"
+          tar -xf "downloads/vulkansdk-linux-x86_64-$SDK_VERSION.tar.xz" "$SDK_VERSION/x86_64"
+          sdk="$RUNNER_TEMP/$SDK_VERSION/x86_64"
+          echo "VULKAN_SDK=$sdk" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$sdk/lib/VulkanLoader/lib:$sdk/lib" >> "$GITHUB_ENV"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+
+      - name: Install macOS SDK with MoltenVK
+        if: runner.os == 'macOS'
+        run: |
+          cd "$RUNNER_TEMP"
+          unzip -q "downloads/vulkansdk-macos-$SDK_VERSION.zip"
+          app="vulkansdk-macOS-$SDK_VERSION"
+          sudo "./$app.app/Contents/MacOS/$app" --root "$RUNNER_TEMP/sdk" --accept-licenses --default-answer --confirm-command install com.lunarg.vulkan.core com.lunarg.vulkan.moltenvk
+          echo "VULKAN_SDK=$RUNNER_TEMP/sdk/macOS" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/sdk/macOS/bin" >> "$GITHUB_PATH"
+
+      - name: Install Windows SDK and x64 loader
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Set-Location $env:RUNNER_TEMP
+          $sdk = "$env:RUNNER_TEMP\sdk"
+          $installer = "downloads\vulkansdk-windows-X64-$env:SDK_VERSION.exe"
+          $process = Start-Process $installer -ArgumentList "--root $sdk --accept-licenses --default-answer --confirm-command install copy_only=1" -Wait -PassThru
+          if ($process.ExitCode) { exit $process.ExitCode }
+          Expand-Archive "downloads\VulkanRT-X64-$env:SDK_VERSION-Components.zip" runtime
+          $loader = Get-ChildItem runtime -Recurse -Filter vulkan-1.dll | Where-Object { $_.Directory.Name -eq 'x64' } | Select-Object -First 1
+          if (!$loader) { throw 'Missing x64 Vulkan loader' }
+          $loader.DirectoryName >> $env:GITHUB_PATH
+          "$sdk\Bin" >> $env:GITHUB_PATH
+          "VULKAN_SDK=$sdk" >> $env:GITHUB_ENV
+
+      - name: Configure
+        shell: bash
+        run: |
+          args=()
+          case "$RUNNER_OS" in
+            Windows) args=(-A x64) ;;
+            macOS) args=(-G Xcode) ;;
+            Linux)
+              args=(-DCMAKE_BUILD_TYPE=${{ matrix.configuration }} -DPICCOLO_EDITOR_GPU_TESTS=ON)
+              if [[ ${{ matrix.configuration }} == Debug ]]; then
+                args+=(-DPICCOLO_REQUIRE_VALIDATION=ON)
+              fi
+              ;;
+          esac
+          cmake -S . -B build "${args[@]}" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DPICCOLO_BUILD_TESTS=ON
+
+      - name: Compile and validate shaders
+        shell: bash
+        run: |
+          cmake --build build --config ${{ matrix.configuration }} --target PiccoloShaderCompile --parallel 4
+          for shader in build/engine/shader/generated/spv/*.spv; do
+            spirv-val --target-env vulkan1.0 "$shader"
+          done
+
+      - name: Build
+        run: cmake --build build --config ${{ matrix.configuration }} --parallel 4
+
+      - name: Test
+        shell: bash
+        run: |
+          prefix=()
+          if [[ $RUNNER_OS == Linux ]]; then
+            drivers=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+            test -f "${drivers[0]}"
+            export VK_DRIVER_FILES="${drivers[0]}"
+            prefix=(xvfb-run -a)
+          fi
+          "${prefix[@]}" ctest --test-dir build -C ${{ matrix.configuration }} --output-on-failure --no-tests=error --output-junit results.xml
+
+      - name: Upload test results
+        if: '!cancelled()'
+        uses: actions/upload-artifact@v7
+        with:
+          name: tests-${{ matrix.os }}-${{ matrix.configuration }}
+          path: |
+            build/results.xml
+            build/Testing/Temporary/LastTest.log
+          if-no-files-found: ignore
+          retention-days: 7

@@ -4,6 +4,7 @@
 #include "runtime/resource/res_type/common/level.h"
 #include <memory>
 #include <cstdint>
+#include <string_view>
 
 namespace Piccolo
 {
@@ -59,9 +60,16 @@ namespace Piccolo
         void                beginFrame()
         {
             m_prompt.clear();
+            m_targets.clear();
+            m_nearest = m_focus = SIZE_MAX;
             m_events.clear();
         }
+        const std::vector<size_t>& targets() const { return m_targets; }
+        const std::string& targetId(size_t index) const { return m_triggers.at(index).id; }
+        bool selectTarget(std::string_view id);
+        const std::string& targetPrompt() const { return m_prompt; }
         const std::string&                   prompt() const { return m_prompt; }
+        const ProximityRes* focus() const { return m_focus == SIZE_MAX ? nullptr : &m_triggers[m_focus].config; }
         const std::vector<InteractionEvent>& events() const { return m_events; }
 
     private:
@@ -70,6 +78,7 @@ namespace Piccolo
         {
             ProximityRes           config;
             std::weak_ptr<GObject> target;
+            std::string            id;
             bool                   active(bool alternate, const std::shared_ptr<GObject>& object) const;
             bool                   reachable(const InteractionView& actor, bool alternate) const;
         };
@@ -81,9 +90,15 @@ namespace Piccolo
             bool                occupied {};
         };
         std::vector<Trigger>          m_triggers;
+        std::vector<size_t>           m_targets;
+        size_t                        m_selected {SIZE_MAX};
+        size_t                        m_nearest {SIZE_MAX};
+        bool                          m_alternate {};
+        void updatePrompt();
         std::vector<DoorBinding>      m_doors;
         std::vector<InteractionEvent> m_events;
         std::string                   m_prompt;
+        size_t                        m_focus {SIZE_MAX};
         std::uint64_t                 m_session {0};
     };
 } // namespace Piccolo

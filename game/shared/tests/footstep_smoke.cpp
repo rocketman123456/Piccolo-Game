@@ -41,11 +41,8 @@ int main(int argc, char** argv)
     auto& debug = context.m_render_debug_config;
     debug = std::make_shared<RenderDebugConfig>();
     key(GLFW_KEY_F10, GLFW_PRESS);
-    key(GLFW_KEY_F10, GLFW_REPEAT);
+    check(!debug->sound_sources, "Gameplay key routing must not toggle sound markers");
     key(GLFW_KEY_F10, GLFW_RELEASE);
-    check(debug->sound_sources, "Sound debug shortcut must toggle once per press");
-    key(GLFW_KEY_F10, GLFW_PRESS);
-    check(!debug->sound_sources, "Cannot disable sound markers");
     auto hear = [&] {
         std::array<float, 8192> samples {};
         check(audio.mix(samples.data(), samples.size() / 2) &&

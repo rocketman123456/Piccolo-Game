@@ -7,7 +7,6 @@ namespace Narusaka
 {
     namespace
     {
-        constexpr int storage=Inventory::maximum, sale=storage+Inventory::page;
         bool same(Stack a,Stack b)
         {
             return a.item==b.item && a.quality==b.quality && a.durability==b.durability;
@@ -17,7 +16,7 @@ namespace Narusaka
             for (auto r:inv.tray) if (r.slot==i) return true;
             return false;
         }
-        Stack& cell(Inventory& inv,int i) { return i<storage ? inv.slots[i] : inv.chest[i-storage]; }
+        Stack& cell(Inventory& inv,int i) { return i<Inventory::storage ? inv.slots[i] : inv.chest[i-Inventory::storage]; }
         void take(Stack& s,int n) { if (!(s.quantity-=n)) s={}; }
         // Preflight the entire destination before mutating either container.
         bool put(Inventory& inv,Stack s,int first,int end)
@@ -40,6 +39,49 @@ namespace Narusaka
             }
             return true;
         }
+    }
+
+    bool Inventory::craft(Item output,Piccolo::StoryRuntime& story)
+    {
+        if (output<0 || size_t(output)>=defs.size() || defs[output].recipe.empty()) return false;
+        const auto before=slots;
+        Json::object changes;
+        for (const auto& input:defs[output].recipe)
+        {
+            int i=0;
+            while (i<capacity && (slots[i].item==Empty || defs[slots[i].item].id!=input || reserved(*this,i))) ++i;
+            if (!remove(i,1)) { slots=before; return false; }
+            changes[input]=changes[input].int_value()-1;
+        }
+        changes[defs[output].id]=1;
+        if (add({output,1,0,defs[output].durability}) && story.exchange(changes)) return true;
+        slots=before;
+        return false;
+    }
+
+    bool Inventory::transfer(int from,int to,int quantity,bool storing,bool selling,Piccolo::StoryRuntime& story)
+    {
+        auto execute=[&] {return to<0 ? quick(from,storing,selling) : move(from,to,quantity);};
+        if (!storing || (to>=0 && (from<storage)==(to<storage))) return execute();
+        const auto before=slots;
+        const auto stored=chest;
+        if (!execute()) return false;
+        Json::object changes;
+        auto account=[&](Stack stack,int sign) {
+            if (stack.item==Empty) return;
+            auto& value=changes[defs[stack.item].id];
+            value=value.int_value()+sign*stack.quantity;
+        };
+        for (int i=0;i<capacity;++i)
+        {
+            if (before[i].item==slots[i].item && before[i].quantity==slots[i].quantity) continue;
+            account(before[i],-1);
+            account(slots[i],1);
+        }
+        if (changes.empty() || story.exchange(changes)) return true;
+        slots=before;
+        chest=stored;
+        return false;
     }
 
     int Inventory::count(Item item) const

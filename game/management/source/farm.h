@@ -1,6 +1,9 @@
 #pragma once
 #include "construction_grid.h"
+#include "game_controls.h"
+#include "gameplay.h"
 #include "inventory.h"
+#include "runtime/core/math/vector3.h"
 #include "runtime/function/ui/ui_document.h"
 #include <array>
 #include <map>
@@ -19,20 +22,35 @@ namespace Narusaka
     public:
         explicit Farm(std::filesystem::path directory = {});
         bool save() const;
-        void scroll(double delta);
         void bind(Piccolo::Level& level, Piccolo::StoryRuntime& story);
         void detach();
-        bool key(int key);
+        // Semantic entry point. True when the request was consumed.
+        bool command(Controls::Request request);
+        void scroll(double delta);
         void tick(Piccolo::Level& level, float dt);
         void draw(float x,float y,float w,float h);
         bool modal() const { return bag || opening; }
         bool hasTarget() const { return target!=plots.end(); }
-        const std::string& plotHint() const { return hint; }
+        const std::string& targetHint() const { return hint; }
         void setInteractionHint(const std::string& text) { interactionHint=text; }
-        bool busy() const { return modal() || action != nullptr; }
+        // Modal, a running gesture, or a use queued for the next tick.
+        bool busy() const { return modal() || action!=nullptr || use; }
+        bool canUseHeld() const { return !heldHint().empty(); }
+        int actionCount() const { return int(menuRows.size()); }
+        HeldItem heldItem() const;
+        std::string targetId() const;
+        Piccolo::Vector3 targetPosition() const;
+        bool actionsOpen() const { return listOpen; }
+        bool wantsCursor() const { return bag; }
 
     private:
         using Cell = std::pair<int,int>;
+        // Rows of the pointer-friendly action list opened with Q / Options.
+        enum class Act { Sort, Lock, Chest, Repair, Expand, Page, Filter, Drink, Soup, Apron, Quick, Sell, TradeUp, TradeDown };
+        struct MenuRow { Act act; const char* label; };
+        std::vector<MenuRow> menuRows;
+        void openActions();
+        void runListRow(Act act);
         struct Plot
         {
             std::weak_ptr<Piccolo::GObject> object;
@@ -53,9 +71,16 @@ namespace Narusaka
         Piccolo::StoryRuntime* state {};
         std::shared_ptr<const Piccolo::AnimationClip> action;
         float phase {}, lidPhase {}, timeout {};
-        bool opening {}, use {}, automatic {}, captured {};
-        void work(Plot& plot);
+        bool opening {}, use {}, automatic {};
+        static const char* actionFor(const Plot& plot);
+        static const char* verbFor(const Plot& plot);
+        void work(Plot& plot,bool commit=false);
         void animate(const char* name,Item tool=Empty);
+        // Ends a running gesture immediately and restores the actor and prop.
+        void interrupt();
+        std::string heldHint() const;
+        const char* toolLabel(const char* action) const;
+        void useHeld();
         void drawTarget(float x,float y,float w,float h) const;
         void message(std::string text);
         void open(bool sale);
@@ -67,6 +92,8 @@ namespace Narusaka
         void move(int from,int to,int quantity);
         void quick(int index);
         void menu(int key);
+        bool listOpen=false;
+        int listRow=0;
         void sell();
         void restore();
         bool restorePlots(const Json& fields);
@@ -74,7 +101,8 @@ namespace Narusaka
         mutable std::string lastSave;
         void sync();
         void transfer(int from,int to,int quantity);
-        bool craft(Item output,Item a,Item b);
+        // Crafting inputs come from the catalog recipe; no output is hard-wired here.
+        bool craft(Item output);
         void eat(int index);
         Inventory inv;
         std::filesystem::path saveFile;

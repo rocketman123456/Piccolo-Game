@@ -5,10 +5,6 @@
 
 #include <algorithm>
 
-// https://gcc.gnu.org/onlinedocs/cpp/Stringizing.html
-#define PICCOLO_XSTR(s) PICCOLO_STR(s)
-#define PICCOLO_STR(s) #s
-
 #if defined(__GNUC__)
 // https://gcc.gnu.org/onlinedocs/cpp/Common-Predefined-Macros.html
 #if defined(__linux__)
@@ -78,16 +74,30 @@ namespace Piccolo
         // The loader reads these process-wide settings during layer and driver discovery.
         void configureVulkanLoader()
         {
-            const char* layer_path = PICCOLO_XSTR(PICCOLO_VK_LAYER_PATH);
 #if defined(__GNUC__)
-            setenv("VK_LAYER_PATH", layer_path, 1);
+#ifdef PICCOLO_VK_LAYER_PATH
+            setenv("VK_LAYER_PATH", PICCOLO_VK_LAYER_PATH, 0);
+#endif
 #if defined(__MACH__)
-            setenv("VK_ICD_FILENAMES", PICCOLO_XSTR(PICCOLO_VK_ICD_FILENAMES), 1);
+#ifdef PICCOLO_VK_ICD_FILENAMES
+            if (!getenv("VK_DRIVER_FILES"))
+            {
+                // Vulkan Tools' mock ICD advertises presentation but cannot render a window.
+                const char* legacy = getenv("VK_ICD_FILENAMES");
+                const char* slash  = legacy ? std::strrchr(legacy, '/') : nullptr;
+                const bool mock = legacy && !std::strchr(legacy, ':') &&
+                                  std::strcmp(slash ? slash + 1 : legacy, "VkICD_mock_icd.json") == 0;
+                if (mock)
+                    LOG_WARN("Ignoring Vulkan Tools mock ICD for rendering; using {}", PICCOLO_VK_ICD_FILENAMES);
+                setenv("VK_ICD_FILENAMES", PICCOLO_VK_ICD_FILENAMES, mock);
+            }
+#endif
             // Direct binding avoids stale subpass inputs after resize. Respect explicit host overrides.
             setenv("MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", "0", 0);
 #endif
 #elif defined(_MSC_VER)
-            SetEnvironmentVariableA("VK_LAYER_PATH", layer_path);
+            if (!GetEnvironmentVariableA("VK_LAYER_PATH", nullptr, 0))
+                SetEnvironmentVariableA("VK_LAYER_PATH", PICCOLO_VK_LAYER_PATH);
             SetEnvironmentVariableA("DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1", "1");
 #endif
         }
@@ -185,6 +195,8 @@ namespace Piccolo
         uint32_t     glfwExtensionCount = 0;
         const char** glfwExtensions;
         glfwExtensions = glfwGetRequiredInstanceExtensions(&glfwExtensionCount);
+        if (!glfwExtensions)
+            LOG_FATAL("GLFW could not find the required Vulkan surface extensions");
 
         std::vector<const char*> extensions(glfwExtensions, glfwExtensions + glfwExtensionCount);
 
@@ -201,12 +213,13 @@ namespace Piccolo
     }
 
     // debug callback
-    static VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT,
+    static VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
                                                         VkDebugUtilsMessageTypeFlagsEXT,
                                                         const VkDebugUtilsMessengerCallbackDataEXT* pCallbackData,
                                                         void*)
     {
-        std::cerr << "validation layer: " << pCallbackData->pMessage << std::endl;
+        const char* level = severity == VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT ? "error" : "warning";
+        std::cerr << "Vulkan validation " << level << ": " << pCallbackData->pMessage << std::endl;
         return VK_FALSE;
     }
 
@@ -226,10 +239,18 @@ namespace Piccolo
         // validation layer will be enabled in debug mode
         if (m_enable_validation_Layers && !checkValidationLayerSupport())
         {
-            LOG_ERROR("validation layers requested, but not available!");
+            LOG_WARN("Vulkan validation layers unavailable; continuing without validation");
+            m_enable_validation_Layers = false;
         }
 
-        m_vulkan_api_version = VK_API_VERSION_1_0;
+        // Vulkan 1.0 loaders do not export vkEnumerateInstanceVersion.
+        uint32_t loader_version = VK_API_VERSION_1_0;
+        auto enumerate_version = reinterpret_cast<PFN_vkEnumerateInstanceVersion>(
+            vkGetInstanceProcAddr(nullptr, "vkEnumerateInstanceVersion"));
+        if (enumerate_version && enumerate_version(&loader_version) != VK_SUCCESS)
+            LOG_FATAL("Failed to query Vulkan loader version");
+        constexpr uint32_t supported_version = VK_MAKE_API_VERSION(0, 1, (std::min)(4u, VK_API_VERSION_MINOR(VK_HEADER_VERSION_COMPLETE)), 0);
+        m_vulkan_api_version = (std::min)(loader_version, supported_version);
 
         // app info
         VkApplicationInfo appInfo {};
@@ -249,7 +270,6 @@ namespace Piccolo
 #ifdef PICCOLO_VK_PORTABILITY
         extensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
         instance_create_info.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
-        m_device_extensions.push_back("VK_KHR_portability_subset");
 #endif
         instance_create_info.enabledExtensionCount   = static_cast<uint32_t>(extensions.size());
         instance_create_info.ppEnabledExtensionNames = extensions.data();
@@ -272,7 +292,7 @@ namespace Piccolo
         // create m_vulkan_context._instance
         if (vkCreateInstance(&instance_create_info, nullptr, &m_instance) != VK_SUCCESS)
         {
-            LOG_ERROR("vk create instance");
+            LOG_FATAL("Failed to create Vulkan instance");
         }
     }
 
@@ -301,7 +321,7 @@ namespace Piccolo
     {
         if (glfwCreateWindowSurface(m_instance, m_window, nullptr, &m_surface) != VK_SUCCESS)
         {
-            LOG_ERROR("glfwCreateWindowSurface failed!");
+            LOG_FATAL("glfwCreateWindowSurface failed!");
         }
     }
 
@@ -320,7 +340,9 @@ namespace Piccolo
             std::vector<VkPhysicalDevice> physical_devices(physical_device_count);
             vkEnumeratePhysicalDevices(m_instance, &physical_device_count, physical_devices.data());
 
-            std::vector<std::pair<int, VkPhysicalDevice>> ranked_physical_devices;
+            int best_score = -1;
+            VkPhysicalDeviceProperties selected {};
+            bool portability_subset = false;
             for (const auto& device : physical_devices)
             {
                 VkPhysicalDeviceProperties physical_device_properties;
@@ -336,21 +358,13 @@ namespace Piccolo
                     score += 100;
                 }
 
-                ranked_physical_devices.push_back({score, device});
-            }
-
-            std::sort(ranked_physical_devices.begin(),
-                      ranked_physical_devices.end(),
-                      [](const std::pair<int, VkPhysicalDevice>& p1, const std::pair<int, VkPhysicalDevice>& p2) {
-                          return p1 > p2;
-                      });
-
-            for (const auto& device : ranked_physical_devices)
-            {
-                if (isDeviceSuitable(device.second))
+                bool requires_subset = false;
+                if (score > best_score && isDeviceSuitable(device, requires_subset))
                 {
-                    m_physical_device = device.second;
-                    break;
+                    best_score = score;
+                    portability_subset = requires_subset;
+                    m_physical_device = device;
+                    selected = physical_device_properties;
                 }
             }
 
@@ -358,6 +372,12 @@ namespace Piccolo
             {
                 LOG_FATAL("No suitable Vulkan device with a graphics+compute queue and presentation support");
             }
+            if (portability_subset)
+                m_device_extensions.push_back("VK_KHR_portability_subset");
+            // VMA may only use core functions supported by both the instance and the device.
+            m_vulkan_api_version = (std::min)(m_vulkan_api_version, selected.apiVersion);
+            LOG_INFO("Vulkan API {}.{} on {}", VK_API_VERSION_MAJOR(m_vulkan_api_version),
+                     VK_API_VERSION_MINOR(m_vulkan_api_version), selected.deviceName);
         }
     }
 
@@ -407,7 +427,7 @@ namespace Piccolo
 
         if (vkCreateDevice(m_physical_device, &device_create_info, nullptr, &m_device) != VK_SUCCESS)
         {
-            LOG_ERROR("vk create device");
+            LOG_FATAL("Failed to create Vulkan device");
         }
 
         // initialize queues of this device
@@ -657,7 +677,7 @@ namespace Piccolo
         return indices;
     }
 
-    bool VulkanRHI::checkDeviceExtensionSupport(VkPhysicalDevice physicalm_device)
+    bool VulkanRHI::isDeviceSuitable(VkPhysicalDevice physicalm_device, bool& portability_subset)
     {
         uint32_t extension_count;
         vkEnumerateDeviceExtensionProperties(physicalm_device, nullptr, &extension_count, nullptr);
@@ -665,19 +685,20 @@ namespace Piccolo
         std::vector<VkExtensionProperties> available_extensions(extension_count);
         vkEnumerateDeviceExtensionProperties(physicalm_device, nullptr, &extension_count, available_extensions.data());
 
-        std::set<std::string> required_extensions(m_device_extensions.begin(), m_device_extensions.end());
+        bool is_extensions_supported = false;
         for (const auto& extension : available_extensions)
         {
-            required_extensions.erase(extension.extensionName);
+            if (strcmp(extension.extensionName, VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0)
+                is_extensions_supported = true;
+            // The 1.4.370 registry retired this provisional extension. Older SDKs require it when advertised.
+            if constexpr (VK_HEADER_VERSION_COMPLETE < VK_MAKE_API_VERSION(0, 1, 4, 370))
+            {
+                if (strcmp(extension.extensionName, "VK_KHR_portability_subset") == 0)
+                    portability_subset = true;
+            }
         }
 
-        return required_extensions.empty();
-    }
-
-    bool VulkanRHI::isDeviceSuitable(VkPhysicalDevice physicalm_device)
-    {
-        auto queue_indices           = findQueueFamilies(physicalm_device);
-        bool is_extensions_supported = checkDeviceExtensionSupport(physicalm_device);
+        auto queue_indices = findQueueFamilies(physicalm_device);
         bool is_swapchain_adequate   = false;
         if (is_extensions_supported)
         {

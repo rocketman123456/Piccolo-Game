@@ -1,5 +1,6 @@
 #pragma once
 #include "game_ui.h"
+#include "game_controls.h"
 #include <algorithm>
 #include <cmath>
 
@@ -13,6 +14,7 @@ namespace Narusaka
         void preRender() override
         {
             if (!title) return GameUI::preRender();
+            Controls::update(Controls::Mode::Title);
             const auto& io = ImGui::GetIO();
             const auto size = io.DisplaySize;
             const float scale = std::min(size.x / 1280.f, size.y / 720.f);
@@ -69,10 +71,10 @@ namespace Narusaka
             }
             constexpr auto shade = IM_COL32(9,19,34,224);
             draw.AddRectFilledMultiColor({}, {point(780,0).x,size.y}, shade, 0, 0, shade);
-            text(148,158,20,gold,"N A R U S A K A     /     1 9 9 6");
-            text(140,194,86,IM_COL32(255,243,219,255),title);
+            text(148,158,20,gold,Text::lookup("title.brand").data());
+            text(140,194,86,IM_COL32(255,243,219,255),Text::lookup(title).data());
             rect(148,310,49,3,gold);
-            text(148,612,17,IM_COL32(210,210,204,255),"Enter  开始     /     Esc  退出");
+            text(148,612,17,IM_COL32(210,210,204,255),Text::get("title.keys").c_str());
             const auto button = [&](float y, const char* label, bool primary) {
                 // Foreground buttons are outside the implicit ImGui window's clip rectangle.
                 const bool hover = ImGui::IsMouseHoveringRect(point(148,y), point(406,y+54), false);
@@ -80,10 +82,18 @@ namespace Narusaka
                 text(174,y+14,25,primary || hover ? ink : gold,label);
                 return hover && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
             };
-            if (button(388,"开始游戏",true) || ImGui::IsKeyPressed(ImGuiKey_Enter,false) ||
-                ImGui::IsKeyPressed(ImGuiKey_E,false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter,false))
+            auto action=Controls::gamepad(Controls::Mode::Title).action;
+            for (int key=ImGuiKey_NamedKey_BEGIN;key<ImGuiKey_GamepadStart;++key)
+                if (ImGui::IsKeyPressed(ImGuiKey(key),false))
+                {
+                    int code=key==ImGuiKey_Escape?GLFW_KEY_ESCAPE:key==ImGuiKey_Enter || key==ImGuiKey_KeypadEnter?GLFW_KEY_ENTER:
+                             key>=ImGuiKey_A && key<=ImGuiKey_Z?GLFW_KEY_A+key-ImGuiKey_A:GLFW_KEY_UNKNOWN;
+                    auto candidate=Controls::keyboard(Controls::Mode::Title,code).action;
+                    if (candidate!=Controls::Action::None) action=candidate;
+                }
+            if (button(388,Text::lookup("title.start").data(),true) || action==Controls::Action::Confirm)
                 title = nullptr;
-            if (button(456,"退出游戏",false))
+            if (button(456,Text::lookup("title.quit").data(),false) || action==Controls::Action::Cancel)
                 glfwSetWindowShouldClose(g_runtime_global_context.m_window_system->getWindow(), GLFW_TRUE);
         }
     };

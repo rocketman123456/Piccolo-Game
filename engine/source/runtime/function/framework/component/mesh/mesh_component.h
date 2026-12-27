@@ -39,6 +39,9 @@ namespace Piccolo
         void setVisible(bool visible) { m_visible = visible; }
         bool isVisible() const { return m_visible; }
         void setSkin(const SubMeshRes& skin);
+        void setPartRotations(size_t first,const Quaternion* rotations,size_t count);
+        void setPartTransforms(size_t first,const Transform* transforms,size_t count);
+        const Matrix4x4& partMatrix(size_t i) const { return m_parts->at(i).m_transform_desc.m_transform_matrix; }
         float skinHeightScale() const;
         bool fadesWhenObstructing() const { return m_fade_when_obstructing; }
 

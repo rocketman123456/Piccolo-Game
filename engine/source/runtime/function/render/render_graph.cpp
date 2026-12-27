@@ -99,7 +99,11 @@ namespace Piccolo
 
                 // Subpasses that skip a live attachment must still preserve its pixels.
                 for (uint32_t j = image.last_use + 1; j < i; ++j)
+                {
                     m_bindings[j].preserve.push_back(slot);
+                    // A preserve needs an incoming dependency even though it performs no memory access.
+                    depend(image.writer, {j, image.writer.stages, 0});
+                }
                 image.last_use = i;
                 read[slot]     = true;
                 if (in.access == Read::Load)

@@ -1,4 +1,6 @@
+#include "game_controls.h"
 #include "street_map.h"
+#include "room_actor.h"
 #include "runtime/function/controller/character_controller.h"
 #include "runtime/function/framework/level/level.h"
 #include "runtime/function/global/global_context.h"
@@ -95,6 +97,7 @@ namespace Narusaka
     {
         m_night = night;
         m_player = {hero.x, hero.y};
+        m_playerZ=hero.z;
         m_direction = {facing.x, facing.y};
         m_goal.reset();
         if (!trigger.empty())
@@ -132,7 +135,7 @@ namespace Narusaka
         }
     }
 
-    void StreetMap::navigate(Vector3 hero, PhysicsScene& scene, const CharacterController& walker)
+    void StreetMap::navigate(Vector3 hero, PhysicsScene& scene, const CharacterController& walker,const RoomActor& rooms)
     {
         m_arrived = m_goal && (*m_goal-m_player).squaredLength()+hero.z*hero.z <= m_radius*m_radius;
         if (!m_goal || m_arrived)
@@ -142,7 +145,10 @@ namespace Narusaka
             return;
         }
         const Vector3 goal(m_goal->x,m_goal->y,0);
-        if (m_grid && (goal-m_destination).squaredLength()<.16f && (hero-m_origin).squaredLength()<.16f) return;
+        const auto* nav=rooms.interior(hero);
+        const float threshold=nav ? Room::cell*.5f : .4f;
+        if (m_grid && (goal-m_destination).squaredLength()<threshold*threshold &&
+            (hero-m_origin).squaredLength()<threshold*threshold && nav==rooms.interior(m_origin)) return;
         if (!m_grid)
             m_grid.emplace(Vector3(m_bounds.min.x,m_bounds.min.y,0),
                            int((m_bounds.max.x-m_bounds.min.x)*2)+1,int((m_bounds.max.y-m_bounds.min.y)*2)+1,.5f);
@@ -151,11 +157,23 @@ namespace Narusaka
         const auto exit = std::find_if(m_exits.begin(),m_exits.end(),[&](const Exit& e) {
             return hero.z>.04f && e.bounds.contains(m_player);
         });
-        const Vector3 start = exit == m_exits.end() ? Vector3(hero.x,hero.y,0) : exit->foot;
+        std::vector<Vector3> descent;
+        if (nav)
+        {
+            if (nav->inside(goal))
+            {
+                nav->route(hero,&goal,m_route);
+                return;
+            }
+            if (!nav->route(hero,nullptr,descent)) {m_route.clear();return;}
+        }
+        const Vector3 start = !descent.empty()?Vector3(descent.back().x,descent.back().y,0):exit == m_exits.end() ? Vector3(hero.x,hero.y,0) : exit->foot;
         m_grid->findPath(start,goal,[&](Vector3 a,Vector3 b) {
             return walker.canTraverse(scene,a,b);
         },m_route);
-        if (exit != m_exits.end() && (start==goal || !m_route.empty()))
+        if (!descent.empty() && (start==goal || !m_route.empty()))
+            m_route.insert(m_route.begin(),descent.begin(),descent.end());
+        else if (exit != m_exits.end() && (start==goal || !m_route.empty()))
         {
             m_route.insert(m_route.begin(),start);
             if ((hero-exit->door).dotProduct(exit->door-start)>0) m_route.insert(m_route.begin(),exit->door);
@@ -165,12 +183,11 @@ namespace Narusaka
     float StreetMap::remaining() const
     {
         float distance = 0;
-        auto p = m_player;
+        Vector3 p(m_player.x,m_player.y,m_playerZ);
         for (auto waypoint : m_route)
         {
-            const Vector2 next(waypoint.x,waypoint.y);
-            distance += (next-p).length();
-            p = next;
+            distance += (waypoint-p).length();
+            p = waypoint;
         }
         return distance;
     }
@@ -190,7 +207,7 @@ namespace Narusaka
         const float left = x + (m_overview ? (width-size)*.5f : width-size-24);
         m_ui.set("zone", m_overview ? (woodland() ? "北山全图" : "街区地图") : m_zone);
         m_ui.set("floor", !m_overview && m_floors ? std::to_string(m_floor)+"/"+std::to_string(m_floors)+"F" : "");
-        m_ui.set("hint", m_overview ? "M  收起" : "M  全图");
+        m_ui.set("hint", Text::get(m_overview ? "map.close" : "quick.map"));
         m_ui.set("fontSize", m_overview && size>480 ? 16 : 13);
         m_ui.set("mapHeight", mapHeight);
         m_ui.custom("terrain",[this,&positions](GameCanvas& draw, UIRect area) { terrain(draw,area,positions); });

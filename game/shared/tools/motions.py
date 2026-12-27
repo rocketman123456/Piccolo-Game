@@ -1,6 +1,6 @@
 """Bake shared locomotion and gesture clips on the district's flat skeleton."""
-from math import cos, sin, pi
-from geometry import vec
+from math import asin, atan2, cos, hypot, pi, sin, sqrt
+from geometry import sub, unit, vec
 from people import BONES
 
 SLOTS = ('idle', 'walk', 'run')
@@ -88,31 +88,89 @@ def gesture(action, spec, t):
     return pose
 
 
+# Normalized time, spine pitch, knee half-angle, shoulder turn, rear grip
+# reach/height, shaft pitch. The working edge meets the bed at frame 13.
+SWINGS = {
+    'hoe': ((.14,.18,.20,0,.34,.96,.38), (.35,.06,.11,.17,.33,1.23,-.52),
+            (13/24,.73,.65,-.08,.39,.81,.74), (.73,.75,.70,-.12,.26,.77,.67),
+            (.87,.26,.27,0,.31,.95,.30)),
+    'axe': ((.14,.12,.18,0,.34,.98,.28), (.32,-.10,.12,.30,.31,1.36,-1.05),
+            (13/24,.64,.57,-.17,.36,.87,.66), (.63,.69,.61,-.19,.34,.85,.65),
+            (.87,.20,.22,0,.33,1.02,.21)),
+    'pick': ((.14,.16,.22,0,.34,1,.25), (.33,-.12,.10,.12,.31,1.43,-1.25),
+             (13/24,.71,.64,-.06,.36,.86,.61), (.65,.76,.68,-.06,.34,.84,.59),
+             (.87,.23,.25,0,.32,1.02,.24)),
+    'water': ((.14,.14,.12,0,.31,1.04,0), (.32,.42,.19,-.13,.45,1.10,.72),
+              (.50,.50,.23,0,.49,1.07,.84), (.70,.43,.20,.13,.45,1.09,.74),
+              (.87,.15,.13,0,.32,1.04,0)),
+}
+
+
+def _arm(pose, side, sign, hand, weight):
+    # Solve in chest space. Project the elbow pole off the shoulder-to-palm
+    # line so both palms stay on the handle even through the overhead arc.
+    bend, _, turn, _ = pose['chest']
+    drop = pose['hips'][3]
+    x,y,z = sub(hand,(0,0,.96+drop))
+    x,y = x*cos(turn)+y*sin(turn), y*cos(turn)-x*sin(turn)
+    delta = (x-sign*.214,y*cos(bend)+z*sin(bend),z*cos(bend)-y*sin(bend)-.362)
+    axis = unit(delta)
+    reach = min(.536,hypot(*delta))
+    pole = (sign,.55,-.65)
+    dot = sum(a*b for a,b in zip(axis,pole))
+    out = unit(tuple(b-dot*a for a,b in zip(axis,pole)))
+    along = (reach**2+.267**2-.269**2)/(2*reach)
+    offset = sqrt(max(0,.267**2-along**2))
+    upper = tuple(along*a+offset*b for a,b in zip(axis,out))
+    pitch = atan2(upper[1],-upper[2])
+    roll = -asin(upper[0]/.267)
+    x,y,z = unit(tuple(reach*a-b for a,b in zip(axis,upper)))
+    y,z = y*cos(pitch)+z*sin(pitch),z*cos(pitch)-y*sin(pitch)
+    x,z = x*cos(roll)-z*sin(roll),z*cos(roll)+x*sin(roll)
+    # The solver swings about X after abduction; rotation() expects Y after X.
+    pose[side+'Arm'] = (atan2(sin(pitch),cos(pitch)*cos(roll))*weight,
+                        asin(cos(pitch)*sin(roll))*weight,atan2(sin(pitch)*sin(roll),cos(roll))*weight,0)
+    pose[side+'Elbow'] = (asin(y)*weight,atan2(-x,-z)*weight,0,0)
+
+
 def farm_pose(action, t):
-    # Keep feet planted while the hips descend. Reach out, then draw the harvest in.
-    f = (1-cos(t))*.5
-    lift = sin(t)**2 if t < pi else 0
-    pull = sin(t)**2 if t > pi else 0
-    bend, squat = {'strike': (.68,.39), 'sow': (.85,.65),
-                   'water': (.38,.23), 'harvest': (1.03,.86)}[action]
-    bend, squat = bend*f, squat*f
+    u = t/(2*pi)
+    def ease(a,b):
+        v = max(0,min(1,(u-a)/(b-a)))
+        return v*v*(3-2*v)
+    if action in SWINGS:
+        keys = SWINGS[action]
+        weight = ease(0,.14)-ease(.87,1)
+        for a,b in zip(keys,keys[1:]):
+            if u <= b[0]: break
+        f = ease(a[0],b[0])
+        bend,squat,turn,reach,height,angle = (v+(w-v)*f for v,w in zip(a[1:],b[1:]))
+        bend *= weight
+        squat *= weight
+        turn *= weight
+        water = action=='water'
+        shift = .11*sin(turn*6) if water else -.23*turn
+        gap = .16 if water else .235
+        hands = ((shift,-reach,height),(shift,-reach-gap*cos(angle),height-gap*sin(angle)))
+    else:
+        harvest = action=='harvest'
+        weight = ease(0,.29)-ease(.76,1)
+        down = ease(0,.46)-ease(.54 if harvest else .66,1)
+        pull = ease(.49,.73)-ease(.73,1)
+        bend,squat = (1.03 if harvest else .86)*down,(.99 if harvest else .84)*down
+        turn = (.12 if harvest else .25)*weight-.38*pull
+        if harvest:
+            hands = [(s*.087,-.34-.25*down+.12*pull,.94-.77*down+.20*pull) for s in (-1,1)]
+        else:
+            hands = ((-.16+.39*ease(.34,.66),-.38-.26*down,.91-.55*down+.08*pull),
+                     (.12,-.32,.96-.38*down))
     pose = {'hips': (0,0,0,-.784*(1-cos(squat))),
-            'chest': (bend-.15*lift,0,(.24*lift-.18*f) if action=='strike' else .1*f,0),
-            'head': (.22*f-bend*.35,0,0,0)}
-    for side,sign in [('R',-1),('L',1)]:
+            'chest': (bend,0,turn,0), 'head': (.37*weight-.57*bend,0,-.65*turn,0)}
+    for side,sign,hand in zip('RL',(-1,1),hands):
         pose[side+'Thigh'] = (-squat,0,0,0)
         pose[side+'Knee'] = (2*squat,0,0,0)
         pose[side+'Shoe'] = (-squat,0,0,0)
-        if action == 'strike':
-            arm, elbow, roll = -1.22*f-1.55*lift, -.34*f-.81*lift, .32*f
-        elif action == 'water':
-            arm, elbow, roll = -1.37*f, -.5*f, (.23+.19*sin(2*t))*f
-        elif action == 'sow':
-            arm, elbow, roll = (-1.32*f,-.26*f,.39*f*sin(2*t)) if side=='R' else (-.58*f,-1.16*f,.16*f)
-        else:
-            arm, elbow, roll = -1.19*f-.29*pull, -.16*f-1.28*pull, .21*f
-        pose[side+'Arm'] = (arm,sign*roll,0,0)
-        pose[side+'Elbow'] = (elbow,0,0,0)
+        _arm(pose,side,sign,hand,weight)
     return pose
 
 
@@ -145,7 +203,7 @@ def library(catalog):
         profile = catalog['gaits'][gait]
         for slot, (stem, _) in enumerate(motion_set(dict(gait=gait, action='default'), catalog)):
             result[stem] = bake_clip(lambda t: locomotion(gait, profile, slot, t))
-    for action in ('strike','sow','water','harvest'):
+    for action in (*SWINGS,'sow','harvest'):
         result['farm_'+action] = bake_clip(lambda t: farm_pose(action, t))
     for action, spec in catalog['gestures'].items():
         for bone,keys in spec.get('tracks',{}).items():

@@ -1,4 +1,11 @@
 #include "building_editor.h"
+#include "building_command.h"
+#include "building_blueprint.h"
+#include "building_finish.h"
+#include "building_topology.h"
+#include "building_edit.h"
+#include "runtime/function/audio/audio_system.h"
+#include "runtime/function/framework/component/animation/animation_component.h"
 #include "runtime/function/framework/component/mesh/mesh_component.h"
 #include "runtime/function/framework/component/rigidbody/rigidbody_component.h"
 #include "room_runtime.h"
@@ -71,28 +78,146 @@ int main(int argc,char** argv)
     if (plot)
     {
         const auto& lot=plot->room;
-        const size_t baseCount=24*40;
+        const size_t baseCount=6*10;
+        {
+            RoomState villa{lot,residence(catalog,lot,true)},restored=*plot;
+            for (auto& p:villa.layout.pieces) if (isWindow(p.type) && p.storey) p.group="upstairs";
+            const auto file=temp/"villa.json";
+            require(catalog.save(file,villa) && catalog.read(file,restored) && sameLayout(villa.layout,restored.layout),"structural save lost bindings or order");
+            Layout fragments=villa.layout,blueprint;
+            fragments.stock.clear();
+            require(catalog.saveBlueprint(temp/"villa-plan.json",fragments) && catalog.readBlueprint(temp/"villa-plan.json",blueprint) &&
+                    sameLayout(fragments,blueprint),"blueprint lost upper bindings");
+            Layout overlap;
+            overlap.pieces={{"base","build_floor","",0,.5f},{"insert","build_floor_1","",.125f,.625f}};
+            require(!catalog.saveBlueprint(temp/"overlap.json",overlap),"accepted overlapping slab origins");
+            Layout broken;broken.pieces={{"a","chair","b"},{"b","chair","a"}};
+            require(!catalog.saveBlueprint(temp/"invalid.json",broken),"cyclic blueprint support");
+            broken.pieces.pop_back();
+            require(!catalog.saveBlueprint(temp/"invalid.json",broken),"missing blueprint support");
+            broken.pieces.front().parent.clear();broken.pieces.push_back(broken.pieces.front());
+            require(!catalog.saveBlueprint(temp/"invalid.json",broken),"duplicate blueprint id");
+            std::ifstream in(file);std::string error;
+            auto data=Json::parse(std::string(std::istreambuf_iterator<char>(in),{}),error).object_items();
+            auto structure=data.at("structure").object_items();auto walls=structure.at("walls").array_items();
+            auto axis=walls.at(0).object_items();axis["last"]=axis.at("last").int_value()+1;
+            walls[0]=std::move(axis);structure["walls"]=std::move(walls);data["structure"]=std::move(structure);
+            std::ofstream(file)<<Json(std::move(data)).dump();
+            require(!catalog.read(file,restored) && sameLayout(villa.layout,restored.layout),"corrupt wall length accepted or changed draft");
+        }
+        for (int n=1;n<=4;++n)
+        {
+            const auto& tile=catalog.furniture.at(floorTiles[n-1]);
+            const auto& wall=catalog.furniture.at(wallWidths[n-1]);
+            require(tile.w==n*Room::cell && tile.d==tile.w && tile.h==Room::cell && tile.colliders.front().w==tile.w &&
+                    tile.colliders.front().d==tile.d && tile.colliders.front().h==tile.h,"wrong tile dimensions");
+            require(wall.w==tile.w && wall.d==Room::cell && wall.colliders.front().w==wall.w,"wrong wall dimensions");
+        }
         require(plot->layout.pieces.size()==baseCount && std::all_of(plot->layout.pieces.begin(),plot->layout.pieces.end(),[](const Piece& p){return p.type=="build_floor" && !p.storey;}),"missing default ground floor");
         RoomState site=*plot;
+        {
+            RoomState empty{lot,{}},floor,box,open;
+            PlanCommand pave{PlanCommand::Floor,0,15,15,3,3};
+            require(pave.preview(catalog,empty,floor).empty(),"reverse area floor");
+            PlanCommand enclosure{PlanCommand::Enclosure,0,3,3,15,15};
+            require(enclosure.preview(catalog,floor,box).empty(),"rectangular room");
+            BuildingTopology topo(catalog,box);
+            require(topo.area(topo.region(0,6,6))==121 && topo.region(0,2,2)<0,"wrong enclosed area");
+            auto painted=box;
+            require(paintSurface(catalog,painted,0,6,6,Brush::RoomWalls,'W').empty() &&
+                    paintSurface(catalog,painted,0,6,6,Brush::RoomFloor,'C').empty() &&
+                    paintSurface(catalog,painted,0,6,3,Brush::Negative,'B').empty(),"room finishes");
+            int insideFaces=0,tiles=0,outer=0;
+            for (const auto& p:painted.layout.pieces) for (char k:p.finish) {insideFaces+=k=='W';tiles+=k=='C';outer+=k=='B';}
+            require(insideFaces==44 && tiles==121 && outer==1,"paint leaked through wall");
+            BuildingEdit paint(box,painted);
+            paint.apply(painted,false);require(sameLayout(box.layout,painted.layout),"paint undo");
+            paint.apply(painted,true);
+            RoomState restored{lot,{}};
+            require(catalog.save(temp/"paint.json",painted) && catalog.read(temp/"paint.json",restored) && sameLayout(restored.layout,painted.layout),"paint reload");
+            PlanCommand cut{PlanCommand::Door,0,13,3,5,4};
+            require(cut.preview(catalog,painted,open).empty(),"cut painted wall");
+            int remaining=0;
+            for (const auto& p:open.layout.pieces) remaining+=std::count(p.finish.begin(),p.finish.end(),'W');
+            require(remaining==36,"door cut damaged adjacent painted cells");
+            require(cut.preview(catalog,box,open).empty(),"cross-seam door");
+            BuildingEdit edit(box,open);
+            edit.apply(open,false);require(sameLayout(box.layout,open.layout),"door undo lost wall fragments");
+            edit.apply(open,true);
+            require(!catalog.blocked(open,{-.5f,.875f,0,0},.3f),"door blocks passage");
+            auto unchanged=open;
+            require(!cut.preview(catalog,open,unchanged).empty() && sameLayout(open.layout,unchanged.layout),"partial wall cut committed");
+            PlanCommand wall{PlanCommand::Wall,0,4,7,14,8};
+            require(!wall.preview(catalog,box,unchanged,{{0,1.875f,0,0}}).empty(),"wall crossed occupant");
+            require(wall.preview(catalog,box,unchanged).empty(),"axis snap failed");
+            for (auto& part:box.layout.pieces) if (part.y==.875f && buildingSizes(part.type)==wallWidths) part.locked=true;
+            require(!cut.preview(catalog,box,unchanged).empty(),"cut through locked wall");
+            BuildingBlueprint copy;
+            RoomState source=*plot;
+            source.layout.pieces.push_back({"desk","desk","",-1.625f,3.125f});
+            source.layout.pieces.push_back({"book","book","desk",0,0});
+            const auto bp=temp/"group.json";
+            require(copy.capture(catalog,source,0,3,10,9,14).empty() && catalog.saveBlueprint(bp,copy.parts),"save desk group");
+            BuildingBlueprint loaded;
+            require(catalog.readBlueprint(bp,loaded.parts) && loaded.paste(catalog,source,unchanged,0,20,20,1).empty(),"rotate furniture group");
+            const auto& child=unchanged.layout.pieces.back();
+            const auto& parent=unchanged.layout.pieces[unchanged.layout.pieces.size()-2];
+            require(parent.angle==90 && parent.x==1.375f && child.parent==parent.id && parent.id!="desk" && child.id!="book" &&
+                    localPose(catalog,lot,unchanged.layout,child).z==catalog.furniture.at("desk").surface,"group lost support");
+            source.layout.pieces.back().contents["book"]=1;
+            require(!copy.capture(catalog,source,0,3,10,9,14).empty(),"copied inventory");
+        }
         site.layout.pieces.push_back({"bed","bed","",0,5});
         require(catalog.validate(lot,site.layout).empty(),"bed on ground floor");
-        site.layout.pieces.erase(site.layout.pieces.begin()+20*24+12);
+        site.layout.pieces.erase(site.layout.pieces.begin()+5*6+3);
         require(!catalog.validate(lot,site.layout).empty(),"bed above missing floor tile");
-        Layout floating{{{"floor","build_floor","",.125f,.125f},{"roof","build_roof","",.125f,.125f}}, {}};
+        Layout floating{{{"floor","build_floor_1","",.125f,.125f},{"roof","build_roof","",.125f,.125f}}, {}};
         floating.pieces.back().storey=1;
         require(catalog.validate(lot,floating).empty(),"unexpected restriction: unsupported second roof");
         Layout patch;
         for (int j=0;j<4;++j) for (int i=0;i<8;++i)
         {
-            patch.pieces.push_back({std::to_string(j*8+i),"build_floor","",(i-3.5f)*Room::cell,(j+.5f)*Room::cell});
+            patch.pieces.push_back({std::to_string(j*8+i),"build_floor_1","",(i-3.5f)*Room::cell,(j+.5f)*Room::cell});
             require(catalog.validate(lot,patch).empty(),"incremental floor construction");
         }
-        require(std::abs(4*catalog.furniture.at("build_floor").w-1)<.001f,"farm scale");
+        require(std::abs(catalog.furniture.at("build_floor").w-1)<.001f,"farm scale");
+        auto wide=patch;
+        wide.pieces.push_back({"wide","build_wall_4","",.125f,.5f,90});
+        require(catalog.validate(lot,wide).empty(),"rotated wide wall");
+        wide.pieces.erase(wide.pieces.begin()+4);
+        require(!catalog.validate(lot,wide).empty(),"wide wall missing support at one end");
+        auto glass=patch;
+        glass.pieces.push_back({"pane","build_window","",0,.125f});
+        require(!catalog.validate(lot,glass).empty(),"freestanding window");
+        glass.pieces.push_back({"left","build_wall_4","",-.5f,.125f,180});
+        glass.pieces.push_back({"right","build_wall_3","",.375f,.125f});
+        require(!catalog.validate(lot,glass).empty(),"short wall under window");
+        glass.pieces.push_back({"tip","build_wall","",.875f,.125f,90});
+        require(!catalog.validate(lot,glass).empty(),"perpendicular window support");
+        glass.pieces.back().angle=0;
+        require(catalog.validate(lot,glass).empty(),"window before mixed wall segments");
+        glass.pieces[patch.pieces.size()].storey=1;
+        require(!catalog.validate(lot,glass).empty(),"window on another floor");
+        glass.pieces[patch.pieces.size()].storey=0;
+        glass.pieces.push_back({"overlap",windowType(2,2),"",.5f,.125f});
+        require(!catalog.validate(lot,glass).empty(),"overlapping windows");
+        glass.pieces.pop_back();glass.pieces.pop_back();
+        require(!catalog.validate(lot,glass).empty(),"removed support from window");
+        glass.pieces.erase(glass.pieces.begin()+patch.pieces.size());
+        require(catalog.validate(lot,glass).empty(),"wall unusable after removing window");
+        for (int width:{2,4,6,8}) for (int high:{2,4,6,8})
+        {
+            const auto& pane=catalog.furniture.at(windowType(width,high));
+            require(pane.w==width*Room::cell && pane.windowHeight==high,"incorrect window dimensions");
+        }
         patch.pieces.push_back({"door","build_door","",0,.125f});
+        auto glazedDoor=patch;
+        glazedDoor.pieces.push_back({"pane","build_window","",0,.125f});
+        require(!catalog.validate(lot,glazedDoor).empty(),"door used as window support");
         require(catalog.validate(lot,patch).empty(),"door spanning eight bays");
         patch.pieces.push_back({"wall","build_wall","",Room::cell/2,.125f,90});
         require(!catalog.validate(lot,patch).empty(),"wall overlaps door jamb");
-        patch.pieces.back()={"upper","build_floor","",.125f,.125f};patch.pieces.back().storey=1;
+        patch.pieces.back()={"upper","build_floor_1","",.125f,.125f};patch.pieces.back().storey=1;
         require(catalog.validate(lot,patch).empty(),"upper floor on supported patch");
         patch.pieces.erase(patch.pieces.begin()+4);
         require(!catalog.validate(lot,patch).empty(),"door without supporting tile");
@@ -144,6 +269,53 @@ int main(int argc,char** argv)
         flight.pieces.insert(flight.pieces.begin(),site.layout.pieces.begin(),site.layout.pieces.end());
         openStairwell(catalog,flight,flight.pieces[2*baseCount]);
         const auto flightSize=flight.pieces.size();
+        {
+            RoomState built{lot,flight};built.layout.pieces.pop_back();
+            RoomNavigation nav;
+            auto point=[&](float x,float y,float z){auto q=worldPose(lot,{x,y,z,0});return Vector3(q.x,q.y,q.z);};
+            const auto low=point(0,2,.03f),high=point(0,8,3.03f);
+            std::vector<Vector3> route;
+            nav.build(catalog,*plot);
+            require(!nav.route(low,&high,route),"route through empty floor");
+            nav.build(catalog,built);
+            require(nav.route(low,&high,route) && route.back()==high,"no route upstairs");
+            auto edge=std::adjacent_find(route.begin(),route.end(),[](Vector3 a,Vector3 b){return b.z-a.z>2;});
+            require(edge!=route.end() && std::abs((edge[1]-edge[0]).length()-std::hypot(3.25f,3.f))<.001f,"missing stair landing");
+            const auto air=point(0,8,1.5f);
+            require(!nav.route(low,&air,route) && !nav.route(air,nullptr,route),"routed through air");
+            require(nav.route(high,nullptr,route) && route.back().z<.1f && route.back().z>=0,"no stair descent");
+            require(nav.route(point(0,5,1.53f),nullptr,route) && route.back().z<.1f,"lost route on ramp");
+            require(std::abs(roomLocal(lot,{route.back().x,route.back().y,route.back().z,0}).x)>lot.w/2-.26f ||
+                    roomLocal(lot,{route.back().x,route.back().y,route.back().z,0}).y<.26f,"street route stopped at landing");
+            built.layout.pieces.push_back({"cabinet","cabinet","",0,2});
+            nav.build(catalog,built);
+            require(!nav.route(high,&low,route) && route.empty(),"route ended inside cabinet");
+            built.layout.pieces.pop_back();
+            nav.build(catalog,built);
+            for (int i=0;i<6;++i) built.layout.pieces.push_back({"wall"+std::to_string(i),"build_wall_4","",i-2.5f,1.125f});
+            const auto entry=point(0,.5f,.03f);
+            require(nav.route(entry,&low,route),"draft affected route");
+            nav.build(catalog,built);
+            require(!nav.route(entry,&low,route),"walked through solid wall");
+            built.layout.pieces.pop_back();nav.build(catalog,built);
+            require(nav.route(entry,&low,route) && std::any_of(route.begin(),route.end(),[&](Vector3 v){return roomLocal(lot,{v.x,v.y,v.z,0}).x>2;}),"missed opened passage");
+            // Two independent flights. Isolate the nearer one at ground level.
+            auto twin=site;
+            for (int side:{-1,1})
+            {
+                Piece stair{side<0?"left":"right","build_stairs","",side*1.5f,5};
+                openStairwell(catalog,twin.layout,stair);
+                twin.layout.pieces.push_back(stair);
+            }
+            for (int i=0;i<3;++i) for (float y:{2.125f,7.625f})
+                twin.layout.pieces.push_back({std::to_string(i)+std::to_string(y),"build_wall_4","",-2.5f+i,y});
+            for (int i=0;i<5;++i) for (float x:{-2.875f,-.125f})
+                twin.layout.pieces.push_back({std::to_string(i)+std::to_string(x),"build_wall_4","",x,2.75f+i,90});
+            nav.build(catalog,twin);
+            require(nav.route(point(-1.5f,7.5f,3.03f),nullptr,route),"no alternate exit");
+            auto down=std::find_if(route.begin(),route.end(),[](Vector3 p){return p.z<.1f;});
+            require(down!=route.end() && roomLocal(lot,{down->x,down->y,down->z,0}).x>0,"route ended in sealed stairwell");
+        }
         auto& b=flight.pieces.back();
         require(!catalog.validate(lot,flight).empty(),"duplicate flight");
         b.storey=1;
@@ -154,18 +326,21 @@ int main(int argc,char** argv)
         b={"seat","chair","",0,5.25f};
         require(catalog.validate(lot,flight).empty(),"unused space below ramp");
         b.type="cabinet";require(!catalog.validate(lot,flight).empty(),"cabinet through ramp");
-        b={"tile","build_floor","",.125f,5.125f};b.storey=1;
+        b={"tile","build_floor_1","",.125f,5.125f};b.storey=1;
         openStairwell(catalog,flight,flight.pieces[flightSize-2]);
         require(flight.pieces.size()==flightSize && !catalog.validate(lot,flight).empty(),"cut hand-laid floor");
         b={"wall","build_wall","",.125f,5.125f};
         require(!catalog.validate(lot,flight).empty(),"wall through ramp");
         for (bool upper:{false,true})
         {
-            site.layout=housePlan(lot,upper);
+            site.layout=residence(catalog,lot,upper);
             site.layout.stock=plot->layout.stock;
             auto& parts=site.layout.pieces;
             auto reason=catalog.validate(lot,site.layout);
             require(reason.empty() && mayEdit(*plot,site),"invalid blueprint: "+reason);
+            BuildingTopology rooms(catalog,site);
+            const int west=rooms.region(0,5,15),hall=rooms.region(0,16,5);
+            require(west>=0 && hall>=0 && west!=hall && rooms.links(west)>0,"disconnected residential partition");
             const auto door=std::find_if(parts.begin(),parts.end(),[](const Piece& p){return p.type=="build_door";});
             require(door!=parts.end() && !catalog.blocked(site,{door->x,door->y,0,0},.3f),"solid door opening");
             require(std::any_of(parts.begin(),parts.end(),[](const Piece& p){return p.type=="build_stairs";})==upper,"stairs mismatch");
@@ -216,8 +391,17 @@ int main(int argc,char** argv)
         catalog.attach(remodel,clock,{wall.x,wall.y-.25f,1.55f,0});
         remodel.layout.pieces.push_back(clock);
         require(catalog.validate(r,remodel.layout).empty(),"interior mounting in existing home");
-        remodel.layout.pieces.front().type="build_window";
+        remodel.layout.pieces.pop_back();
+        auto& host=remodel.layout.pieces.front();
+        host.type="build_wall_4";host.x=0;
+        remodel.layout.pieces.push_back({"window",windowType(4,6),"",0,host.y});
+        require(catalog.validate(r,remodel.layout).empty(),"embedded interior window");
+        remodel.layout.pieces.push_back(clock);
         require(!catalog.validate(r,remodel.layout).empty(),"interior glazing accepted clock");
+        remodel.layout.pieces[1].type=windowType(4,2);
+        require(catalog.validate(r,remodel.layout).empty(),"short window blocked hanging above it");
+        remodel.layout.pieces[1].sill=5;
+        require(!catalog.validate(r,remodel.layout).empty(),"raised glass accepted clock");
     }
     for (const auto& [preset,_] : catalog.presets)
     {
@@ -331,7 +515,7 @@ int main(int argc,char** argv)
         require(catalog.read(overflow,migrated) && sameLayout(packed.layout,migrated.layout),"dense layout lost on reload");
         std::ifstream in(overflow);std::string error;
         auto legacy=Json::parse(std::string(std::istreambuf_iterator<char>(in),{}),error).object_items();
-        legacy["version"]=3;
+        legacy["version"]=5;
         std::ofstream(overflow)<<Json(std::move(legacy)).dump();
         migrated.room=packed.room;
         require(!catalog.read(overflow,migrated),"legacy layout accepted");
@@ -386,7 +570,7 @@ int main(int argc,char** argv)
         decor.aim({0,2.5f,0,0},{0,1,0,0});
         auto press=[&](int key) {decor.key(key);return draw();};
         auto pick=[&](const std::string& id,const std::string& mount="") {
-            int index=0;
+            int index=1; // Window precedes loose furniture in both all and wall views.
             for (const auto& [key,f] : catalog.furniture)
             {
                 if (key==id) break;
@@ -405,10 +589,23 @@ int main(int argc,char** argv)
         };
         click(1080,80);
         require(decor.browsing(),"material tab closed inventory");
+        auto checkCell=[] {
+            float minX=1280,maxX=0;
+            for (auto* list:ImGui::GetDrawData()->CmdLists)
+                for (const auto& vertex:list->VtxBuffer)
+                    if (vertex.col==IM_COL32(245,195,101,255) && vertex.pos.x>1020 && vertex.pos.y>90)
+                    {
+                        minX=std::min(minX,vertex.pos.x);
+                        maxX=std::max(maxX,vertex.pos.x);
+                    }
+            require(std::abs(maxX-minX-62.9f)<2,"catalog cell width: "+std::to_string(maxX-minX));
+        };
+        checkCell();
         click(1070,142);
         require(!decor.browsing() && decor.scene(draft).layout.pieces.back().type=="build_wall","wrong material thumbnail");
-        press(GLFW_KEY_H);click(1200,80);click(1070,190);
-        require(!decor.browsing() && decor.scene(draft).layout.pieces.size()==1,"click did not take furniture");
+        press(GLFW_KEY_H);click(1200,80);checkCell();click(1070,190);
+        require(!decor.browsing() && decor.scene(draft).layout.pieces.back().type=="build_window","missing furniture window");
+        press(GLFW_KEY_E);require(draft.layout.pieces.empty(),"window created a freestanding wall");
         press(GLFW_KEY_ESCAPE);
         auto greenVertices=[](ImU32 color=IM_COL32(74,196,144,255)) {
             std::vector<std::pair<float,float>> result;
@@ -421,12 +618,12 @@ int main(int argc,char** argv)
         const auto red=IM_COL32(197,76,76,255);
         const auto free=greenVertices(),blocked=greenVertices(red);
         require(!free.empty() && !blocked.empty(),"missing bed clearance");
-        for (int grid:{0,1,2})
-        {
-            const auto points=greenVertices().size()+greenVertices(red).size();
-            require(points==4*std::lround(r.w/Room::spacing(grid))*std::lround(r.d/Room::spacing(grid)),"incomplete bed grid");
-            press(GLFW_KEY_G);
-        }
+        require(free.size()+blocked.size()==4*std::lround(r.w/Room::cell)*std::lround(r.d/Room::cell),"incomplete bed grid");
+        decor.aim({.09f,2.64f,0,0},{0,1,0,0});draw();
+        auto bedPreview=[&](){return decor.scene(draft).layout.pieces.back();};
+        require(bedPreview().x==0 && bedPreview().y==4.25f,"bed missed quarter-meter grid");
+        press(GLFW_KEY_RIGHT);press(GLFW_KEY_RIGHT);press(GLFW_KEY_DOWN);
+        require(bedPreview().x==.5f && bedPreview().y==4,"bed did not move one cell per press");
         decor.aim({1,4,0,0},{1,0,0,0});draw();
         require(greenVertices()==free && greenVertices(red)==blocked,"bed grid followed player");
         press(GLFW_KEY_R);require(greenVertices()==free,"rotation changed free cells");
@@ -475,15 +672,18 @@ int main(int argc,char** argv)
         draft.room.w=10;draft.room.d=10;draft.room.stairs=0;draft.room.door=0;draft.room.floor=1;
         draft.room.modules.clear();
         draft.room.blocks.clear();
-        decor.reset();draft.layout={{{"post","post","",.20f,4.2f}}, {}};
-        decor.aim({0,2.5f,0,0},{0,1,0,0});pick("post");
+        decor.reset();draft.layout={{{"post","post","",.32f,4.32f}}, {}};
+        decor.aim({.125f,2.625f,0,0},{0,1,0,0});pick("post");
         require(catalog.validate(draft.room,decor.scene(draft).layout).empty(),"test posts overlap geometrically");
         press(GLFW_KEY_E);require(draft.layout.pieces.size()==1,"red corner cell accepted");
         press(GLFW_KEY_LEFT);press(GLFW_KEY_E);require(draft.layout.pieces.size()==2,"all green cells rejected");
         draft.layout={};
-        decor.reset();decor.aim({3.25f,4,0,0},{1,0,0,0});pick("sofa");press(GLFW_KEY_R);press(GLFW_KEY_E);
-        require(draft.layout.pieces.size()==1 && std::abs(draft.layout.pieces.front().x-4.375f)<.001f,"rotated sofa missed last fitting grid line");
-        decor.reset();draft.layout={{{"desk","desk","",0,4,90}}, {}};
+        decor.reset();decor.aim({3.25f,4,0,0},{1,0,0,0});pick("sofa");press(GLFW_KEY_R);
+        const auto sofa=decor.scene(draft).layout.pieces.back();
+        require(sofa.angle==90 && sofa.x==4.375f && std::abs(sofa.y-4)==.125f,"odd sofa footprint off grid");
+        press(GLFW_KEY_E);
+        require(draft.layout.pieces.size()==1 && draft.layout.pieces.front().x==sofa.x && draft.layout.pieces.front().y==sofa.y,"rotated sofa missed last fitting grid line");
+        decor.reset();draft.layout={{{"desk","desk","",.125f,4.125f,90}}, {}};
         decor.aim({0,3,0,0},{0,1,0,0});pick("register");press(GLFW_KEY_E);
         require(draft.layout.pieces.size()==2 && draft.layout.pieces.back().parent=="desk" &&
                 std::abs(draft.layout.pieces.back().x-.375f)<.001f,"item missed rotated desktop grid");
@@ -492,13 +692,25 @@ int main(int argc,char** argv)
             decor.reset();decor.aim({0,3,0,0},{0,1,0,0});pick(id,"wall");
             const auto n=draft.layout.pieces.size();
             const auto walls=greenVertices();
-            for (int face=0;face<4;++face)
-                require(covers(walls,63+68*face,107+68*face),"missing wall on first frame");
+            require(!walls.empty() && !covers(walls,160,340),"expected only the facing wall elevation");
+            const auto aimed=decor.scene(draft).layout.pieces.back();
+            require(aimed.angle==0 && std::abs(aimed.y-(draft.room.d-draft.room.shell.wall-.01f-catalog.furniture.at(id).d/2))<.001f,
+                    "distant facing wall not targeted");
+            auto look=[&](float pitch) {
+                decor.aim({0,3,0,0},{0,1,pitch,0});draw();
+                const auto& item=decor.scene(draft).layout.pieces.back();
+                require(item.x==aimed.x && item.y==aimed.y,"pitch moved hanging off anchor");
+                return item.wallHeight;
+            };
+            require(look(.04f)==aimed.wallHeight && look(.11f)==aimed.wallHeight+Room::cell &&
+                    look(-.11f)==aimed.wallHeight-Room::cell,"hanging pitch direction or jitter");
             press(GLFW_KEY_UP);
+            require(look(0)==aimed.wallHeight+Room::cell,"pitch lost manual hanging adjustment");
             require(walls==greenVertices(),"height adjustment shifted wall areas");
             press(GLFW_KEY_DOWN);
-            press(GLFW_KEY_E);require(draft.layout.pieces.size()==n,"floating wall item accepted");
-            decor.aim({0,1.7f,0,0},{0,-1,0,0});press(GLFW_KEY_E);
+            decor.aim({0,1.7f,0,0},{0,-1,0,0});draw();
+            require(!decor.validPreview() && !greenVertices(red).empty(),"door not marked blocked");
+            press(GLFW_KEY_E);
             require(draft.layout.pieces.size()==n,"door accepted hanging");
             decor.aim({u,v,0,0},{dx,dy,0,0});press(GLFW_KEY_DOWN);press(GLFW_KEY_E);
             require(draft.layout.pieces.size()==n+1 && draft.layout.pieces.back().angle==angle &&
@@ -515,7 +727,7 @@ int main(int argc,char** argv)
         decor.reset();draft.layout={{{"light","lamp","",0,4}},{{"lamp",0}}};
         decor.aim({0,2.5f,0,0},{0,1,0,0});press(GLFW_KEY_E);press(GLFW_KEY_UP);press(GLFW_KEY_UP);press(GLFW_KEY_ENTER);
         require(draft.layout.pieces.front().on && !decor.browsing(),"lamp menu did not toggle light");
-        int slot=0;
+        int slot=1;
         for (const auto& [id,f] : catalog.furniture)
         {
             if (buildingPart(f)) continue;
@@ -530,8 +742,86 @@ int main(int argc,char** argv)
         {
             draft=*plot;decor.reset();decor.aim({0,3.5f,0,0},{0,1,0,0});
             const size_t ground=draft.layout.pieces.size();
+            press(GLFW_KEY_G);draw();
+            auto* plan=ImGui::FindWindowByName("住宅平面图###building-plan");
+            require(decor.browsing() && plan && plan->Active && plan->DrawList->VtxBuffer.Size>100,"plan not drawn");
+            auto activate=[&](ImGuiID id){ImGui::ActivateItemByID(id);draw();draw();};
+            activate(plan->GetID("工具"));
+            auto* combo=ImGui::FindWindowByName("##Combo_00");
+            require(combo && combo->Active,"plan tool menu");
+            activate(ImHashStr("墙线",0,combo->GetID(1)));
+            ImVec2 origin(1280,820);
+            for (const auto& v:plan->DrawList->VtxBuffer) if (v.col==IM_COL32(240,191,88,230))
+            {
+                origin.x=std::min(origin.x,v.pos.x);origin.y=std::min(origin.y,v.pos.y);
+            }
+            require(origin.x<1000 && origin.y<600,"missing plan grid");
+            auto dragWall=[&](float dx,bool cancel=false){
+                io.AddMousePosEvent(origin.x+32,origin.y+87);draw();
+                io.AddMouseButtonEvent(0,true);draw();
+                io.AddMousePosEvent(origin.x+dx,origin.y+87);draw();
+                if (cancel) {io.AddMouseButtonEvent(1,true);draw();io.AddMouseButtonEvent(1,false);draw();}
+                io.AddMouseButtonEvent(0,false);draw();draw();
+            };
+            dragWall(120,true);require(sameLayout(draft.layout,plot->layout),"right click did not cancel wall");
+            dragWall(-20);require(sameLayout(draft.layout,plot->layout),"drag outside committed");
+            dragWall(120);require(buildingSizes(draft.layout.pieces.back().type)==wallWidths,"drag did not create wall");
+            auto line=draft.layout;
+            activate(plan->GetID("撤销"));require(sameLayout(draft.layout,plot->layout),"undo drag");
+            activate(plan->GetID("重做"));require(sameLayout(draft.layout,line) && press(GLFW_KEY_ENTER),"redo/save drag");
+            press(GLFW_KEY_Z);
+            activate(plan->GetID("返回布置"));
+            require(!decor.browsing() && !decor.cancelled() && sameLayout(draft.layout,plot->layout),"plan escape changed draft");
+            press(GLFW_KEY_G);draw();
+            activate(plan->GetID("三维"));
+            const auto projected=plan->DrawList->VtxBuffer.Size;
+            activate(plan->GetID("平面图"));
+            require(projected!=plan->DrawList->VtxBuffer.Size && sameLayout(draft.layout,plot->layout),"projection switch modified the lot or failed to redraw");
+            press(GLFW_KEY_ESCAPE);
+            Piece upstairs{"upper","build_wall_4","",0,5.125f};
+            upstairs.storey=1;
+            draft.layout.pieces.push_back(upstairs);
+            Piece floor{"landing","build_floor","",0,5};
+            floor.storey=1;
+            draft.layout.pieces.push_back(floor);
+            decor.aim({0,4,draft.room.height,0},{0,1,.2f,0});pick("clock","wall");
+            decor.aim({0,4,draft.room.height,0},{0,1,.31f,0});press(GLFW_KEY_E);
+            const auto& upper=draft.layout.pieces.back();
+            require(upper.type=="clock" && upper.storey==1 && upper.wallHeight==1.75f &&
+                    localPose(catalog,draft.room,draft.layout,upper).z==draft.room.height+1.75f,"hanging ignored upper floor");
+            draft.layout.pieces.pop_back();
+            for (const auto& [type,f]:catalog.furniture) if (f.mount=="wall")
+            {
+                decor.reset();decor.aim({0,4,draft.room.height,0},{0,1,0,0});pick(type,"wall");
+                auto level=[&](float pitch) {
+                    decor.aim({0,4,draft.room.height,0},{0,1,pitch,0});draw();
+                    const auto& scene=decor.scene(draft);
+                    return localPose(catalog,draft.room,scene.layout,scene.layout.pieces.back()).z-draft.room.height;
+                };
+                require(level(-1)==Room::cell && level(1)==draft.room.hang(10,f.h),"upper wall pitch bounds: "+type);
+                require(level(.89f)==draft.room.hang(10,f.h)-Room::cell,"hanging stuck at upper limit: "+type);
+            }
+            decor.reset();decor.aim({0,4,draft.room.height,0},{0,1,0,0});press(GLFW_KEY_I);press(GLFW_KEY_1);
+            press(GLFW_KEY_MINUS);press(GLFW_KEY_MINUS);
+            decor.aim({0,4,draft.room.height,0},{0,1,.11f,0});press(GLFW_KEY_E);
+            require(draft.layout.pieces.back().storey==1 && isWindow(draft.layout.pieces.back().type) && draft.layout.pieces.back().sill==3,"upper window pitch");
+            press(GLFW_KEY_E);press(GLFW_KEY_E);
+            decor.aim({0,4,draft.room.height,0},{0,1,0,0});press(GLFW_KEY_E);
+            reopened={draft.room,{}};
+            require(draft.layout.pieces.back().sill==2 && catalog.save(edited,draft) && catalog.read(edited,reopened) &&
+                    sameLayout(draft.layout,reopened.layout),"moving upper window lost local sill");
+            draft=*plot;decor.reset();decor.aim({0,3.5f,0,0},{0,1,0,0});
+            auto area=[&](int level){
+                int cells=0;
+                for (const auto& p:draft.layout.pieces) if (p.storey==level)
+                {
+                    const auto& f=catalog.furniture.at(p.type);
+                    if (f.mount=="slab") cells+=std::lround(f.w*f.d/(Room::cell*Room::cell));
+                }
+                return cells;
+            };
             pick("crate");press(GLFW_KEY_E);
-            int crateSlot=0;
+            int crateSlot=1;
             for (const auto& [id,f]:catalog.furniture)
             {
                 if (id=="crate") break;
@@ -540,10 +830,33 @@ int main(int argc,char** argv)
             for (int i=1;i<3;++i) {press(GLFW_KEY_B);press(GLFW_KEY_1+crateSlot%9);press(GLFW_KEY_E);}
             require(draft.layout.pieces.size()==ground+3 && draft.layout.pieces.back().parent==draft.layout.pieces[ground+1].id,"crate stack through player preview");
             draft=*plot;decor.reset();decor.aim({0,3.5f,0,0},{0,1,0,0});
-            press(GLFW_KEY_H);click(1190,145);press(GLFW_KEY_E);
+            press(GLFW_KEY_H);press(GLFW_KEY_TAB);press(GLFW_KEY_2);
+            require(decor.scene(draft).layout.pieces.back().type=="build_door","window still listed as a wall");
+            press(GLFW_KEY_H);press(GLFW_KEY_TAB);press(GLFW_KEY_TAB);press(GLFW_KEY_E);
+            require(decor.scene(draft).layout.pieces.back().type=="build_window","missing separate window category");
+            press(GLFW_KEY_H);click(1200,145);press(GLFW_KEY_E);
             require(!decor.browsing() && decor.scene(draft).layout.pieces.back().type=="build_stairs","mouse stair category");
             press(GLFW_KEY_4);require(decor.scene(draft).layout.pieces.back().type=="build_floor","direct material after filtering");
-            for (int k:{GLFW_KEY_H,GLFW_KEY_TAB,GLFW_KEY_PAGE_DOWN,GLFW_KEY_RIGHT,GLFW_KEY_E}) press(k);
+            auto wheel=[&](float delta){io.AddMouseWheelEvent(0,delta);draw();};
+            wheel(-.5f);wheel(-.5f);
+            require(decor.scene(draft).layout.pieces.back().type=="build_floor_3","wheel missed 3x3 tile");
+            wheel(-1);
+            require(decor.scene(draft).layout.pieces.back().type=="build_floor_2","wheel missed 2x2 tile");
+            press(GLFW_KEY_KP_SUBTRACT);wheel(-1);
+            require(decor.scene(draft).layout.pieces.back().type=="build_floor_1","minimum tile size");
+            auto pitchY=[&](float pitch){
+                decor.aim({0,3.5f,0,0},{0,1,pitch,0});draw();
+                return decor.scene(draft).layout.pieces.back().y;
+            };
+            const float neutral=pitchY(0);
+            require(pitchY(.08f)==neutral && pitchY(.14f)==neutral+Room::cell && pitchY(.06f)==neutral+Room::cell,"pitch jitter changed tile");
+            require(pitchY(-1.f)==neutral-3*Room::cell && pitchY(1.f)==neutral+3*Room::cell,"pitch reach limits");
+            press(GLFW_KEY_DOWN);
+            require(pitchY(-.14f)==neutral-2*Room::cell,"pitch lost manual offset");
+            press(GLFW_KEY_UP);pitchY(0);
+            press(GLFW_KEY_KP_ADD);wheel(2);press(GLFW_KEY_EQUAL);
+            require(decor.scene(draft).layout.pieces.back().type=="build_floor","maximum tile size");
+            for (int k:{GLFW_KEY_H,GLFW_KEY_TAB,GLFW_KEY_TAB,GLFW_KEY_PAGE_DOWN,GLFW_KEY_RIGHT,GLFW_KEY_E}) press(k);
             require(decor.scene(draft).layout.pieces.back().type=="build_roof","roof category");
             for (int k:{GLFW_KEY_H,GLFW_KEY_PAGE_UP,GLFW_KEY_3,GLFW_KEY_ESCAPE,GLFW_KEY_PAGE_DOWN,GLFW_KEY_DOWN,GLFW_KEY_RIGHT,GLFW_KEY_RIGHT,GLFW_KEY_E}) press(k);
             require(decor.scene(draft).layout.pieces.back().type=="build_stairs" && greenVertices().size()==4*24*40,"stair grid shows only legal centers");
@@ -553,7 +866,7 @@ int main(int argc,char** argv)
             require(decor.storey()==1 && !greenVertices().empty() && decor.scene(draft).layout.pieces.back().type=="build_floor" && draft.layout.pieces.size()==ground+1,"no virtual grid near landing");
             press(GLFW_KEY_E);require(draft.layout.pieces.size()==ground+2 && draft.layout.pieces.back().storey==1,"manual upper tile");
             const auto tileId=draft.layout.pieces.back().id;
-            press(GLFW_KEY_P);require(draft.layout.pieces.size()==ground+849 && draft.layout.pieces[ground+1].id==tileId,"fill overwrote manual tile or stairwell");
+            press(GLFW_KEY_P);require(area(1)==24*40-8*14 && draft.layout.pieces[ground+1].id==tileId,"fill overwrote manual tile or stairwell");
             press(GLFW_KEY_Z);require(draft.layout.pieces.size()==ground+2,"undo fill removed manual tile");
             draft=*plot;decor.reset();decor.aim({0,3.5f,0,0},{0,1,0,0});
             for (int k:{GLFW_KEY_H,GLFW_KEY_6,GLFW_KEY_R,GLFW_KEY_E}) press(k);
@@ -567,10 +880,78 @@ int main(int argc,char** argv)
             require(draft.layout.pieces.size()==ground+2,"cleared before confirmation");
             press(GLFW_KEY_E);require(draft.layout.pieces.empty(),"clear confirmation ignored");
             draft=*plot;decor.reset();decor.aim({-2,3.5f,0,0},{0,1,0,0});
+            for (int k:{GLFW_KEY_H,GLFW_KEY_1,GLFW_KEY_R,GLFW_KEY_MINUS,GLFW_KEY_EQUAL,GLFW_KEY_EQUAL,GLFW_KEY_EQUAL,GLFW_KEY_EQUAL,GLFW_KEY_E,GLFW_KEY_E}) press(k);
+            require(draft.layout.pieces.size()==ground+2 && draft.layout.pieces.back().type=="build_wall_4" &&
+                    draft.layout.pieces.back().y-draft.layout.pieces[ground].y==1.f,"wide wall chain");
+            wheel(-2);press(GLFW_KEY_E);
+            require(draft.layout.pieces.size()==ground+3 && draft.layout.pieces.back().type=="build_wall_2" &&
+                    draft.layout.pieces.back().y-draft.layout.pieces[ground+1].y==.75f,"resized wall broke joint");
+            draft=*plot;decor.reset();decor.aim({-1,3.5f,0,0},{0,1,0,0});
+            for (int k:{GLFW_KEY_H,GLFW_KEY_1,GLFW_KEY_EQUAL,GLFW_KEY_EQUAL,GLFW_KEY_EQUAL,GLFW_KEY_E,GLFW_KEY_E,GLFW_KEY_2}) press(k);
+            require(decor.scene(draft).layout.pieces.back().x==-.5f,"window did not snap across wall seam");
+            require(decor.validPreview() && greenVertices().size()==16,"missing window sill positions");
+            auto sill=[&](float pitch) {
+                decor.aim({-1,3.5f,0,0},{0,1,pitch,0});draw();
+                return decor.scene(draft).layout.pieces.back().sill;
+            };
+            require(sill(.11f)==3 && sill(-.11f)==1 && sill(-1.f)==1 && sill(1.f)==4,"window pitch limits");
+            for (int i=0;i<4;++i) {press(GLFW_KEY_MINUS);press(GLFW_KEY_PAGE_DOWN);}
+            require(decor.scene(draft).layout.pieces.back().type==windowType(2,2),"minimum window size");
+            for (int i=0;i<4;++i) {press(GLFW_KEY_EQUAL);press(GLFW_KEY_PAGE_UP);}
+            require(decor.scene(draft).layout.pieces.back().type==windowType(8,8),"maximum window size");
+            require(sill(1.f)==2,"resized window crossed ceiling");
+            press(GLFW_KEY_DOWN);
+            require(sill(1.f)==1,"manual sill adjustment lost");
+            press(GLFW_KEY_E);
+            require(draft.layout.pieces.size()==ground+3 && draft.layout.pieces.back().type==windowType(8,8),"window not installed");
+            reopened={draft.room,{}};
+            require(catalog.save(edited,draft) && catalog.read(edited,reopened) && sameLayout(draft.layout,reopened.layout) &&
+                    reopened.layout.pieces.back().sill==1,"window size or sill lost on reload");
+            press(GLFW_KEY_X);
+            require(draft.layout.pieces.size()==ground+2 && draft.layout.pieces.back().type=="build_wall_4","removing window removed wall");
+            press(GLFW_KEY_Z);require(draft.layout.pieces.back().type==windowType(8,8),"undo lost window size");
+            press(GLFW_KEY_Y);require(draft.layout.pieces.size()==ground+2,"redo left window");
+            decor.reset();decor.aim({-.5f,9,0,0},{0,-1,0,0});press(GLFW_KEY_I);press(GLFW_KEY_1);
+            require(decor.validPreview() && bedPreview().angle==180,"window ignored far side of wall");
+            press(GLFW_KEY_MINUS);press(GLFW_KEY_RIGHT);
+            require(bedPreview().x==-.75f && decor.validPreview(),"right did not follow player-facing wall");
+            press(GLFW_KEY_E);
+            decor.reset();decor.aim({-.75f,2,0,0},{0,1,0,0});pick("clock","wall");
+            require(!decor.validPreview() && !greenVertices(red).empty(),"glass accepted a hanging");
+            press(GLFW_KEY_E);require(draft.layout.pieces.size()==ground+3,"hanging placed on glass");
+            decor.reset();draft.layout.pieces.pop_back();
+            decor.aim({-.5f,9,0,0},{0,-1,0,0});pick("clock","wall");
+            require(decor.validPreview() && bedPreview().angle==180 && bedPreview().y>draft.layout.pieces.back().y,"wrong hanging face");
+            const auto placed=bedPreview();press(GLFW_KEY_E);
+            require(draft.layout.pieces.back().type=="clock" && draft.layout.pieces.back().x==placed.x && draft.layout.pieces.back().y==placed.y,"wall confirmation moved the preview");
+            decor.aim({placed.x,2,0,0},{0,1,0,0});press(GLFW_KEY_X);
+            require(draft.layout.pieces.back().type=="clock","selected hanging through wall");
+            decor.aim({placed.x,9,0,0},{0,-1,0,0});press(GLFW_KEY_X);
+            require(draft.layout.pieces.size()==ground+2,"could not remove visible hanging");
+            decor.reset();decor.aim({-.5f,1,0,0},{0,1,0,0});
+            Piece blocker{"front","build_wall","",-.5f,3};
+            snapBuilding(draft.room,catalog.furniture.at(blocker.type),blocker);
+            draft.layout.pieces.push_back(blocker);
+            press(GLFW_KEY_I);press(GLFW_KEY_1);press(GLFW_KEY_E);
+            require(!decor.validPreview() && greenVertices().empty() && draft.layout.pieces.size()==ground+3,"window skipped the near wall");
+            decor.reset();decor.aim({blocker.x,1,0,0},{0,1,0,0});pick("clock","wall");
+            require(decor.validPreview() && bedPreview().y<blocker.y,"narrow front wall lost hanging anchor");
+            decor.aim({2,1,0,0},{0,1,0,0});press(GLFW_KEY_E);
+            require(!decor.validPreview() && greenVertices().empty() && draft.layout.pieces.size()==ground+3,"floating hanging accepted");
+            draft=*plot;decor.reset();decor.aim({-1,3.5f,0,0},{0,1,0,0});
+            for (int k:{GLFW_KEY_H,GLFW_KEY_4,GLFW_KEY_F,GLFW_KEY_E}) press(k);
+            wheel(-3);press(GLFW_KEY_E);
+            require(draft.layout.pieces.size()==ground+2 && draft.layout.pieces.back().type=="build_floor_1" &&
+                    draft.layout.pieces.back().x-draft.layout.pieces[ground].x==.625f &&
+                    draft.layout.pieces.back().y-draft.layout.pieces[ground].y==-.375f,"resized floor broke joint");
+            draft=*plot;decor.reset();decor.aim({-2,3.5f,0,0},{0,1,0,0});
             for (int k:{GLFW_KEY_H,GLFW_KEY_1,GLFW_KEY_R,GLFW_KEY_E,GLFW_KEY_E}) press(k);
             auto& parts=draft.layout.pieces;
             require(parts.size()==ground+2 && parts[ground].type=="build_wall" && parts[ground+1].angle==90 &&
                     parts[ground+1].y-parts[ground].y==Room::cell && decor.scene(draft).layout.pieces.size()==ground+3,"wall chain");
+            const auto nextWall=decor.scene(draft).layout.pieces.back();
+            decor.aim({-2,3.5f,0,0},{0,1,.14f,0});draw();
+            require(decor.scene(draft).layout.pieces.back().y==nextWall.y+Room::cell,"pitch broke wall chain");
             decor.aim({-1,3.5f,0,0},{0,1,0,0});draw();
             const auto& aimed=decor.scene(draft).layout.pieces.back();
             require(std::abs(aimed.x+1)==.125f && aimed.y==parts[ground].y,"walk retained chain offset");
@@ -578,20 +959,21 @@ int main(int argc,char** argv)
             require(decor.storey()==1 && parts.size()==ground+2 && decor.scene(draft).layout.pieces.back().storey==1,"switch created upper floor");
             press(GLFW_KEY_E);require(parts.size()==ground+2,"wall on virtual grid");
             press(GLFW_KEY_P);
-            require(press(GLFW_KEY_ENTER) && parts.size()==ground+962,"saved the next ghost wall");
+            require(press(GLFW_KEY_ENTER) && parts.size()==2*ground+2,"saved the next ghost wall");
             press(GLFW_KEY_Z);require(parts.size()==ground+2 && decor.storey()==0,"undo floor");
-            press(GLFW_KEY_Y);press(GLFW_KEY_F);require(parts.size()==ground+962,"duplicate automatic floor");
+            press(GLFW_KEY_Y);press(GLFW_KEY_F);require(parts.size()==2*ground+2,"duplicate automatic floor");
             press(GLFW_KEY_V);decor.aim({0,3.5f,0,0},{0,1,0,0});
             press(GLFW_KEY_H);press(GLFW_KEY_6);press(GLFW_KEY_E);
-            require(parts.size()==ground+851 && parts.back().type=="build_stairs","stair did not cut automatic floor");
+            const size_t cutCount=parts.size();
+            require(area(1)==24*40-8*14 && parts.back().type=="build_stairs","stair did not cut automatic floor");
             press(GLFW_KEY_F);pick("chair");press(GLFW_KEY_E);
-            require(parts.size()==ground+851,"chair over stairwell");
+            require(parts.size()==cutCount,"chair over stairwell");
             decor.aim({2,3.5f,0,0},{0,1,0,0});press(GLFW_KEY_E);
-            require(parts.size()==ground+852 && parts.back().type=="chair" && parts.back().storey==1,"missing upper support");
+            require(parts.size()==cutCount+1 && parts.back().type=="chair" && parts.back().storey==1,"missing upper support");
             for (int i=2;i<=16;++i) {press(GLFW_KEY_F);press(GLFW_KEY_P);}
-            require(decor.storey()==15 && parts.size()==ground+852+14*960,"wrong 16 floor cap");
+            require(decor.storey()==15 && parts.size()==cutCount+1+14*ground,"wrong 16 floor cap");
             press(GLFW_KEY_H);press(GLFW_KEY_6);press(GLFW_KEY_E);
-            require(parts.size()==ground+852+14*960,"stairs above level 16");
+            require(parts.size()==cutCount+1+14*ground,"stairs above level 16");
             press(GLFW_KEY_ESCAPE);press(GLFW_KEY_V);press(GLFW_KEY_F);
             decor.aim({0,3.5f,0,0},{0,1,0,0});decor.reset();decor.aim({0,3.5f,15*draft.room.height,0},{0,1,0,0});
             pick("chair");press(GLFW_KEY_E);
@@ -602,18 +984,57 @@ int main(int argc,char** argv)
         }
     }
     require(runtime.key(GLFW_KEY_ESCAPE) && runtime.decorating(),"close material bag");
-    require(runtime.key(GLFW_KEY_ESCAPE) && !runtime.modal() && !fs::exists(temp/"rooms-v2"),"cancel wrote draft");
+    require(runtime.key(GLFW_KEY_ESCAPE) && !runtime.modal() && !fs::exists(temp/"buildings-v6"),"cancel wrote draft");
     if (plot)
     {
         const auto lot=plot->room;
         place(lot,0,1,0);
         auto buildFrame=[&](){ImGui::NewFrame();runtime.draw(0,0,1280,820);ImGui::Render();};
+        using Action=Controls::Action;
+        auto openPlan=[&]{
+            require(runtime.command({Action::Materials}),"material action");buildFrame();
+            require(runtime.command({Action::Cancel}) && runtime.command({Action::Menu}) &&
+                    runtime.selectAction("room.blueprint"),"plan through gameplay actions");
+            buildFrame();buildFrame();
+            auto* panel=ImGui::FindWindowByName("住宅平面图###building-plan");
+            require(panel && panel->Active,"plan missing from workspace");
+            return panel;
+        };
+        auto* workspace=openPlan();
+        auto clickPlan=[&](const char* label){ImGui::ActivateItemByID(workspace->GetID(label));buildFrame();buildFrame();};
+        clickPlan("上楼");clickPlan("铺满本层");clickPlan("返回布置");
+        require(runtime.dirty() && runtime.command({Action::Menu}) && runtime.selectAction("room.stash") &&
+                !runtime.modal() && !fs::exists(temp/"buildings-v6"/(lot.id+".json")),"stash wrote to disk");
+        openPlan();require(runtime.dirty(),"lost stashed floor");clickPlan("返回布置");
+        require(runtime.command({Action::Cancel}) && runtime.selectAction("room.discard") && !runtime.modal() &&
+                !fs::exists(temp/"buildings-v6"/(lot.id+".json")),"discard wrote stashed floor");
+        place(lot,0,1,0);
         require(runtime.key(GLFW_KEY_H),"build mode");buildFrame();buildFrame();
         require(!ImGui::FindWindowByName("住宅建造") && !runtime.decorating(),"unexpected construction window");
         for (int k:{GLFW_KEY_I,GLFW_KEY_H,GLFW_KEY_1,GLFW_KEY_R,GLFW_KEY_E,GLFW_KEY_X,GLFW_KEY_F,GLFW_KEY_H,GLFW_KEY_8,GLFW_KEY_ENTER,GLFW_KEY_Z,GLFW_KEY_Y,GLFW_KEY_ENTER}) {require(runtime.key(k),"build command");buildFrame();}
         RoomState loaded{lot,{}};
-        require(!runtime.modal() && catalog.read(temp/"rooms-v2"/(lot.id+".json"),loaded) &&
+        require(!runtime.modal() && catalog.read(temp/"buildings-v6"/(lot.id+".json"),loaded) &&
                 std::any_of(loaded.layout.pieces.begin(),loaded.layout.pieces.end(),[](const Piece& p){return p.type=="build_stairs";}),"house not saved");
+        auto stairs=std::find_if(loaded.layout.pieces.begin(),loaded.layout.pieces.end(),[](const Piece& p){return p.type=="build_stairs";});
+        auto ramp=worldPose(lot,{stairs->x,stairs->y,1.53f,0});
+        const Vector3 mid(ramp.x,ramp.y,ramp.z);
+        const auto* nav=demo.interior(mid);
+        std::vector<Vector3> descent;
+        require(nav && nav->route(mid,nullptr,descent) && descent.back().z<.1f,"saved stairs missing navigation");
+        RoomNavigation reloaded;
+        reloaded.build(catalog,loaded);
+        std::vector<Vector3> again;
+        require(reloaded.route(mid,nullptr,again) && again==descent,"reload changed stair route");
+        RoomActor actor;
+        actor.setRooms(&catalog,&runtime.states());
+        StreetMap map;
+        map.load(*world.level,demo.story().definition()["minimap"].string_value());
+        const auto street=worldPose(lot,{0,-2,0,0});
+        const Vector3 goal(street.x,street.y,0);
+        map.track(mid,Vector3::UNIT_Y,"",false);
+        map.target(goal);
+        map.navigate(mid,*world.scene,CharacterController(Capsule{}),actor);
+        require(!map.route().empty() && map.route().back()==goal && map.remaining()>(goal-mid).length(),"stair route did not reach street");
     }
     place(r,0,2,0);
     const RoomGrid grid(r);
@@ -638,6 +1059,12 @@ int main(int argc,char** argv)
     const auto starter=grid.starter(r);
     auto built=r;
     require(grid.compile(catalog,built,starter),"invalid starting shell");
+    RoomState original{r,{}},compiled{built,{}};
+    BuildingEdit transition(original,compiled);
+    transition.apply(compiled,false);
+    require(compiled.room.custom==r.custom && compiled.room.courses==r.courses && compiled.room.blocks.size()==r.blocks.size(),"undo changed original shell");
+    transition.apply(compiled,true);
+    require(compiled.room.custom && compiled.room.courses==starter && compiled.room.blocks.size()==built.blocks.size(),"redo lost shell geometry");
     require(catalog.validate(built,home->layout).empty(),r.id+" shell: "+catalog.validate(built,home->layout));
     auto frameBuild=[&]() {
         ImGui::NewFrame();
@@ -651,7 +1078,19 @@ int main(int argc,char** argv)
     frameBuild(); frameBuild();
     require(ImGui::GetDrawData()->TotalVtxCount>grid.nx*grid.ny*4,"missing plan");
     click(700,355);
-    require(runtime.key(GLFW_KEY_ESCAPE) && !runtime.modal() && !fs::exists(temp/"rooms-v2"/(r.id+".json")),"construction cancel");
+    require(runtime.key(GLFW_KEY_ESCAPE) && runtime.actionsOpen(),"construction exit prompt");
+    frameBuild();
+    click(384,317);
+    require(!runtime.modal() && !fs::exists(temp/"buildings-v6"/(r.id+".json")),"construction cancel");
+    require(runtime.key(GLFW_KEY_K) && runtime.modal(),"reopen for the action list");
+    frameBuild(); frameBuild();
+    require(runtime.key(GLFW_KEY_Q) && runtime.actionsOpen() && runtime.controlMode()==Controls::Mode::Quick,"planner action list");
+    require(runtime.key(GLFW_KEY_ESCAPE) && runtime.modal() && !runtime.actionsOpen(),"back from the action list");
+    require(runtime.key(GLFW_KEY_Q) && runtime.actionsOpen() && runtime.key(GLFW_KEY_DOWN) && runtime.key(GLFW_KEY_E) && !runtime.actionsOpen(),"clear through the action list");
+    require(runtime.key(GLFW_KEY_ESCAPE) && runtime.modal() && runtime.actionsOpen(),"dirty planner asks before exit");
+    require(runtime.key(GLFW_KEY_ESCAPE) && runtime.modal() && !runtime.actionsOpen(),"back from the exit choice");
+    require(runtime.key(GLFW_KEY_Q) && runtime.actionsOpen() && runtime.key(GLFW_KEY_E) && !runtime.actionsOpen(),"undo through the action list");
+    require(runtime.key(GLFW_KEY_ESCAPE) && !runtime.modal(),"clean planner closes");
     require(runtime.key(GLFW_KEY_K) && runtime.modal(),"reopen construction");
     frameBuild(); frameBuild();
     click(450,304);
@@ -661,12 +1100,25 @@ int main(int argc,char** argv)
     point(edge,580-pitch*.5f); button(true); point(edge,580-pitch*3.5f); button(false);
     click(446,356); click(530,356);
     const auto beforeSave=world.level->getAllGObjects().size();
-    fs::create_directories(temp/"rooms-v2"/(r.id+".json"));
+    std::map<std::string,GObjectID> furnitureIds;
+    for (const auto& [id,obj]:world.level->getAllGObjects())
+        if (obj->getName().rfind(r.id+":",0)==0) furnitureIds.emplace(obj->getName(),id);
+    require(!furnitureIds.empty(),"no room objects before shell edit");
+    auto checkRetained=[&]{
+        for (const auto& [name,id]:furnitureIds)
+        {
+            auto obj=world.level->getGObjectByID(id).lock();
+            require(obj && obj->getName()==name,"unchanged object replaced: "+name);
+        }
+    };
+    fs::create_directories(temp/"buildings-v6"/(r.id+".json"));
     click(660,572);
     require(runtime.modal() && !home->room.custom && beforeSave==world.level->getAllGObjects().size(),"save failure changed world");
-    fs::remove(temp/"rooms-v2"/(r.id+".json"));
+    checkRetained();
+    fs::remove(temp/"buildings-v6"/(r.id+".json"));
     click(660,572);
     require(!runtime.modal() && home->room.custom,"construction not applied");
+    checkRetained();
     auto expectedGrid=starter;
     for (int i=0;i<4;++i) expectedGrid[grid.index(col,i,-1)]='W';
     require(home->room.courses==expectedGrid,"drag / undo / redo or entrance alignment");
@@ -675,7 +1127,7 @@ int main(int argc,char** argv)
         if (object->getName()==r.building+":shell:0") shellFound=true;
     require(shellFound,"missing structural objects");
     RoomState persisted{r,{}};
-    require(catalog.read(temp/"rooms-v2"/(r.id+".json"),persisted) && persisted.room.courses==expectedGrid,"construction reload");
+    require(catalog.read(temp/"buildings-v6"/(r.id+".json"),persisted) && persisted.room.courses==expectedGrid,"construction reload");
     io.DisplaySize={384,312};
     require(runtime.key(GLFW_KEY_K) && runtime.modal(),"reopen built room");
     frameBuild(); frameBuild();
@@ -683,7 +1135,17 @@ int main(int argc,char** argv)
     io.AddMousePosEvent(edge/2,(580-pitch*4.5f)/2); frameBuild(); button(true); button(false);
     io.AddMousePosEvent(244,286); frameBuild(); button(true); button(false);
     expectedGrid[grid.index(col,4,-1)]='W';
-    require(runtime.modal() && home->room.courses==expectedGrid && runtime.key(GLFW_KEY_ESCAPE) && !runtime.modal(),"continue to furnishing");
+    require(runtime.modal() && runtime.designing() && home->room.courses==expectedGrid,"continue to furnishing");
+    require(runtime.heldItem().kind==Narusaka::HeldItem::Kind::None,"expected an empty hand");
+    auto menuAction=[&](const char* id) {
+        require(runtime.command({Controls::Action::Menu}) && runtime.actionsOpen() && runtime.selectAction(id),id);
+        frameBuild(); frameBuild();
+    };
+    menuAction("room.undo");
+    require(runtime.dirty() && home->room.courses==expectedGrid,"planner undo must affect only the draft");
+    menuAction("room.redo");
+    require(!runtime.dirty(),"redo did not restore saved planner state");
+    require(runtime.command({Controls::Action::Cancel}) && !runtime.modal(),"close after redo");
     saved.room=home->room;
     io.DisplaySize={1280,820};
     fs::create_directories(temp/"asset/rooms");
@@ -727,7 +1189,7 @@ int main(int argc,char** argv)
     ImGui::DestroyContext();
     runtime.detach();
     require(world.level->getAllGObjects().size()==initial,"leaked furniture");
-    require(catalog.save(temp/"rooms-v2"/(r.id+".json"),saved) && runtime.bind(world.level,temp),"load saved room");
+    require(catalog.save(temp/"buildings-v6"/(r.id+".json"),saved) && runtime.bind(world.level,temp),"load saved room");
     require(std::any_of(runtime.states().begin(),runtime.states().end(),[&](const auto& s) {
         return s.room.id==r.id && s.room.courses==expectedGrid && sameLayout(s.layout,saved.layout);
     }),"saved switch ignored");
@@ -754,6 +1216,30 @@ int main(int argc,char** argv)
         RoomActor::Claim sleep{&preview,&bed,&catalog.furniture.at("bed")};
         require(std::abs(std::remainder(seats.restPose(sleep,1).angle-r.yaw-270,360.f))<.001f,"head away from pillow");
     }
+    auto* animation=world.player->getObject().lock()->tryGetComponent(AnimationComponent);
+    for (const auto& [type,def]:catalog.furniture)
+    {
+        if (def.action!="sit" && def.action!="sleep") continue;
+        Piece item{"rest",type,"",0,5,90};
+        RoomActor::Claim rest{&preview,&item,&def};
+        for (float height:{.84f,1.f,1.1f})
+        {
+            animation->poseGesture(seats.restClip(rest,height),.25f);
+            const auto root=roomLocal(r,seats.restPose(rest,height));
+            const auto* bones=animation->getSkeleton().getBones();
+            const auto head=bones[2]._getDerivedPosition();
+            const auto foot=bones[7]._getDerivedPosition();
+            if (def.action=="sleep")
+            {
+                const auto face=bones[2]._getDerivedOrientation()*Vector3::NEGATIVE_UNIT_Y;
+                require(face.z>.94f && std::abs(root.x+(head.y+.16f)*height-.75f)<.07f &&
+                        std::abs(root.x+foot.y*height)<1.f && std::abs(head.z-.9f)<.04f,"bed alignment: "+type);
+            }
+            else require(head.z>1.4f && foot.y<-.33f && root.z+height*(foot.z-.1f)>-.002f &&
+                         root.z+height*(foot.z-.1f)<.21f,"seat contact: "+type);
+        }
+    }
+    animation->resetPlayback();
     seats.release(1);
     require(!seats.seatBusy(r.id,"seat"),"resident did not release seat");
     require(runtime.bind(world.level,{},&preview),"draft preview");
@@ -812,22 +1298,94 @@ int main(int argc,char** argv)
     edit(GLFW_KEY_E);
     require(seatObject() && seatObject()->tryGetComponent(RigidBodyComponent)->getBodyID()!=UINT32_MAX,"dropped chair lost collision");
     edit(GLFW_KEY_X);require(!seatObject(),"stored chair still visible");
-    edit(GLFW_KEY_ESCAPE);require(seatObject() && active().layout.pieces[1].y==6,"cancel lost original chair");
+    edit(GLFW_KEY_ESCAPE);require(runtime.actionsOpen() && !seatObject(),"dirty furniture exit skipped confirmation");
+    edit(GLFW_KEY_DOWN);edit(GLFW_KEY_E);
+    require(!runtime.modal() && seatObject() && active().layout.pieces[1].y==6,"cancel lost original chair");
     place(r,x,4.75f,180);edit(GLFW_KEY_I);edit(GLFW_KEY_I);edit(GLFW_KEY_E);
     edit(GLFW_KEY_1);place(r,x,-1,180);require(!runtime.modal() && seatObject(),"leaving room leaked hand");
     ImGui::DestroyContext();
+    world.ctx.m_audio_system=std::make_shared<AudioSystem>(AudioSystem::Output::Offline);
+    auto& sounds=*world.ctx.m_audio_system;
+    auto checkSound=[&](const std::string& name) {
+        std::vector<float> samples(2*19200);
+        require(sounds.mix(samples.data(),19200) && *std::max_element(samples.begin(),samples.end())>.03f,"inaudible: "+name);
+        sounds.stopAll();
+    };
+    for (const auto& [type,def]:catalog.furniture)
+    {
+        if (def.action!="store" && def.action!="open") continue;
+        preview.layout.pieces={{"box",type,"",x,6,90}};
+        preview.layout.stock={{"cup",1}};
+        require(runtime.bind(world.level,{},&preview),"storage preview: "+type);
+        runtime.attach(demo);
+        place(r,x,5.1f,180);
+        MeshComponent* mesh=nullptr;
+        for (const auto& [_,o]:world.level->getAllGObjects())
+            if (o->getName()==r.id+":box") mesh=o->tryGetComponent(MeshComponent);
+        require(mesh && runtime.key(GLFW_KEY_E) && runtime.modal(),"opening: "+type);
+        const bool doors=type.rfind("cabinet",0)==0;
+        auto angle=[&]{return mesh->partMatrix(1)[doors?0:2][doors?0:2];};
+        runtime.tick(.12f);
+        const float mid=angle();
+        require(mid>0 && mid<1 && sounds.soundCount()==1,"opening motion/audio: "+type);
+        require(runtime.key(GLFW_KEY_E) && active().layout.pieces.front().contents.at("cup")==1,"deposit: "+type);
+        runtime.tick(.3f);
+        require(angle()<0 && ( !doors || mesh->partMatrix(2)[1][0]>.9f) && sounds.soundCount()==1,"storage refresh: "+type);
+        checkSound(type+" open");
+        require(runtime.key(GLFW_KEY_ESCAPE) && sounds.soundCount()==1,"closing audio: "+type);
+        checkSound(type+" close");
+        runtime.tick(.12f);
+        require(angle()>0 && angle()<mid,"closing motion: "+type);
+        require(runtime.key(GLFW_KEY_E) && runtime.modal(),"reopen: "+type);
+        runtime.tick(.15f);
+        require(angle()<0 && runtime.key(GLFW_KEY_ESCAPE),"reverse closing: "+type);
+        runtime.tick(.4f);
+        require(angle()==1 && !runtime.modal(),"closed: "+type);
+        sounds.stopAll();
+    }
+    preview.layout.stock.clear();
     preview.layout.pieces={{"bed","bed","",x,6}};
     require(runtime.bind(world.level,{},&preview),"bed preview");
     runtime.attach(demo);
     place(r,x,4.6f,180);
     const auto beforeSleep=world.player->getPosition();
+    auto* bodyPose=world.player->getObject().lock()->tryGetComponent(TransformComponent);
+    const auto beforeRotation=bodyPose->getRotation();
     require(runtime.key(GLFW_KEY_E) && demo.seatBusy(r.id,"bed"),"lie down");
+    bodyPose->setRotation(Quaternion(Radian(.4f),Vector3::UNIT_Z));bodyPose->tick(0);
     runtime.tick(.016f);
+    const auto headAxis=bodyPose->getRotation()*Vector3::UNIT_Y;
+    const auto pillow=worldPose(r,{x,5.25f,0,0});
+    const auto bedCenter=worldPose(r,{x,6,0,0});
+    require(headAxis.x*(pillow.x-bedCenter.x)+headAxis.y*(pillow.y-bedCenter.y)>.74f,"sleep orientation drift");
     const float scale=world.player->getObject().lock()->tryGetComponent(MeshComponent)->skinHeightScale();
     require(std::abs(world.player->getPosition().z+.77f*scale-r.z-catalog.furniture.at("bed").seat)<.001f,"hips off mattress");
     require(runtime.key(GLFW_KEY_ESCAPE) && !demo.seatBusy(r.id,"bed") &&
-            (world.player->getPosition()-beforeSleep).length()<.001f,"leave bed");
+            bodyPose->getRotation()==beforeRotation && (world.player->getPosition()-beforeSleep).length()<.001f,"leave bed");
     runtime.detach();
+    if (!market)
+    {
+        const auto& lot=*std::find_if(catalog.rooms.begin(),catalog.rooms.end(),[](const Room& room){return room.plot && room.scene=="street";});
+        RoomState decorated{lot,catalog.layout(lot)};
+        Piece wall{"painted","build_wall_4","",0,5.125f};
+        wall.finish="W  W  W  W  ";
+        Piece window{"glazing",windowType(4,4),"",0,5.125f};
+        window.sill=3;
+        decorated.layout.pieces.push_back(wall);
+        decorated.layout.pieces.push_back(window);
+        require(runtime.bind(world.level,{},&decorated),"painted window preview");
+        int strips=0;
+        for (const auto& [_,o]:world.level->getAllGObjects()) if (o->getName().rfind(lot.id+":finish:",0)==0)
+        {
+            auto* t=o->tryGetComponent(TransformComponent);
+            const float z=t->getPosition().z-lot.z,h=t->getScale().z;
+            require(t->getScale().x==1 && (z+h/2<=.751f || z-h/2>=1.749f),"finish covered glass");
+            ++strips;
+        }
+        require(strips==2,"missing sill or lintel finish");
+        runtime.detach();
+        require(world.level->getAllGObjects().size()==initial,"leaked finish objects");
+    }
     fs::remove_all(temp);
     std::cout<<buildings.size()<<" buildings: room data, runtime, actor and UI passed\n";
 }

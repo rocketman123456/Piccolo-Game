@@ -54,6 +54,7 @@ namespace Piccolo
         void                     tick(float delta_time);
         void                     setAlternateLayer(bool alternate) { m_alternate = alternate; }
         bool                     isAlternateLayer() const { return m_alternate; }
+        InteractionSystem&       interactions() { return m_interactions; }
         const InteractionSystem& interactions() const { return m_interactions; }
         void requestPassage(const InteractionView& actor) { m_interactions.requestPassage(actor, m_alternate); }
         bool restoreDoors(const Json& doors, std::string& error) { return m_interactions.restoreDoors(doors, error); }

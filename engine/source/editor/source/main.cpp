@@ -8,6 +8,7 @@
 
 #ifdef PICCOLO_GAME_RUNTIME
 #include "editor_project.h"
+#include "management_feature.h"
 #endif
 
 int main(int argc, char** argv)
@@ -32,7 +33,7 @@ int main(int argc, char** argv)
         return 1;
     }
     const bool test_project = smoke && argc == 4 && std::string(argv[2]) == "--switch-project";
-    engine.startEngine(config.generic_string(), test_switch || test_project);
+    engine.startEngine(config.generic_string(), smoke);
     const int ui_arg = smoke ? 2 : 1;
     const bool open_ui = (argc == ui_arg + 1 || argc == ui_arg + 2) && std::string(argv[ui_arg]) == "--ui";
     std::string tool = open_ui ? "ui" : "";
@@ -43,6 +44,7 @@ int main(int argc, char** argv)
     editor.initialize(&engine, smoke, test_project ? std::string("project:") + argv[3] : test_switch ? argv[3] : "", tool,
                       tool == "building" ? "rooms" : open_ui && argc == ui_arg + 2 ? argv[ui_arg + 1] : "");
 #ifdef PICCOLO_GAME_RUNTIME
+    Narusaka::registerManagementFeature();
     Piccolo::EditorProject project(engine, editor);
 #endif
     engine.initialize();

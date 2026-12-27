@@ -35,8 +35,11 @@ namespace Narusaka
         Json::object names;
         for (auto& d:items)
         {
-            rows.emplace_back(Json::object{{"id",d.id},{"name",d.name},{"description",d.description},{"category",d.category},
-                {"icon",d.icon},{"crop",d.crop},{"limit",d.limit},{"price",d.price},{"grant",d.grant},{"durability",d.durability}});
+            Json::object row{{"id",d.id},{"name",d.name},{"description",d.description},{"category",d.category},
+                {"icon",d.icon},{"crop",d.crop},{"limit",d.limit},{"price",d.price},{"grant",d.grant},{"durability",d.durability}};
+            if (!d.action.empty()) row["action"]=d.action;
+            if (!d.recipe.empty()) row["recipe"]=Json::array(d.recipe.begin(),d.recipe.end());
+            rows.emplace_back(std::move(row));
             names[d.id]=d.name;
         }
         Json next(std::move(rows));

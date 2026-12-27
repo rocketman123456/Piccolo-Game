@@ -14,10 +14,18 @@
        {"type":"Text","bind":"choice","fontSize":13,"color":[50,81,71]}
       ]},
       {"type":"Panel","visible":"$tabs","layout":"horizontal","spacing":4,"children":[{"type":"Button","id":"materials","align":"center","pointerOnly":true,"onClick":"materials","bind":"materialsLabel","flex":1,"height":29,"radius":6,"background":[48,104,88],"hover":[60,131,108],"fontSize":14},{"type":"Button","id":"bag","align":"center","pointerOnly":true,"onClick":"bag","bind":"bagLabel","flex":1,"height":29,"radius":6,"background":[48,104,88],"hover":[60,131,108],"fontSize":14}]},
+      {"type":"Panel","visible":"$sizing","layout":"horizontal","spacing":4,"children":[
+       {"type":"Button","id":"smaller","align":"center","pointerOnly":true,"onClick":"smaller","text":"-","width":48,"height":26,"radius":6,"background":[67,88,84]},
+       {"type":"Text","bind":"dimensions","align":"center","flex":1,"fontSize":14,"color":[50,81,71]},
+       {"type":"Button","id":"larger","align":"center","pointerOnly":true,"onClick":"larger","text":"+","width":48,"height":26,"radius":6,"background":[48,104,88]}]},
+      {"type":"Panel","visible":"$windowSize","layout":"horizontal","spacing":4,"children":[
+       {"type":"Button","id":"shorter","align":"center","pointerOnly":true,"onClick":"shorter","text":"-","width":48,"height":26,"radius":6,"background":[67,88,84]},
+       {"type":"Text","bind":"windowHeight","align":"center","flex":1,"fontSize":14,"color":[50,81,71]},
+       {"type":"Button","id":"taller","align":"center","pointerOnly":true,"onClick":"taller","text":"+","width":48,"height":26,"radius":6,"background":[48,104,88]}]},
       {"type":"Panel","visible":"$plot","layout":"horizontal","spacing":4,"children":[
        {"type":"Button","id":"lower","align":"center","pointerOnly":true,"onClick":"lower","bind":"lowerLabel","flex":1,"height":26,"radius":6,"background":[67,88,84],"fontSize":14},
        {"type":"Button","id":"floor","align":"center","pointerOnly":true,"onClick":"floor","bind":"floorLabel","flex":1,"height":26,"radius":6,"background":[48,104,88],"fontSize":14},
-       {"type":"Button","id":"fill","align":"center","pointerOnly":true,"onClick":"fill","text":"P 铺本层","flex":1,"height":26,"radius":6,"background":[48,104,88],"fontSize":13}]},
+       {"type":"Button","id":"fill","align":"center","pointerOnly":true,"onClick":"fill","bind":"fillLabel","flex":1,"height":26,"radius":6,"background":[48,104,88],"fontSize":13}]},
       {"type":"Panel","visible":"$confirming","layout":"vertical","spacing":5,"children":[
        {"type":"Text","bind":"confirmPrompt","fontSize":14,"color":[50,81,71]},
        {"type":"Button","id":"confirm","onClick":"confirm","bind":"confirmLabel","pointerOnly":true,"height":32,"background":[130,73,56],"fontSize":15}]},
@@ -27,7 +35,7 @@
       {"type": "Button", "id": "filter", "visible":"$furniture", "align": "center", "pointerOnly": true, "onClick": "filter", "bind": "filter",
        "height": 30, "radius": 7, "background": [74,94,85], "hover": [88,110,100], "fontSize": 14},
       {"type":"Custom","id":"categories","visible":"$categories","onPress":"category","width":232,"height":30},
-      {"type":"Custom","id":"stock","visible":"$icons","onPress":"take","width":232,"height":232},
+      {"type":"Custom","id":"stock","visible":"$icons","onPress":"take","margin":[14,0,14,0],"width":"$stockSize","height":"$stockSize"},
       {"type": "List", "id": "options", "visible":"$options", "bind": "rows", "onSelect": "row", "pointerOnly": true, "spacing": 2,
        "row": {"type": "Text", "height": 28, "align": "left", "padding": [10,3,4,3],
                "background": [64,92,86], "hover": [82,114,106], "radius": 5, "fontSize": 14, "color": [240,244,238]}},
@@ -44,7 +52,7 @@
       {"type":"Button","id":"use","align":"center","pointerOnly":true,"onClick":"use","bind":"use","height":32,"radius":7,"background":[50,83,78],"hover":[62,100,92],"fontSize":15},
       {"type": "Panel", "layout": "horizontal", "spacing": 4,
        "children": [
-        {"type": "Button", "id": "rotate", "align": "center", "pointerOnly": true, "onClick": "rotate", "bind":"rotateLabel", "flex": 1,
+        {"type": "Button", "id": "rotate", "visible":"$canRotate", "align": "center", "pointerOnly": true, "onClick": "rotate", "bind":"rotateLabel", "flex": 1,
          "height": 26, "radius": 6, "background": [67,88,84], "hover": [80,104,99], "fontSize": 13},
         {"type": "Button", "id": "store", "align": "center", "pointerOnly": true, "onClick": "store", "bind":"storeLabel", "flex": 1,
          "height": 26, "radius": 6, "background": [67,88,84], "hover": [80,104,99], "fontSize": 13},
@@ -60,7 +68,7 @@
         {"type": "Button", "id": "cancel", "align": "center", "pointerOnly": true, "onClick": "exit", "bind":"cancelLabel", "flex": 1,
          "height": 32, "radius": 7, "background": [88,99,95], "hover": [102,114,109], "fontSize": 14}
        ]}]},
-      {"type":"Button","visible":"$browsing","id":"exit","align":"center","pointerOnly":true,"onClick":"exit","text":"Esc  返回布置","height":30,"radius":7,"background":[88,99,95],"hover":[102,114,109],"fontSize":14}
+      {"type":"Button","visible":"$browsing","id":"exit","align":"center","pointerOnly":true,"onClick":"exit","bind":"exitLabel","height":30,"radius":7,"background":[88,99,95],"hover":[102,114,109],"fontSize":14}
      ]},
     {"type": "Panel", "id": "tips", "anchor": "bottom-left", "x": 12, "y": -10, "width": 600,
      "background": [15,26,31,206], "radius": 10, "shadow": [10,16,20,110],

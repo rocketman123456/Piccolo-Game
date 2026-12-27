@@ -69,11 +69,8 @@ static void checkCollisionOverlay(Narusaka::Tests::TestWorld& world)
     using Mode = RenderDebugConfig::Collisions;
     auto& config = world.ctx.m_render_debug_config;
     config = std::make_shared<RenderDebugConfig>();
-    auto cycle = [&] {
-        for (int action : {GLFW_PRESS, GLFW_REPEAT, GLFW_RELEASE})
-            world.ctx.m_input_system->onKey(GLFW_KEY_F7, 0, action, 0);
-        return config->collisions;
-    };
+    world.ctx.m_input_system->onKey(GLFW_KEY_F7,0,GLFW_PRESS,0);
+    if (config->collisions!=Mode::Off) throw std::runtime_error("Gameplay enabled debug collisions");
     Narusaka::StreetDemo demo(*world.level, world.level->getStoryUrl(), 1996);
     std::vector<CollisionDebugShape> shapes;
     world.scene->collectDebugShapes(shapes);
@@ -84,7 +81,7 @@ static void checkCollisionOverlay(Narusaka::Tests::TestWorld& world)
     std::vector<DebugDrawVertex> vertices;
     for (Mode mode : {Mode::Wireframe, Mode::Solid, Mode::PhysicsOnly})
     {
-        if (cycle() != mode) throw std::runtime_error("Collision toggle did not advance once per press");
+        config->collisions=mode;
         debugger.drawCollisions(*world.level, group, mode);
         group.removeDeadPrimitives(.016f);
         DebugDrawGroup frame;
@@ -108,7 +105,7 @@ static void checkCollisionOverlay(Narusaka::Tests::TestWorld& world)
             std::abs(player.getMaxCorner().z - 2.f) > .001f)
             throw std::runtime_error("Collision view lost scene, residents or player capsule");
     }
-    if (cycle() != Mode::Off) throw std::runtime_error("Cannot disable collision view");
+    config->collisions=Mode::Off;
 }
 
 int main(int argc, char** argv)

@@ -14,7 +14,11 @@ namespace Piccolo
     void InteractionSystem::add(const ProximityRes& config, std::shared_ptr<GObject> target)
     {
         const size_t index = m_triggers.size();
-        m_triggers.push_back({config, target});
+        auto id = config.m_id;
+        if (id.empty()) id = config.m_target + ":" + Json(Json::array{config.m_center.x,config.m_center.y,config.m_center.z}).dump();
+        while (std::any_of(m_triggers.begin(),m_triggers.end(),[&](const Trigger& t){return t.id==id;}))
+            id += "#" + std::to_string(index);
+        m_triggers.push_back({config, target, std::move(id)});
         if (!target)
             return;
         auto* door      = target->tryGetComponent(DoorComponent);
@@ -43,6 +47,7 @@ namespace Piccolo
     void InteractionSystem::resetDoors()
     {
         ++m_session;
+        m_selected = SIZE_MAX;
         for (auto& binding : m_doors)
         {
             binding.requested = SIZE_MAX;
@@ -123,6 +128,7 @@ namespace Piccolo
         if (!decodeDoors(doors, error, &drivers))
             return false;
         beginFrame();
+        m_selected = SIZE_MAX;
         for (size_t i = 0; i < m_doors.size(); ++i)
         {
             m_doors[i].requested = SIZE_MAX;
@@ -204,35 +210,68 @@ namespace Piccolo
             }
     }
 
+    bool InteractionSystem::selectTarget(std::string_view id)
+    {
+        size_t selected = SIZE_MAX;
+        if (!id.empty())
+        {
+            const auto it = std::find_if(m_targets.begin(),m_targets.end(),[&](size_t i){return targetId(i)==id;});
+            if (it==m_targets.end()) return false;
+            selected = *it;
+        }
+        m_selected = selected;
+        const auto focus = selected==SIZE_MAX ? m_nearest : selected;
+        if (focus!=m_focus) { m_focus=focus; updatePrompt(); }
+        return true;
+    }
+
+    void InteractionSystem::updatePrompt()
+    {
+        if (m_focus==SIZE_MAX) { m_prompt.clear(); return; }
+        const auto& trigger=m_triggers[m_focus];
+        const auto& config=trigger.config;
+        const auto& text=m_alternate && !config.m_alternate_prompt.empty()?config.m_alternate_prompt:config.m_prompt;
+        if (config.m_target.empty()) { m_prompt=text; return; }
+        auto target=trigger.target.lock();
+        auto* door=target?target->tryGetComponent(DoorComponent):nullptr;
+        m_prompt=door && door->blocked()?config.m_blocked_prompt:"[E]  "+(door && door->open()?config.m_reverse_prompt:text);
+    }
+
     void InteractionSystem::tick(const InteractionView& player, bool pressed, float dt, bool alternate)
     {
-        Trigger* nearest = nullptr;
-        float    best    = std::numeric_limits<float>::max();
-        for (auto& trigger : m_triggers)
+        m_targets.clear();
+        m_alternate=alternate;
+        m_nearest=SIZE_MAX;
+        float best=std::numeric_limits<float>::max();
+        for (size_t i=0;i<m_triggers.size();++i)
         {
-            const auto& config   = trigger.config;
-            const float distance = (player.foot - config.m_center).squaredLength();
-            if (distance < best && distance <= config.m_radius * config.m_radius && trigger.reachable(player, alternate))
-            {
-                nearest = &trigger;
-                best    = distance;
-            }
+            const auto& trigger=m_triggers[i];
+            const auto& config=trigger.config;
+            const float distance=(player.foot-config.m_center).squaredLength();
+            if (distance>config.m_radius*config.m_radius || !trigger.reachable(player,alternate)) continue;
+            m_targets.push_back(i);
+            if (distance<best) { m_nearest=i; best=distance; }
         }
-        const auto prompt = [alternate](const ProximityRes& config) -> const std::string& {
-            return alternate && !config.m_alternate_prompt.empty() ? config.m_alternate_prompt : config.m_prompt;
-        };
+        if (m_selected!=SIZE_MAX && std::find(m_targets.begin(),m_targets.end(),m_selected)==m_targets.end())
+        {
+            // Never redirect a press intended for a target that just left reach.
+            pressed=false;
+            m_selected=SIZE_MAX;
+        }
+        m_focus=m_selected==SIZE_MAX?m_nearest:m_selected;
+        auto* nearest=m_focus==SIZE_MAX?nullptr:&m_triggers[m_focus];
+        if (!nearest || nearest->config.m_target.empty()) updatePrompt();
         if (nearest)
         {
             const auto& config = nearest->config;
             if (config.m_target.empty())
             {
-                m_prompt = prompt(config);
                 if (pressed)
                     m_events.push_back({InteractionEvent::Kind::Inspect, m_prompt, config.m_id});
             }
             else if (auto target = nearest->target.lock(); target && !target->tryGetComponent(DoorComponent))
             {
-                m_prompt = "[E]  " + prompt(config);
+                updatePrompt();
                 if (auto* script = target->tryGetComponent(LuaComponent); pressed && script)
                 {
                     script->interact(config.m_id, false);
@@ -291,12 +330,7 @@ namespace Piccolo
                 if (auto* script = target->tryGetComponent(LuaComponent))
                     script->doorMotion(door->open());
             }
-            if (focused)
-            {
-                const auto& config = nearest->config;
-                m_prompt = door->blocked() ? config.m_blocked_prompt :
-                                             "[E]  " + (door->open() ? config.m_reverse_prompt : prompt(config));
-            }
+            if (focused) updatePrompt();
         }
     }
 } // namespace Piccolo

@@ -231,13 +231,14 @@ namespace Narusaka
         auto* anim = object->tryGetComponent(AnimationComponent);
         auto* pose = object->tryGetComponent(TransformComponent);
         if (!anim || !pose) return;
-        const auto world=m_seats.restPose(*resident.seat,object->tryGetComponent(MeshComponent)->skinHeightScale());
+        const float scale=object->tryGetComponent(MeshComponent)->skinHeightScale();
+        const auto world=m_seats.restPose(*resident.seat,scale);
         const Vector3 rest {world.x,world.y,world.z};
         pose->setPosition(rest);
         pose->setRotation(Quaternion(Radian(world.angle * .01745329252f), Vector3::UNIT_Z));
         pose->tick(0);
         anim->setLocomotionRatio(0);
-        anim->poseGesture(m_seats.restClip(*resident.seat),std::fmod(resident.seatTime*.25f,1.f));
+        anim->poseGesture(m_seats.restClip(*resident.seat,scale),std::fmod(resident.seatTime*.25f,1.f));
         resident.posing = true;
         if (auto scene = m_scene.lock())
             scene->moveResident(resident.body, walker(resident).collisionShape(), rest);
@@ -273,7 +274,7 @@ namespace Narusaka
         m_positions.clear();
         m_chat=nullptr;
         m_next_chat=0;
-        m_nearby.clear();
+        m_candidates={};
         m_lineText.clear();
         syncBodies();
         return true;
@@ -358,7 +359,7 @@ namespace Narusaka
         syncBodies();
         m_lineText.clear();
         for (auto& person : m_people) {person.path.clear(); person.route.clear();}
-        m_nearby.clear();
+        m_candidates={};
         m_choice = nextChoice(-1, 1);
         m_scroll = 0;
     }
@@ -448,7 +449,7 @@ namespace Narusaka
         if (action == Action::None || action == Action::Skip) return;
         if (!talking())
         {
-            if (action != Action::Talk || !m_story.talk(m_nearby)) return;
+            if (action != Action::Talk || !m_story.talk(nearby())) return;
         }
         else if (action == Action::Previous || action == Action::Next)
         {
@@ -475,6 +476,40 @@ namespace Narusaka
     {
         const auto& stops = m_story.definition()["navigation"].array_items();
         m_destination = (m_destination + 1) % (stops.size() + 1);
+    }
+
+    void NearbyTargets::add(const std::string& id,const Vector3& point,bool closer)
+    {
+        if (closer) nearest=entries.size();
+        entries.emplace_back(id,point);
+    }
+
+    bool NearbyTargets::selectTarget(std::string_view id)
+    {
+        if (id.empty()) { selected.clear(); focus=nearest; return true; }
+        const auto it=std::find_if(entries.begin(),entries.end(),[&](const Entry& entry){return entry.first==id;});
+        if (it==entries.end()) return false;
+        focus=size_t(it-entries.begin());
+        if (selected!=id) selected=id;
+        return true;
+    }
+
+    bool NearbyTargets::finish()
+    {
+        if (selectTarget(selected)) return true;
+        selectTarget({});
+        return false;
+    }
+
+    const std::string& NearbyTargets::id() const
+    {
+        static const std::string empty;
+        return entries.empty()?empty:entries[focus].first;
+    }
+
+    const Vector3& NearbyTargets::position() const
+    {
+        return entries.empty()?Vector3::ZERO:entries[focus].second;
     }
 
     void StreetDemo::tick(Level& level, float dt, Action action)
@@ -549,7 +584,7 @@ namespace Narusaka
         positions.push_back(hero);
         m_radii.clear();
         m_radii.push_back(.3f);
-        m_nearby.clear();
+        m_candidates.begin();
         const InteractionView view {hero, player->getRotation() * Vector3::NEGATIVE_UNIT_Y, scene.get()};
         float nearest_squared = 2.35f * 2.35f;
         for (auto& resident : m_people)
@@ -568,12 +603,13 @@ namespace Narusaka
             positions.push_back(p);
             m_radii.push_back(resident.radius);
             const float squared = (p - hero).squaredLength();
-            if (squared < nearest_squared && m_story.canTalk(object->getName()) && view.canReach(p, resident.body))
+            if (squared < 2.35f*2.35f && m_story.canTalk(object->getName()) && view.canReach(p, resident.body))
             {
-                nearest_squared = squared;
-                m_nearby = object->getName();
+                m_candidates.add(object->getName(),p,squared<nearest_squared);
+                nearest_squared=std::min(nearest_squared,squared);
             }
         }
+        if (!m_candidates.finish() && !talking() && action==Action::Talk) action=Action::None;
         if (!m_story.timeline().active()) respond(action);
         updateChatter(dt, view.forward);
         if (m_story.timeline().active())
@@ -619,7 +655,7 @@ namespace Narusaka
                 resident.posing=false;
                 if (resident.seat) releaseSeat(resident);
             }
-            if (name == m_story.speaker() || (!m_chat && state["wait_nearby"].bool_value() && name == target && name == m_nearby))
+            if (name == m_story.speaker() || (!m_chat && state["wait_nearby"].bool_value() && name == target && name == nearby()))
             {
                 face(hero - p, p);
                 continue;
@@ -756,7 +792,7 @@ namespace Narusaka
                 if (path.empty()) arrive();
             }
         }
-        if (!stops.empty()) m_map.navigate(hero, *scene, m_walker);
+        if (!stops.empty()) m_map.navigate(hero, *scene, m_walker,m_seats);
     }
 } // namespace Narusaka
 

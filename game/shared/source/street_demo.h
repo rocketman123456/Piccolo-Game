@@ -30,6 +30,23 @@ namespace Narusaka
         static StreetSettings fromLevel(const Piccolo::Level& level);
     };
 
+    class NearbyTargets
+    {
+    public:
+        using Entry=std::pair<std::string,Piccolo::Vector3>;
+        const std::vector<Entry>& targets() const { return entries; }
+        bool selectTarget(std::string_view id);
+        void begin() { entries.clear(); nearest=focus=0; }
+        void add(const std::string& id,const Piccolo::Vector3& point,bool closer);
+        bool finish();
+        const std::string& id() const;
+        const Piccolo::Vector3& position() const;
+    private:
+        std::vector<Entry> entries;
+        std::string selected;
+        size_t nearest=0,focus=0;
+    };
+
     class StreetDemo
     {
     public:
@@ -71,7 +88,10 @@ namespace Narusaka
         void holdCamera() const;
         void stopWalkers();
         void scroll(int direction);
-        const std::string& nearby() const { return m_nearby; }
+        const std::string& nearby() const { return m_candidates.id(); }
+        const Piccolo::Vector3& nearbyPosition() const { return m_candidates.position(); }
+        const auto& targets() const { return m_candidates.targets(); }
+        bool selectTarget(std::string_view id) { return m_candidates.selectTarget(id); }
         const std::string& residentLine() const { return m_lineText; }
         bool reload(const Piccolo::Level& level, Json definition, std::string& error);
 
@@ -81,12 +101,20 @@ namespace Narusaka
             endPlayerPose();
             for (auto& resident : m_people) releaseSeat(resident);
             m_seats.setRooms(catalog, rooms);
+            invalidateRoutes();
         }
         bool seatBusy(const std::string& room, const std::string& piece) const
         {
             return m_seats.seatBusy(room, piece);
         }
-        void refreshRoom(const RoomState& state) { m_seats.refresh(state); }
+        void refreshRoom(const RoomState& state)
+        {
+            for (auto& resident:m_people)
+                if (resident.seat && resident.seat->state==&state) releaseSeat(resident);
+            m_seats.refresh(state);
+            invalidateRoutes();
+        }
+        const RoomNavigation* interior(Piccolo::Vector3 p) const {return m_seats.interior(p);}
         bool beginPlayerPose(const std::shared_ptr<Piccolo::Level>& level,const RoomState& state,const Piece& piece)
         { return level && m_seats.beginPlayerPose(level,state,piece); }
         void endPlayerPose() { m_seats.endPlayerPose(); }
@@ -159,13 +187,19 @@ namespace Narusaka
         std::vector<Piccolo::PhysicsHitInfo> m_hits;
         RoomActor                     m_seats;
         StreetMap                    m_map;
+        void invalidateRoutes()
+        {
+            m_map.invalidate();
+            for (auto& resident:m_people) {resident.route.clear(); resident.path.clear();}
+        }
         size_t                       m_destination {};
         std::string                  m_observation;
         float                        m_readTime {};
         std::shared_ptr<Piccolo::StoryRuntime> m_state = std::make_shared<Piccolo::StoryRuntime>();
         Piccolo::StoryRuntime&       m_story {*m_state};
         Piccolo::StoryStage          m_stage;
-        std::string                  m_nearby, m_error;
+        NearbyTargets m_candidates;
+        std::string m_error;
         int                          m_choice {-1};
         mutable Json m_choiceSource,m_choiceRows;
         mutable int m_choiceIndex=-2;

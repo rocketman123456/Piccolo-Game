@@ -1,6 +1,6 @@
 #include "farm.h"
 #include "runtime/function/story/story.h"
-#include "runtime/function/render/window_system.h"
+#include <GLFW/glfw3.h>
 #include <algorithm>
 
 namespace Narusaka
@@ -95,38 +95,10 @@ namespace Narusaka
 
     void Farm::transfer(int from,int to,int quantity)
     {
-        const auto execute=[&] { return to<0 ? inv.quick(from,storage,selling) : inv.move(from,to,quantity); };
-        if (!storage || (to>=0 && (from<Inventory::maximum)==(to<Inventory::maximum)))
-        {
-            if (!execute()) return message(selling ? "请检查售价、数量和预留格" : "没有可用格子");
-            if (!selling) sync();
-            else if (to>=72) tradeRow=to-72;
-            else if (selling && to<0)
-                for (int i=0;i<4;++i) if (inv.tray[i].slot==from) tradeRow=i;
-            return;
-        }
-        const auto slots=inv.slots;
-        const auto chest=inv.chest;
-        if (!execute()) return message("无法转移 · 请检查剩余空间");
-        // A swap can affect two different item totals, while a quick move can span several stacks.
-        Json::object changes;
-        auto account=[&](Stack stack,int sign) {
-            if (stack.item==Empty) return;
-            auto& value=changes[inv.defs[stack.item].id];
-            value=value.int_value()+sign*stack.quantity;
-        };
-        for (int i=0;i<inv.capacity;++i)
-        {
-            if (slots[i].item==inv.slots[i].item && slots[i].quantity==inv.slots[i].quantity) continue;
-            account(slots[i],-1);
-            account(inv.slots[i],1);
-        }
-        if (!changes.empty() && !state->exchange(changes))
-        {
-            inv.slots=slots;
-            inv.chest=chest;
-            message("无法转移，物品已保留");
-        }
+        if (!inv.transfer(from,to,quantity,storage,selling,*state)) return message(selling ? "请检查售价、数量和预留格" : "无法转移，物品已保留");
+        if (!selling) sync();
+        else if (to>=Inventory::sale) tradeRow=to-Inventory::sale;
+        else if (to<0) for (int i=0;i<int(inv.tray.size());++i) if (inv.tray[i].slot==from) tradeRow=i;
     }
 
     void Farm::sell()
@@ -138,26 +110,10 @@ namespace Narusaka
         message("已售出  +"+std::to_string(amount)+" 元");
     }
 
-    bool Farm::craft(Item output,Item a,Item b)
+    bool Farm::craft(Item output)
     {
-        const int first=findSlot(inv,a),second=findSlot(inv,b);
-        if (first<0 || second<0)
-        {
-            message(std::string("需要 ")+label(a)+" ×1 + "+label(b)+" ×1");
-            return false;
-        }
-        const auto slots=inv.slots;
-        inv.remove(first,1);
-        inv.remove(second,1);
-        const auto& def=inv.defs[output];
-        if (!inv.add({output,1,0,def.durability}) ||
-            !state->exchange({{inv.defs[a].id,-1},{inv.defs[b].id,-1},{def.id,1}}))
-        {
-            inv.slots=slots;
-            message("制作失败 · 请检查背包空间");
-            return false;
-        }
-        message("制成了"+def.name);
+        if (!inv.craft(output,*state)) { message("制作失败 · 请检查材料和背包空间"); return false; }
+        message("制成了"+inv.defs[output].name);
         return true;
     }
 
@@ -171,40 +127,86 @@ namespace Narusaka
         message("喝下蔬菜汤 · 下三次播种品质提升");
     }
 
-    void Farm::menu(int key)
+    void Farm::openActions()
     {
-        if (key>=GLFW_KEY_1 && key<=GLFW_KEY_8)
+        listOpen=true;
+        listRow=0;
+        menuRows.clear();
+        const auto add=[&](Act act,const char* label) { menuRows.push_back({act,label}); };
+        if (selling)
         {
-            const int belt=key-GLFW_KEY_1;
-            if (hovered>=0) move(hovered,belt,0);
-            else inv.selected=belt;
-            return;
+            if (inv.total()>0) add(Act::Sell,"出售");
+            const auto& row=inv.tray[tradeRow];
+            if (row.slot>=0 && row.quantity<inv.slots[row.slot].quantity) add(Act::TradeUp,"预留 +1");
+            if (row.quantity) add(Act::TradeDown,"预留 −1");
+            add(Act::Chest,"收起售卖箱");
         }
-        if (key==GLFW_KEY_P && inv.capacity>Inventory::page) { page=1-page; hovered=-1; return; }
-        if (selling) return;
-        switch (key)
+        else if (storage)
         {
-        case GLFW_KEY_C: storage=!storage; hovered=-1; filter=0; break;
-        case GLFW_KEY_S:
+            add(Act::Sort,"整理");
+            add(Act::Chest,"收起储物箱");
+        }
+        else
+        {
+            add(Act::Sort,"整理");
+            add(Act::Lock,inv.locked?"整理含快捷栏":"锁定快捷栏");
+            add(Act::Chest,"打开储物箱");
+            add(Act::Repair,"维修工具");
+            if (inv.capacity<Inventory::maximum) add(Act::Expand,"扩容 100 元");
+            if (inv.capacity>Inventory::page) add(Act::Page,"翻页");
+            add(Act::Filter,"筛选分类");
+            if (!energy && findSlot(inv,Soup)>=0) add(Act::Drink,"饮用蔬菜汤");
+            add(Act::Soup,"煮蔬菜汤");
+            if (inv.equipped.item!=Empty) add(Act::Apron,"卸下围裙");
+            else add(Act::Apron,findSlot(inv,Apron)>=0?"穿上围裙":"制作围裙");
+            if (hovered>=0 && inv.display(hovered).item!=Empty) add(Act::Quick,"快速转移");
+        }
+    }
+
+    void Farm::runListRow(Act act)
+    {
+        listOpen=false;
+        if (act==Act::Sort)
+        {
             inv.sort();
             message(inv.locked ? "已整理 · 快捷栏保持不变" : "已整理全部物品");
             sync();
-            break;
-        case GLFW_KEY_L: inv.locked=!inv.locked; message(inv.locked ? "快捷栏已锁定" : "整理时将包含快捷栏"); break;
-        case GLFW_KEY_U:
-            if (inv.capacity==Inventory::maximum) return message("背包已达最大容量");
-            if (!state->exchange({},-100)) return message("扩容需要 100 元");
-            inv.capacity=Inventory::maximum;
-            message("背包已扩至 48 格 · P 翻页");
-            break;
-        case GLFW_KEY_T:
+        }
+        else if (act==Act::Lock)
+        {
+            inv.locked=!inv.locked;
+            message(inv.locked ? "快捷栏已锁定" : "整理时将包含快捷栏");
+        }
+        else if (act==Act::Chest)
+        {
+            if (selling) { close(); return; }
+            storage=!storage;
+            hovered=page*Inventory::page;
+            filter=0;
+        }
+        else if (act==Act::Repair)
+        {
             for (auto& slot:inv.slots)
                 if (slot.item!=Empty) slot.durability=inv.defs[slot.item].durability;
             message("随身工具已修复");
-            break;
-        case GLFW_KEY_X: eat(hovered>=0 ? hovered : findSlot(inv,Soup)); break;
-        case GLFW_KEY_F: craft(Soup,Turnip,Carrot); break;
-        case GLFW_KEY_G:
+        }
+        else if (act==Act::Expand)
+        {
+            if (inv.capacity==Inventory::maximum) return message("背包已达最大容量");
+            if (!state->exchange({},-100)) return message("扩容需要 100 元");
+            inv.capacity=Inventory::maximum;
+            message("背包已扩至 48 格");
+        }
+        else if (act==Act::Page)
+        { page=1-page; hovered=page*Inventory::page; }
+        else if (act==Act::Filter)
+            filter=(filter+1)%7;
+        else if (act==Act::Drink)
+            eat(hovered>=0 && inv.display(hovered).item==Soup ? hovered : findSlot(inv,Soup));
+        else if (act==Act::Soup)
+            craft(Soup);
+        else if (act==Act::Apron)
+        {
             if (inv.equipped.item!=Empty)
             {
                 const auto slots=inv.slots;
@@ -220,8 +222,68 @@ namespace Narusaka
                 inv.remove(index,1);
                 message("已穿上围裙 · 播种品质提升");
             }
-            else if (craft(Apron,Wood,Stone)) message("制成围裙 · 再按 G 装备");
-            break;
+            else if (craft(Apron)) message("制成围裙 · 在背包操作中选择穿上");
         }
+        else if (act==Act::Quick)
+        {
+            if (hovered>=0 && inv.display(hovered).item!=Empty) quick(hovered);
+        }
+        else if (act==Act::Sell)
+            sell();
+        else if (act==Act::TradeUp)
+            inv.reserve(tradeRow,inv.tray[tradeRow].quantity+1);
+        else if (act==Act::TradeDown)
+            inv.reserve(tradeRow,inv.tray[tradeRow].quantity-1);
+    }
+
+    void Farm::menu(int key)
+    {
+        if (listOpen)
+        {
+            const int count=int(menuRows.size());
+            if (key>=GLFW_KEY_1 && key<GLFW_KEY_1+count) runListRow(menuRows[key-GLFW_KEY_1].act);
+            else if (key==GLFW_KEY_UP || key==GLFW_KEY_DOWN)
+                listRow=(listRow+(key==GLFW_KEY_UP?-1:1)+count)%count;
+            else if (key==GLFW_KEY_E || key==GLFW_KEY_ENTER || key==GLFW_KEY_KP_ENTER)
+                runListRow(menuRows[listRow].act);
+            else if (key==GLFW_KEY_ESCAPE || key==GLFW_KEY_Q) listOpen=false;
+            return;
+        }
+        if (key==GLFW_KEY_Q) return openActions();
+        if (key>=GLFW_KEY_1 && key<=GLFW_KEY_8)
+        {
+            const int belt=key-GLFW_KEY_1;
+            if (hovered>=0) move(hovered,belt,0);
+            else inv.selected=belt;
+            return;
+        }
+        const int first=page*Inventory::page;
+        if (key==GLFW_KEY_P && inv.capacity>Inventory::page && !selling && !storage) { page=1-page; hovered=page*Inventory::page; return; }
+        if (key==GLFW_KEY_TAB && (storage || selling))
+        {
+            hovered=hovered>=Inventory::storage?first:storage?Inventory::storage:Inventory::sale+tradeRow;
+            return;
+        }
+        if (key==GLFW_KEY_LEFT || key==GLFW_KEY_RIGHT || key==GLFW_KEY_UP || key==GLFW_KEY_DOWN)
+        {
+            if (hovered<0) hovered=first;
+            const int start=hovered>=Inventory::sale?Inventory::sale:hovered>=Inventory::storage?Inventory::storage:first;
+            const int count=start==Inventory::sale?4:Inventory::page;
+            const int step=(key==GLFW_KEY_UP || key==GLFW_KEY_DOWN)?std::min(count,Inventory::belt):1;
+            hovered=start+(hovered-start+count+((key==GLFW_KEY_UP || key==GLFW_KEY_LEFT)?-step:step))%count;
+            if (hovered>=Inventory::sale) tradeRow=hovered-Inventory::sale;
+            return;
+        }
+        if (key==GLFW_KEY_E || key==GLFW_KEY_R)
+        {
+            if (hovered<0) hovered=first;
+            if (key==GLFW_KEY_E && !storage && !selling && inv.display(hovered).item==Soup) eat(hovered);
+            else if (key==GLFW_KEY_E && !storage && !selling && hovered<Inventory::belt) inv.selected=hovered;
+            else if (inv.display(hovered).item!=Empty) quick(hovered);
+            return;
+        }
+        if (selling) return;
+        if (key==GLFW_KEY_TAB) runListRow(Act::Filter);
+        if (key==GLFW_KEY_C) runListRow(Act::Chest);
     }
 }

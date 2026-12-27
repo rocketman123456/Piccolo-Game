@@ -10,6 +10,7 @@ namespace Piccolo { class Level; class PhysicsScene; class CharacterController; 
 
 namespace Narusaka
 {
+    class RoomActor;
     class StreetMap
     {
     public:
@@ -17,7 +18,8 @@ namespace Narusaka
         void track(Piccolo::Vector3 hero, Piccolo::Vector3 facing, const std::string& trigger, bool night);
         void target(Piccolo::Vector3 p) { m_goal = Piccolo::Vector2(p.x, p.y); m_radius = 2.f; }
         void toggle() { m_overview = !m_overview; }
-        void navigate(Piccolo::Vector3 hero, Piccolo::PhysicsScene& scene, const Piccolo::CharacterController& walker);
+        void navigate(Piccolo::Vector3 hero, Piccolo::PhysicsScene& scene, const Piccolo::CharacterController& walker,const RoomActor& rooms);
+        void invalidate() {m_grid.reset();m_route.clear();}
         const auto& route() const { return m_route; }
         float remaining() const;
         bool arrived() const { return m_arrived; }
@@ -50,7 +52,7 @@ namespace Narusaka
         std::optional<Piccolo::NavigationGrid> m_grid;
         std::vector<Piccolo::Vector3> m_route;
         Piccolo::Vector3 m_origin, m_destination;
-        float m_radius {};
+        float m_radius {},m_playerZ {};
         bool m_arrived {};
         const char* m_zone {"商店街"};
         int m_floor {}, m_floors {};

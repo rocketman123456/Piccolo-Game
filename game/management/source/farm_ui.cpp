@@ -1,5 +1,7 @@
 #include "farm.h"
+#include "game_controls.h"
 #include "item_catalog.h"
+#include "icon_atlas.h"
 #include "runtime/core/base/macro.h"
 #include "runtime/resource/asset_manager/asset_manager.h"
 #include <imgui.h>
@@ -11,65 +13,11 @@ namespace Narusaka
 
     void drawItemIcon(GameCanvas& canvas, UIRect rect, const std::string& icon)
     {
-            const auto item=Item(std::find(std::begin(icons),std::end(icons),icon)-std::begin(icons));
-            const auto origin = rect.pos + rect.size * .5f;
-            const float scale = std::min(rect.size.x, rect.size.y) / 44.f;
-            const auto at = [&](float x, float y) { return origin + Vector2(x,y) * scale; };
-            const auto fill = [&](float x,float y,float w,float h,UIColor color,float radius) {
-                canvas.fill(at(x,y),at(x+w,y+h),color,radius*scale);
-            };
-            const auto dot = [&](float x,float y,float radius,UIColor color) {
-                canvas.circle(at(x,y),radius*scale,color);
-            };
-            constexpr auto paper=rgba(255,240,203), mint=rgba(151,219,184),
-                           timber=rgba(215,149,91), steel=rgba(181,210,213), orange=rgba(248,133,67);
-            if (item <= Pick)
-            {
-                fill(-2,-10,5,27,timber,2);
-                if (item == Axe) canvas.quad(at(-5,-12),at(11,-16),at(14,0),at(-5,-3),steel);
-                else if (item == Hoe) fill(-12,-13,24,10,steel,2);
-                else canvas.triangle(at(-17,-5),at(0,-16),at(17,-5),steel);
-            }
-            else if (item == Can)
-            {
-                canvas.circle(at(10,0),8*scale,steel,3*scale);
-                canvas.triangle(at(-19,-9),at(0,2),at(-7,11),steel);
-                fill(-11,-6,22,19,rgba(84,185,194),3);
-                fill(-12,-7,24,4,steel,2);
-            }
-            else if (item == Wood)
-            {
-                fill(-14,-8,27,17,timber,6);
-                dot(-10,0,8,paper);
-                dot(-10,0,4,timber);
-            }
-            else if (item == Stone) canvas.quad(at(-15,9),at(-8,-9),at(7,-13),at(16,9),steel);
-            else if (item == Apron)
-            {
-                canvas.circle(at(0,-10),6*scale,paper,2*scale);
-                canvas.quad(at(-7,-9),at(7,-9),at(15,15),at(-15,15),mint);
-                fill(-6,2,12,8,paper,2);
-            }
-            else if (item == Soup)
-            {
-                dot(0,2,13,paper);
-                fill(-16,-12,32,14,rgba(58,76,76),1);
-                fill(-15,-3,30,6,orange,3);
-                for (int i:{-6,0,6}) fill(i,-15,2,8,mint,1);
-            }
-            else
-            {
-                if (item <= CarrotSeed || (item>=TomatoSeed && item<=PumpkinSeed)) fill(-13,-15,26,31,timber,3);
-                if (item == Turnip || item == TurnipSeed) dot(0,3,9,paper);
-                else if (item==Tomato || item==TomatoSeed) dot(0,4,10,rgba(236,73,46));
-                else if (item==Corn || item==CornSeed) fill(-6,-6,12,20,rgba(255,201,63),6);
-                else if (item==Cabbage || item==CabbageSeed) { dot(0,4,11,rgba(76,158,81)); dot(2,2,8,mint); }
-                else if (item==Pumpkin || item==PumpkinSeed) { for (int x:{-6,6,0}) dot(x,4,7,x?orange:rgba(255,178,52)); }
-                else canvas.triangle(at(-9,-4),at(9,-4),at(-3,14),orange);
-                dot(-4,-8,5,mint);
-                dot(4,-9,5,rgba(157,201,76));
-            }
-        }
+        static const IconAtlas atlas(g_runtime_global_context.m_asset_manager->getFullPath("asset/item-icons.json"));
+        if (!atlas.contains(icon)) {LOG_ERROR("缺少物品缩略图 {}",icon);return;}
+        const float width=std::min(rect.size.x,rect.size.y);
+        atlas.draw(canvas,icon,rect.pos+(rect.size-Vector2(width))*.5f,width);
+    }
 
     static std::string rowId(const char* list,int i) { return std::string(list)+'.'+std::to_string(i); }
 
@@ -81,6 +29,12 @@ namespace Narusaka
         ui.on("filter",[this](int){filter=(filter+1)%7;});
         ui.on("plus",[this](int){inv.reserve(tradeRow,inv.tray[tradeRow].quantity+1);});
         ui.on("minus",[this](int){inv.reserve(tradeRow,inv.tray[tradeRow].quantity-1);});
+        ui.on("menuChoose",[this](int index){
+            if (!listOpen) return;
+            const auto& rows=menuRows;
+            if (index<0 || index>=int(rows.size())) return;
+            runListRow(rows[size_t(index)].act);
+        });
         auto bindIcons=[&](const char* list,int first,int length,bool paged=false) {
             for (int i=0;i<length;++i)
                 ui.custom(rowId(list,i)+".icon",[this,list,first,i,paged](GameCanvas& canvas,UIRect rect) {
@@ -121,7 +75,7 @@ namespace Narusaka
     void Farm::draw(float x,float y,float w,float h)
     {
         if (w<=0 || h<=0) return;
-        const float scale=std::min({1.f,w/712.f,h/(storage?640.f:520.f)});
+        const float scale=Controls::inventoryScale(w,h)*Controls::inventoryZoom;
         const auto cursor=ImGui::GetMousePos();
         const Vector2 mouse(cursor.x,cursor.y);
         auto rect=[&](int i) {
@@ -161,31 +115,64 @@ namespace Narusaka
             ui.set("wallet",(bag?"余额  ":"")+std::to_string(displayedMoney)+" 元");
         }
         ui.set("hasNotice",!notice.empty());
-        ui.set("notice",notice);
+        ui.set("notice",Controls::hints(notice));
+        if (bag && Controls::usingPad() && hovered<0) hovered=page*Inventory::page;
         rows(slotRows,"slots",page*24,bag?24:8);
         if (!bag)
         {
             drawTarget(x,y,w,h);
-            ui.set("hint",interactionHint.empty()?hint:interactionHint);
+            ui.set("bagLabel",Text::get("farm.bag"));
+            ui.set("hint",interactionHint.empty()?Controls::hints(hint):interactionHint);
             ui.draw({x,y},{w,h},false,scale);
             return;
         }
+        ui.set("inventoryVisible",!listOpen);
         ui.set("backpackOpen",!selling && !storage);
         ui.set("saleOpen",selling);
         ui.set("storage",storage);
         ui.set("panelOffset",0);
         ui.set("panelHeight",storage?624:480);
         ui.set("gridY",storage?344:selling?208:144);
-        ui.set("title",selling?"神社售卖箱":storage?"储物箱":"随身背包");
+        ui.set("title",Text::get(selling?"farm.sale":storage?"farm.chest":"farm.title"));
         ui.set("filterName",filter?categoryNames[filter-1]:"全部分类");
-        ui.set("page",std::string("背包  ")+std::to_string(page+1)+" / "+std::to_string(inv.capacity/24)+(inv.capacity>24?"  P 翻页":""));
-        ui.set("actions",std::string("S 整理   L 快捷栏")+(inv.locked?"已锁":"可整理")+"   C 储物   T 维修   "+(inv.capacity==24?"U 扩容 100 元":"已扩容 48 格"));
-        ui.set("craft",std::string("G 围裙 · ")+(inv.equipped.item==Empty?"未装备":"已装备")+"    F 煮汤    X 饮用    料理剩余 "+std::to_string(energy)+" 次");
-        if (storage) rows(chestRows,"chest",48,24);
+        ui.set("closeLabel",Text::get("farm.close"));
+        ui.set("page",std::string("背包  ")+std::to_string(page+1)+" / "+std::to_string(inv.capacity/24));
+        if (storage)
+        {
+            ui.set("storageKeys",Text::get("farm.storage"));
+            rows(chestRows,"chest",48,24);
+        }
+        else if (!selling)
+        {
+            ui.set("actions",Text::get("farm.actions",{{"state",Text::lookup(inv.locked?"farm.locked":"farm.unlocked")},
+                {"upgrade",Text::get(inv.capacity==24?"farm.upgrade":"farm.expanded")}}));
+            ui.set("craft",Text::get("farm.craft",{{"apron",Text::lookup(inv.equipped.item==Empty?"farm.off":"farm.on")},
+                {"count",std::to_string(energy)}}));
+        }
+        const bool menuWasOpen=listOpen;
+        ui.set("menuOpen",listOpen);
+        if (listOpen)
+        {
+            const auto& menu=menuRows;
+            if (listRow>=int(menu.size())) listRow=0;
+            ui.set("menuTitle",selling?"售卖操作":storage?"储物操作":"背包操作");
+            ui.set("menuHelp",Controls::hints("[vertical] 选择   [confirm] 确认   [cancel] 关闭"));
+            Json::array entries;
+            entries.reserve(menu.size());
+            for (size_t i=0;i<menu.size();++i)
+            {
+                const bool active=int(i)==listRow;
+                entries.emplace_back(Json::object{{"text",menu[i].label},
+                    {"background",active?Json::array{39,98,83}:Json::array{58,76,76}}});
+            }
+            ui.set("menuRows",std::move(entries));
+            ui.set("menuHeight",88+34*int(menu.size()));
+        }
         ui.set("sellActive",selling && inv.total()>0);
         if (selling)
         {
             rows(trayRows,"tray",72,4);
+            ui.set("sellLabel",Text::get("farm.sell"));
             ui.set("total","合计  "+std::to_string(inv.total())+" 元");
             ui.set("quantity","预留  "+std::to_string(inv.tray[tradeRow].quantity));
         }
@@ -200,7 +187,10 @@ namespace Narusaka
             if (!selling && !storage) ui.set("description",d.description);
         }
         else ui.set("description","左拖移动   右拖单个   Shift + 右拖半组   Shift + 左键快移   双击归集");
-        ui.set("detail",detail.empty()?(selling?"点击预留格调整数量，拖回撤销，关闭不扣货":storage?"Shift + 左键快速存取，C 收起储物箱":"悬停查看详情  ·  数字键移至快捷栏"):detail);
+        if (Controls::usingPad() && !storage && !selling)
+            ui.set("description",Text::get("farm.select"));
+        if (selling && Controls::usingPad()) detail=Text::get("farm.trade");
+        ui.set("detail",detail.empty()?(selling?"点击预留格调整数量，拖回撤销，关闭不扣货":storage?Controls::hints("{E} 快速存取"):"选择物品查看详情"):detail);
         const bool ghost=dragging>=0 && ImGui::IsMouseDown(dragButton);
         ui.set("showGhost",ghost);
         if (ghost)
@@ -209,7 +199,7 @@ namespace Narusaka
             ui.set("ghostY",(mouse.y-y)/scale-22.f);
         }
         ui.draw({x,y},{w,h},true,scale);
-        if (!bag) return;
+        if (!bag || menuWasOpen || (Controls::usingPad() && dragging<0)) return;
         hovered=-1;
         for (int i=0;i<24+(storage?24:selling?4:0);++i)
         {

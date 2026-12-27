@@ -1,5 +1,6 @@
 #pragma once
 #include "game_runtime.h"
+#include "game_text.h"
 #include "runtime/engine.h"
 #include "runtime/function/global/global_context.h"
 #include "runtime/function/framework/world/world_manager.h"
@@ -23,6 +24,8 @@ namespace Narusaka
         void initialize(WindowUIInitInfo info) override
         {
             GameCanvas::initialize(*this, info, 19.f);
+            Text::initialize();
+            ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
         }
 
         void preRender() override

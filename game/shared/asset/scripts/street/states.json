@@ -1,7 +1,7 @@
 {
   "start": {
     "target": "Nao",
-    "objective": "找红衣服的奈绪聊聊  [T]",
+    "objective": "找红衣服的奈绪聊聊  [E]",
     "Nao": {
       "text": "律，昨天我在街头钢琴旁录了盘空磁带。倒回零点以前，居然有人叫我的名字。你能去按一下琴键吗？",
       "choices": [
@@ -30,7 +30,7 @@
   },
   "extra_note": {
     "target": "Nao",
-    "objective": "去唱片店问奈绪那声琴音  [T]",
+    "objective": "去唱片店问奈绪那声琴音  [E]",
     "effects": {
       "clues": [
         "note"
@@ -52,7 +52,7 @@
   },
   "later": {
     "target": "Nao",
-    "objective": "准备好后，再找奈绪  [T]",
+    "objective": "准备好后，再找奈绪  [E]",
     "Nao": {
       "text": "改主意了？只要按一下就好，我想看看计数器会不会动。",
       "choices": [
@@ -92,7 +92,7 @@
       ]
     },
     "target": "Nao",
-    "objective": "回去告诉奈绪  [T]",
+    "objective": "回去告诉奈绪  [E]",
     "Nao": {
       "text": "奇怪，计数器倒退了一格。你刚才按琴键的时候，旁边还有谁？",
       "choices": [
@@ -123,7 +123,7 @@
     },
     "target": "Aki",
     "wait_nearby": true,
-    "objective": "找蓝衣跑者秋核对  [T]",
+    "objective": "找蓝衣跑者秋核对  [E]",
     "Aki": {
       "text": "我看见你和一个女生并排站着。她叫你相原。怎么，你没看见她？",
       "next": "report"
@@ -139,7 +139,7 @@
       }
     },
     "target": "Nao",
-    "objective": "把秋的证词带给奈绪  [T]",
+    "objective": "把秋的证词带给奈绪  [E]",
     "Nao": {
       "text": "两个人……难怪录音里有两串脚步声。律，第二串脚步比你早到了整整一天。",
       "next": "echo"

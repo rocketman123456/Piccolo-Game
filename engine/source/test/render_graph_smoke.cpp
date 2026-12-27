@@ -67,7 +67,10 @@ static void checkCamera(bool fxaa)
               (graph.usage(_main_camera_pass_collision_depth) & RHI_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT),
           "Collision rendering needs private depth without overwriting the particle depth image");
     const auto& ui = desc.at(graph.subpass(_main_camera_subpass_ui));
-    check(ui.preserveAttachmentCount == 1 && ui.pPreserveAttachments && ui.pPreserveAttachments[0] == scene,
+    const auto& preserve = edge(graph, fxaa ? _main_camera_subpass_fxaa : _main_camera_subpass_color_grading,
+                                _main_camera_subpass_ui);
+    check(ui.preserveAttachmentCount == 1 && ui.pPreserveAttachments && ui.pPreserveAttachments[0] == scene &&
+              (preserve.srcAccessMask & RHI_ACCESS_COLOR_ATTACHMENT_WRITE_BIT),
           "UI pass did not preserve the final scene");
     const auto& composite = edge(graph, fxaa ? _main_camera_subpass_fxaa : _main_camera_subpass_color_grading, combine);
     check((composite.dstAccessMask & RHI_ACCESS_INPUT_ATTACHMENT_READ_BIT) &&

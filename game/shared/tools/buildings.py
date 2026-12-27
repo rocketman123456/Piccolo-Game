@@ -36,7 +36,7 @@ def slab(w,d,h,color,*,y=0,z=0,trim=None,join=0):
 
 # Local origin is the centre of the footprint at finished floor height.
 # A run is a batch of adjoining cells, not a second static mesh definition.
-def component(kind,w,d,h,color,*,opening=0,sill=.84,head=2.30,panes=0,rail=0,join=0,trim=None):
+def component(kind,w,d,h,color,*,opening=0,sill=.84,head=2.30,panes=0,rail=0,join=0,trim=None,steps=0):
     def solid(x,y,z,a,b,c,tile):
         yield ('b',x,y,z,a,b,c,tile)
         yield ('c',x,y,z,a,b,c)
@@ -57,19 +57,26 @@ def component(kind,w,d,h,color,*,opening=0,sill=.84,head=2.30,panes=0,rail=0,joi
         if panes:
             yield ('g',0,0,mid,w,d,head-sill,panes)
         else:
-            yield ('b',0,0,mid,.055,d-.02,head-sill,'beam')
+            frame=min(.10,w/8)
+            if w>=1: yield ('b',0,0,mid,.055,d-.02,head-sill,'beam')
             for s in (-1,1):
-                yield ('b',s*(w-.2)/2,0,mid,.2,d,head-sill,'beam')
+                yield ('b',s*(w-frame)/2,0,mid,frame,d,head-sill,'beam')
+                yield ('b',0,0,mid+s*(head-sill-frame)/2,w-2*frame,d,frame,'beam')
     elif kind=='build_stairs':
-        if not rail:  # Player flight: square slope inside a whole-cell footprint.
+        if not rail and not steps:  # Player flight: square slope inside a whole-cell footprint.
             landing=(d-h)/2
             for side in (-1,1):
                 yield from slab(w,landing,CELL,color,y=side*(h+landing)/2,z=h if side>0 else 0)
             d=h
         angle=atan2(h,d)
         length=hypot(d,h)
-        tread=w if rail else w-.2
+        tread=w if rail or steps else w-.2
         yield ('c',0,.08*sin(angle),h/2-.03-.08*cos(angle),tread,length,.16,angle)
+        if steps:  # Open porch stairs, filled risers and no handrails.
+            for i in range(steps):
+                height=h*(i+1)/steps
+                yield ('b',0,((i+.5)/steps-.5)*d,height/2,w,d/steps,height,color)
+            return
         for i in range(20):
             t=(i+.5)/20
             yield ('b',0,(t-.5)*d,t*h-h/40,tread,d/20,h/20,'wood' if i%2 else color)
@@ -102,17 +109,27 @@ def emit_component(parts,x,y,z,side=1,along_y=False,glazing=None):
 
 
 HOUSE_PARTS={
-    'build_floor':('木楼板','slab',CELL,CELL,CELL,'cedar',{}),
+    'build_floor':('木楼板','slab',4*CELL,4*CELL,CELL,'cedar',{}),
     'build_roof':('平屋顶','roof',CELL,CELL,CELL,'slate',{}),
     'build_wall':('实墙','edge',CELL,CELL,CLEAR_HEIGHT,'cream',{}),
-    'build_window':('窗墙','edge',2,CELL,CLEAR_HEIGHT,'cream',{}),
     'build_door':('门洞','edge',2,CELL,CLEAR_HEIGHT,'beam',dict(opening=1.36,head=2.38)),
     'build_stairs':('楼梯','stairs',2,HOUSE_HEIGHT+2*CELL,HOUSE_HEIGHT,'cedar',{}),
 }
 
 
+for width in (2,4,6,8):
+    for height in (2,4,6,8):
+        key='build_window' if (width,height)==(8,6) else f'build_window_{width}_{height}'
+        HOUSE_PARTS[key]=('嵌入窗','edge',width*CELL,CELL,CLEAR_HEIGHT,'cream',dict(sill=2*CELL,head=(2+height)*CELL))
+
+for size in (1,2,3):
+    HOUSE_PARTS[f'build_floor_{size}']=('木楼板','slab',size*CELL,size*CELL,CELL,'cedar',{})
+for size in (2,3,4):
+    HOUSE_PARTS[f'build_wall_{size}']=('实墙','edge',size*CELL,CELL,CLEAR_HEIGHT,'cream',{})
+
+
 def house_parts():
-    return {kind:list(component(kind,w,d,h,color,**options))
+    return {kind:list(component('_'.join(kind.split('_')[:2]),w,d,h,color,**options))
             for kind,(_,_,w,d,h,color,options) in HOUSE_PARTS.items()}
 
 

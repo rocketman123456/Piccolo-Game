@@ -1,5 +1,6 @@
 #include "room.h"
 #include "construction_grid.h"
+#include "building_finish.h"
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -61,24 +62,13 @@ namespace Narusaka
         pose.z+=parent->storey*r.height+(f.mount=="ceiling"?r.ceilingZ()-f.h:f.mount=="wall"?parent->wallHeight:f.mount=="roof"?r.height:0.f);
         return pose;
     }
-    void RoomCatalog::attach(const RoomState& state,Piece& p,RoomPose target,bool snap,int grid) const
+    void RoomCatalog::attach(const RoomState& state,Piece& p,RoomPose target,bool snap) const
     {
         const auto& r=state.room;
         const auto& f=furniture.at(p.type);
         p.parent.clear();p.x=target.x;p.y=target.y;p.angle=target.angle;
         if (buildingPart(f)) {snapBuilding(r,f,p);return;}
-        auto fit=[&](float w,float d,float inset) {
-            Box b({p.x,p.y,0,p.angle},f.w,f.d);
-            const float x=w/2-inset-b.width(),y=d/2-inset-b.depth();
-            if (snap && x>=0 && y>=0)
-            {
-                auto fitAxis=[&](float v,float limit) {
-                    const float edge=std::floor(limit/Room::spacing(grid)+.0001f)*Room::spacing(grid);
-                    return std::clamp(Room::snap(v,grid),-edge,edge);
-                };
-                p.x=fitAxis(p.x,x);p.y=fitAxis(p.y,y);
-            }
-        };
+
         if (f.mount=="table" || f.stackable)
         {
             float highest=-1;
@@ -94,19 +84,18 @@ namespace Narusaka
                 const auto rel=compose({0,0,0,-pos.angle},{target.x-pos.x,target.y-pos.y,0,target.angle});
                 if (std::abs(rel.x)>base.w/2 || std::abs(rel.y)>base.d/2 || pos.z+base.surface<=highest) continue;
                 highest=pos.z+base.surface;p.parent=q.id;p.x=rel.x;p.y=rel.y;p.angle=rel.angle;
-                fit(base.w,base.d,base.inset);
+                if (snap) alignFurniture(p,f,&base);
             }
             if (!p.parent.empty() || !f.stackable) return;
         }
         if (f.mount=="wall")
         {
-            p.wallHeight=snap?r.hang(target.z,f.h,grid):target.z;
+            p.wallHeight=snap?r.hang(target.z,f.h):target.z;
             float best=.8f;
             auto face=[&](float x,float y,float a,float length,float inset) {
                 const auto v=compose({0,0,0,-a},{target.x-x,target.y-y,0,0});
                 const float margin=std::max(0.f,(length-f.w)/2);
-                const float edge=std::floor(margin/Room::spacing(grid)+.0001f)*Room::spacing(grid);
-                const float u=snap?std::clamp(Room::snap(v.x,grid),-edge,edge):v.x;
+                const float u=snap?std::clamp(snapCenter(v.x+length/2,f.w)-length/2,-margin,margin):v.x;
                 const float distance=std::hypot(u-v.x,v.y+inset);
                 if (distance>=best || std::abs(v.x)>length/2+.1f) return;
                 best=distance;
@@ -122,9 +111,15 @@ namespace Narusaka
                 for (float a:{q.angle,q.angle+180}) face(q.x,q.y,a,furniture.at(q.type).w,(furniture.at(q.type).d+f.d)/2+.01f);
             return;
         }
-        p.y-=r.d/2;fit(r.w,r.d,r.plot?0:r.shell.wall);p.y+=r.d/2;
+        if (!snap) return;
+        alignFurniture(p,f);
+        const Box b({p.x,p.y,0,p.angle},f.w,f.d);
+        const float inset=r.plot?0:r.shell.wall;
+        auto margin=[&](float half) {return inset+std::ceil(2*half/Room::cell-.0001f)*Room::cell/2;};
+        const float x=r.w/2-margin(b.width()),y=margin(b.depth());
+        if (x>=0 && y<=r.d/2) {p.x=std::clamp(p.x,-x,x);p.y=std::clamp(p.y,y,r.d-y);}
     }
-    static bool obstructs(const Furniture& f,RoomPose pos,RoomPose point,float radius)
+    bool obstructs(const Furniture& f,RoomPose pos,RoomPose point,float radius)
     {
         if (!f.solid) return false;
         auto hit=[&](RoomPose center,float w,float d,float h) {
@@ -174,6 +169,7 @@ namespace Narusaka
             if (p.id.empty() || !ids.insert(p.id).second || part==furniture.end() ||
                 !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.angle) ||
                 !std::isfinite(p.wallHeight) || p.wallHeight<0) return "家具编号或坐标无效";
+            if (!validFinish(catalog,p)) return "装修材料或格数无效";
             count+=!buildingPart(part->second);
         }
         const bool construction=count!=layout.pieces.size();

@@ -41,9 +41,19 @@ namespace Narusaka
             if (!furniture.count(id)) return {};
             Piece p {"p"+std::to_string(out.pieces.size()+1),id,std::move(parent),x,y,angle};
             const bool wall=furniture.at(id).mount=="wall";
-            if (wall) p.wallHeight=r.hang(p.wallHeight,furniture.at(id).h,2);
-            if (!wall || std::abs(angle)!=90) p.x=Room::snap(x,2);
-            if (!wall || std::abs(angle)==90) p.y=Room::snap(y,2);
+            const auto& f=furniture.at(id);
+            if (wall)
+            {
+                p.wallHeight=r.hang(p.wallHeight,f.h);
+                if (std::abs(angle)==90) p.y=snapCenter(y,f.w);
+                else p.x=snapCenter(x,f.w);
+            }
+            else if (p.parent.empty()) alignFurniture(p,f);
+            else
+            {
+                const auto& base=furniture.at(std::find_if(out.pieces.begin(),out.pieces.end(),[&](const Piece& q){return q.id==p.parent;})->type);
+                alignFurniture(p,f,&base);
+            }
             out.pieces.push_back(p);
             if (!validate(r,out).empty()) {out.pieces.pop_back(); return {};}
             return p.id;
@@ -93,9 +103,27 @@ namespace Narusaka
             setting(mid,"desk","chair","book"); row(preset=="studio" ? "workbench" : "cabinet",rear,"radio");
             if (preset=="studio") row("mirror",front+1.3f);
         }
-        else
+        else if (preset=="home" || preset=="washitsu" || preset=="bedroom")
         {
             const bool tatami=preset=="washitsu" || style=="washitsu";
+            const float living=r.d*.48f;
+            put("bed",side*(edge-.72f),r.d-1.75f);
+            row("cabinet",r.d-3.65f,"radio");
+            if (preset=="bedroom") setting(front,"desk","chair","book");
+            else
+            {
+                row("stove",front-.42f);
+                setting(living,"table",tatami?"cushion":"chair","book");
+            }
+            if (!r.stairs)
+            {
+                put(tatami?"cushion":"sofa",-side*(edge-.65f),living,side*90);
+                put("bookshelf",-side*(edge-.6f),rear,side*90);
+            }
+        }
+        else
+        {
+            const bool tatami=style=="washitsu";
             row(tatami ? "cushion" : preset=="harbor" ? "bench" : "sofa",front);
             put("rug",side*(edge-1.33f),front);
             setting(mid,"table",tatami ? "cushion" : "chair","book");

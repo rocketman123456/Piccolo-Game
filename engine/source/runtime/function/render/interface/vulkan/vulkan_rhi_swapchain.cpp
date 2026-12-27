@@ -284,6 +284,8 @@ namespace Piccolo
 
         if (vkGetSwapchainImagesKHR(m_device, m_swapchain, &image_count, nullptr) != VK_SUCCESS || image_count == 0)
             LOG_FATAL("Failed to query the swapchain image count");
+        if (image_count < 2)
+            LOG_FATAL("Vulkan returned only one swapchain image; ImGui requires at least two. Check VK_DRIVER_FILES and VK_ICD_FILENAMES.");
         m_swapchain_images.resize(image_count);
         if (vkGetSwapchainImagesKHR(m_device, m_swapchain, &image_count, m_swapchain_images.data()) != VK_SUCCESS)
             LOG_FATAL("Failed to retrieve swapchain images");
