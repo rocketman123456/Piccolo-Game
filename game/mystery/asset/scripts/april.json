@@ -1,0 +1,54 @@
+{
+  "initial":"meeting",
+  "clock":{"start":"1996-04-13 16:50","seconds_per_minute":6},
+  "minimap":"asset/maps/narusaka.minimap.json",
+  "world":{"weather":"clear","sunrise":6,"sunset":18.5},
+  "sections":{
+    "profiles":"street/profiles.json", "locations":"street/locations.json",
+    "gestures":"street/gestures.json", "climate":"street/climate.json", "ui":"street/ui.json"
+  },
+  "residents":{
+    "Nao":{"label":"奈绪","speed":1.07,"range":4.5,"wait":3,"center_y":0,"routine":[{"id":"shop","label":"等律","start":"00:00","end":"00:00","behavior":"home"}]},
+    "Gen":{"label":"源叔","speed":0.86,"range":8,"wait":1,"center_y":0,"routine":[{"id":"street","label":"看店","start":"00:00","end":"00:00","behavior":"home"}]},
+    "Aki":{"label":"秋","speed":1.94,"range":14,"wait":1,"center_y":0,"routine":[{"id":"rest","label":"跑后休息","start":"00:00","end":"00:00","behavior":"home"}]},
+    "Mio":{"label":"美绪","speed":1.02,"range":11,"wait":1.4,"width":1.4,"routine":[]},
+    "Ren":{"label":"阿莲","speed":1.56,"range":10,"wait":2,"width":1.3,"routine":[]}
+  },
+  "quests":{"appointment":"失约 · 找回三浦的钥匙"},
+  "clues":{
+    "rumor":"同学说三浦离家出走。坂口只说，昨天没等到人。",
+    "key":"琴盖底下压着一把钥匙。蓝白绳上，黄珠子缺了一角。",
+    "lamp":"源叔：昨晚挂灯前，木廊上有一颗缺角的黄珠子。",
+    "runner":"秋：昨天跑完第二圈，三浦还站在木廊尽头系鞋带。",
+    "return":"三浦今天已回家。他托人问坂口：迟了五分钟，怎么就走了？"
+  },
+  "states":{
+    "meeting":{
+      "target":"Nao","objective":"四月 · 失约　找唱片店的奈绪",
+      "Nao":{"text":"律，坂口昨天在会所等到天黑。今天班里都说三浦跟家里吵了架。你还记得他那串钥匙吗？",
+        "choices":[{"text":"蓝白绳，系着一颗黄珠子。","next":"search"},{"text":"坂口亲口说他离家了？","next":"ask"}]},
+      "Gen":{"text":"今晚会所挂灯。那段木廊啊，是从山上的分校搬下来的。"}
+    },
+    "ask":{"target":"Nao","objective":"再问奈绪，坂口究竟说了什么",
+      "Nao":{"text":"没。他只说三浦没来。昨天收摊时我听见琴盖里有东西滚，你帮我去看看？","next":"search"}},
+    "search":{
+      "effects":{"quests":{"appointment":"active"},"clues":["rumor"]},
+      "map_trigger":"piano_main","objective":"到刨冰店前，按 E 检查钢琴的琴盖",
+      "events":{"piano_main":"found"},"Nao":{"text":"昨天收摊时，琴盖里咕噜响了一下。就在刨冰店前。"}
+    },
+    "found":{
+      "effects":{"clues":["key"]},"target":"Nao","objective":"带着缺角的黄珠子回去找奈绪",
+      "Nao":{"text":"这就是三浦的。昨天谁最后见过他？","choices":[{"text":"问给会所挂灯的源叔。","next":"lamp"},{"text":"问绕街跑步的秋。","next":"runner"}]}
+    },
+    "lamp":{"target":"Gen","objective":"问源叔，挂灯时看见了什么",
+      "Gen":{"text":"这颗珠子！昨晚我在木廊上捡到的。怕人回来找，就搁在钢琴上了。那会儿还没挂灯。","next":"from_gen"}},
+    "runner":{"target":"Aki","objective":"问秋，昨天跑步时见过谁",
+      "Aki":{"text":"第二圈跑完，三浦还在木廊尽头系鞋带。我喊他快点，坂口在等。他抬手冲我比了个五。","next":"from_aki"}},
+    "from_gen":{"effects":{"clues":["lamp"]},"target":"Nao","objective":"回唱片店，告诉奈绪钥匙的来处",
+      "Nao":{"text":"拓也刚打来电话，三浦回家了。他还问坂口，迟了五分钟，怎么就走了？律，坂口等的可是昨天啊。","next":"home"}},
+    "from_aki":{"effects":{"clues":["runner"]},"target":"Nao","objective":"回唱片店，告诉奈绪三浦的手势",
+      "Nao":{"text":"五？拓也刚来报平安，说三浦今天才到家。他托拓也问坂口，迟了五分钟，怎么就走了？","next":"home"}},
+    "home":{"effects":{"clues":["return"],"quests":{"appointment":"completed"}},"objective":"失约 · 完　按 J 翻看调查手册",
+      "Nao":{"text":"等他休息好了，把钥匙亲手还给他吧。"}}
+  }
+}

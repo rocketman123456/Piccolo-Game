@@ -24,7 +24,7 @@ target_link_libraries(${TARGET_NAME} PiccoloRuntime)
 
 set(config_root "${ENGINE_ROOT_DIR}")
 if(PICCOLO_GAME_DIR)
-  set(config_root "${PICCOLO_GAME_DIR}")
+  set(config_root "${PICCOLO_ASSET_PROJECT}")
 endif()
 
 target_compile_definitions(${TARGET_NAME} PRIVATE PICCOLO_AUTHORING_ROOT="${config_root}" PICCOLO_ENGINE_ASSETS="${ENGINE_ROOT_DIR}/asset")
@@ -48,7 +48,7 @@ if(PICCOLO_GAME_DIR)
   add_custom_command(TARGET PiccoloAssets POST_BUILD
     COMMAND ${CMAKE_COMMAND} -DENGINE_ASSETS=${ENGINE_ROOT_DIR}/asset -DOUTPUT=${BINARY_ROOT_DIR}/asset
             -P "${CMAKE_CURRENT_SOURCE_DIR}/publish_shared_assets.cmake"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory "${PICCOLO_GAME_DIR}/asset" "${BINARY_ROOT_DIR}/asset"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${config_root}/asset" "${BINARY_ROOT_DIR}/asset"
     VERBATIM)
 else()
   add_custom_command(TARGET PiccoloAssets POST_BUILD

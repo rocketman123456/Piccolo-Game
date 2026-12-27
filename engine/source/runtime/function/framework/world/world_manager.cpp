@@ -71,14 +71,15 @@ namespace Piccolo
         return m_current_active_level ? m_current_active_level->getPhysicsScene() : std::weak_ptr<PhysicsScene> {};
     }
 
-    bool WorldManager::loadWorld(const std::string& world_url)
+    bool WorldManager::loadWorld(const std::string& world_url, const std::string& rendering_profile)
     {
         LOG_INFO("loading world: {}", world_url);
         auto world = std::make_shared<WorldRes>();
         if (!g_runtime_global_context.m_asset_manager->loadAsset(world_url, *world) ||
-            !switchLevel(world->m_default_level_url))
+            !switchLevel(world->m_default_level_url, rendering_profile))
             return false;
 
+        m_current_world_url = world_url;
         m_current_world_resource = std::move(world);
         LOG_INFO("world load succeed!");
         return true;

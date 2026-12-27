@@ -23,6 +23,7 @@ namespace Piccolo
         void requestClose(Workspace workspace);
         void open(const std::string& story_url, Workspace workspace = Workspace::Story);
         void focusDraft();
+        void resetProject(const std::string& storyUrl);
         void draw(const GObject* selected = nullptr, const RenderCamera* camera = nullptr);
         bool focused() const;
         bool modified() const;

@@ -11,7 +11,7 @@ cmake -E chdir build-engine ctest -C Debug --output-on-failure
 ./bin/PiccoloEditor
 ```
 
-Windows 启动 `bin\PiccoloEditor.exe`。编辑器读取可执行文件旁的 `PiccoloEditor.ini`，从 `DefaultWorld` 进入默认关卡。新配置省略 `-DPICCOLO_GAME_DIR=` 时，若仓库内有 `game/asset` 和 `game/configs`，CMake 默认使用该项目。各构建目录共用仓库的 `bin/` 和生成代码，**重新构建前请保留仅存于运行目录的关卡改动**。
+Windows 启动 `bin\PiccoloEditor.exe`。编辑器读取可执行文件旁的 `PiccoloEditor.ini`，从 `DefaultWorld` 进入默认关卡。新配置省略 `-DPICCOLO_GAME_DIR=` 时，若仓库内有 `game/shared/asset` 和 `game/shared/configs`，CMake 默认使用该项目。各构建目录共用仓库的 `bin/` 和生成代码，**重新构建前请保留仅存于运行目录的关卡改动**。
 
 加 `-DPICCOLO_EDITOR_GPU_TESTS=ON` 可注册需要窗口和 Vulkan 设备的 `EditorSmoke`。macOS 可通过 `VULKAN_SDK` 指定含 MoltenVK、验证层和 `glslangValidator` 的 SDK。安装截图层与 Python 3.8+ 后还会注册 `PointLightSmoke` 与 `LevelSwitchSmoke`，使用临时关卡检查第 20 盏灯的投影和切换关卡前后的画面。`-DPICCOLO_JOLT_METAL=ON` 单独启用 Apple 平台的 Jolt Metal 计算测试，编辑器仍使用 Vulkan。
 
@@ -131,6 +131,7 @@ python3 engine/tools/render_graph.py bin/render-graph.json --graph camera --sync
 {"$typeName":"PointLightComponent","$context":{"flux":{"x":250,"y":140,"z":55},"cast_shadows":true}}
 ```
 
+- 可选 `player_shadow_distance` 以米为单位，默认 `0` 不限距离。设为正数时，只有主角与灯的三维距离不超过该值才允许投影；没有主角时只照明。`cast_shadows: false` 始终关闭投影。
 - 点光源按当前层和视锥筛选，前向和延迟管线共用可变长灯光缓冲区。[分簇](source/runtime/function/render/light_clusters.cpp) 将视野划分成 16×9×16 个区域，每个像素只遍历所在区域的灯。索引超出缓冲区范围时遍历所有可见灯。灯表本身仍受每帧上传空间与设备存储缓冲区范围限制。
 - [点光源阴影图集](source/runtime/function/render/point_shadow_atlas.h) 大小为 3072×2048，每盏灯绘制六个方向，无需几何着色器。根据投影请求数和预计屏幕覆盖范围分配图块，每面边长 32 至 512 像素。全部使用最小尺寸时可容纳 1024 盏，未分到图块的灯仍参与照明。静态图块可跨帧复用，灯的位置、范围或相关投射物变化时重绘。**Debug → Point light shadows** 可切换投影并查看可见灯数、图块分配和重绘统计。
 

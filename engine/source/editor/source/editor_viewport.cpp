@@ -1,4 +1,6 @@
 #include "editor/include/editor_ui.h"
+#include "editor/include/editor_projects.h"
+#include "runtime/function/story/story.h"
 #include "editor/include/editor_global_context.h"
 #include "editor/include/editor_input_manager.h"
 #include "editor/include/editor_scene_manager.h"
@@ -206,6 +208,54 @@ namespace Piccolo
             m_smoke_passed = false;
             m_exit_confirmed = true;
             glfwSetWindowShouldClose(window, true);
+            return;
+        }
+        if (m_smoke_target.rfind("project:", 0) == 0)
+        {
+            auto& projects = editorProjects;
+            const auto dest = std::find_if(projects.entries.begin(), projects.entries.end(), [&](const auto& entry) {
+                return entry.id == m_smoke_target.substr(8);
+            });
+            if (!projects.current || dest == projects.entries.end() || !dest->error.empty())
+            {
+                glfwSetWindowShouldClose(window, true);
+                return;
+            }
+            if (m_smoke_frame == 1)
+            {
+                m_smoke_origin = projects.current->id;
+                m_smoke_passed = projects.current != &*dest;
+                m_story_editor.open(level->getStoryUrl());
+                m_story_editor.open(level->getStoryUrl(), StoryEditor::Workspace::Resources);
+            }
+            if (m_smoke_frame == 2 || m_smoke_frame == 4)
+            {
+                if (m_smoke_frame == 2) smokeEdit();
+                projects.pending = &*dest;
+                m_load_pending = true;
+            }
+            if (m_smoke_frame == 3)
+            {
+                m_smoke_passed &= modified() && projects.current->id == m_smoke_origin && m_error;
+                m_smoke_passed &= replay(false) && !modified();
+            }
+            if (m_smoke_frame == 6)
+            {
+                m_smoke_passed &= projects.current == &*dest && level->getLevelResUrl() == dest->level &&
+                                  !modified() && !m_error && m_story_editor.residentDraft(level->getStoryUrl()) &&
+                                  m_story_editor.visible(StoryEditor::Workspace::Story) &&
+                                  m_story_editor.visible(StoryEditor::Workspace::Resources);
+                togglePlay();
+            }
+            if (m_smoke_frame == 9)
+            {
+                const auto state = g_runtime_global_context.m_world_manager->gameState();
+                const auto* residents = m_story_editor.residentDraft(level->getStoryUrl());
+                m_smoke_passed &= state && residents && *residents == state->definition()["residents"];
+                togglePlay();
+                m_smoke_complete = true;
+                glfwSetWindowShouldClose(window, true);
+            }
             return;
         }
         if (m_smoke_frame == 5)

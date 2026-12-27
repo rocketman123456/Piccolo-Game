@@ -11,7 +11,7 @@
 
 namespace Piccolo
 {
-    static const float walkable_normal_z = 1.f / std::sqrt(1.f + CharacterController::maxGrade * CharacterController::maxGrade);
+    static const float walkable_normal_z = 1.f / std::sqrt(1.f + CharacterController::maxGrade * CharacterController::maxGrade) - .0001f;
 
     CharacterController::CharacterController(const Capsule& capsule, float ground_clearance) :
         m_ground_clearance(ground_clearance)

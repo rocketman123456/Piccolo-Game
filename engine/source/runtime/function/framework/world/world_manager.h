@@ -22,6 +22,7 @@ namespace Piccolo
         void initialize();
         void clear();
 
+        bool loadWorld(const std::string& world_url, const std::string& rendering_profile = {});
         bool switchLevel(const std::string& level_url, const std::string& rendering_profile = {});
         bool requestRoute(const std::string& key);
         void applyPendingRoute();
@@ -37,8 +38,6 @@ namespace Piccolo
         std::weak_ptr<PhysicsScene> getCurrentActivePhysicsScene() const;
 
     private:
-        bool loadWorld(const std::string& world_url);
-
         std::weak_ptr<Level> m_state_level;
         std::weak_ptr<StoryRuntime> m_game_state;
         std::string m_pending_route;

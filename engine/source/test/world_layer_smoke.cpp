@@ -446,6 +446,10 @@ namespace
         check(lights.size() == 32 && lights[0].m_flux == Vector3(5, 6, 7) && lights[0].m_cast_shadows &&
                   lights[0].m_position == Vector3(2, 3, 4),
               "Editor changes did not reach the current point-light snapshot");
+        light->m_player_shadow_distance = 10.f;
+        level.tick(0.f);
+        check(lights.size() == 32 && lights[16].m_flux == Vector3(5, 6, 7) && !lights[16].m_cast_shadows,
+              "Player-relative light cast shadows without a character or lost illumination");
         check(level.deleteGObjectByID(object->getID()), "Cannot delete a point light");
         instance.m_instanced_components[0] = makeLight(33, true);
         check(level.createObject(instance) != k_invalid_gobject_id, "Cannot replace a point light");

@@ -1,0 +1,13 @@
+target_sources(GameRuntime PRIVATE source/farm.cpp source/farm_ui.cpp source/farm_inventory.cpp source/farm_save.cpp)
+add_executable(Narusaka source/main.cpp)
+target_link_libraries(Narusaka PRIVATE GameRuntime)
+add_dependencies(Narusaka NarusakaConfig)
+set_target_properties(Narusaka PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<1:${BINARY_ROOT_DIR}>")
+
+if(PICCOLO_BUILD_TESTS)
+    add_executable(KitayamaBuildingSmoke tests/kitayama_building_smoke.cpp)
+    target_include_directories(KitayamaBuildingSmoke PRIVATE ../shared/tests)
+    target_link_libraries(KitayamaBuildingSmoke PRIVATE GameRuntime)
+    add_dependencies(KitayamaBuildingSmoke NarusakaConfig)
+    add_test(NAME KitayamaBuildingSmoke COMMAND KitayamaBuildingSmoke "${BINARY_ROOT_DIR}/Narusaka.ini")
+endif()

@@ -1,4 +1,5 @@
 #include "story_editor_document.h"
+#include "editor/include/editor_projects.h"
 
 #include "runtime/core/meta/json_format.h"
 #include "runtime/function/story/story_asset.h"
@@ -93,6 +94,11 @@ namespace Piccolo
             Part part;
             part.source.root = sourceRoot;
             part.source.path = sourcePath.parent_path()/local;
+#ifdef PICCOLO_GAME_RUNTIME
+            const auto owner = authoringProject(path);
+            part.source.root = owner / "asset";
+            part.source.path = owner / path;
+#endif
             part.deployed.root = deployedRoot;
             part.deployed.path = deployedPath.parent_path()/local;
             auto& a = part.source;

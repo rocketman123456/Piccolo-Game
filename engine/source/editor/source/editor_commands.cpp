@@ -1,4 +1,6 @@
 #include "editor/include/editor_ui.h"
+#include "editor/include/editor_projects.h"
+#include "runtime/resource/config_manager/config_manager.h"
 
 #include "editor/include/editor_global_context.h"
 #include "editor/include/editor_input_manager.h"
@@ -55,7 +57,7 @@ namespace Piccolo
     void EditorUI::requestLevel(const std::string& url)
     {
         const auto active = level();
-        if (!g_is_editor_mode || m_load_pending || url.empty() || (active && url == active->getLevelResUrl()))
+        if (!g_is_editor_mode || m_load_pending || !editorProjects.allows(url) || url.empty() || (active && url == active->getLevelResUrl()))
             return;
         m_history.finish();
         m_target_level = url;
@@ -70,11 +72,30 @@ namespace Piccolo
         // Only commit between frames. The current frame may still refer to
         // components, selection handles, and descriptor sets from the old level.
         m_load_pending = false;
-        const auto target = std::exchange(m_target_level, {});
+        const auto* project = std::exchange(editorProjects.pending, nullptr);
+        const auto target = project ? project->level : std::exchange(m_target_level, {});
         auto& world = *g_runtime_global_context.m_world_manager;
         if (!g_is_editor_mode)
             return;
-        const bool success = target.empty() ? world.reloadCurrentLevel() :
+        ConfigManager config;
+        if (project)
+        {
+            m_history.finish();
+            if (modified() || m_story_editor.modified() || registry.dirty())
+            {
+                if (m_story_editor.modified()) m_story_editor.focusDraft();
+                else if (auto* tool = registry.dirty()) tool->focusDraft();
+                notify("切换项目之前，请先保存或放弃关卡、剧情和素材修改。", true);
+                return;
+            }
+            if (!project->readConfig(config, *g_runtime_global_context.m_config_manager))
+            {
+                notify("项目配置已更改或缺少资源，已保留当前场景。请检查 " + project->config, true);
+                return;
+            }
+        }
+        const bool success = project ? world.loadWorld(config.getDefaultWorldUrl(), config.getGlobalRenderingResUrl()) :
+                             target.empty() ? world.reloadCurrentLevel() :
                                               world.switchLevel(target, m_files.renderingProfileForLevel(target));
         if (!success)
         {
@@ -83,6 +104,16 @@ namespace Piccolo
             return;
         }
 
+        if (project)
+        {
+            *g_runtime_global_context.m_config_manager = std::move(config);
+            editorProjects.current = project;
+            m_story_editor.resetProject(level()->getStoryUrl());
+            m_navigation = {};
+            m_browser = {};
+            m_folder.clear();
+            m_asset_search[0] = m_level_search[0] = 0;
+        }
         resetInputCommands();
         scene()->onGObjectSelected(k_invalid_gobject_id);
         m_last_selection = k_invalid_gobject_id;
@@ -95,7 +126,10 @@ namespace Piccolo
             m_selected_path = target;
             scene()->getEditorCamera()->setCurrentCameraType(RenderCameraType::Editor);
         }
-        notify(target.empty() ? "Level reloaded" : "Opened " + levelName(target));
+        if (project && !m_smoke && !editorProjects.remember())
+            notify("项目已切换，但无法保存上次选择。", true);
+        else if (project) notify("已打开项目：" + project->name);
+        else notify(target.empty() ? "Level reloaded" : "Opened " + levelName(target));
     }
 
     bool EditorUI::save(bool publish)
@@ -103,9 +137,13 @@ namespace Piccolo
         if (!g_is_editor_mode || m_smoke)
             return false;
         std::string root;
-#ifdef PICCOLO_GAME_SOURCE
+#ifdef PICCOLO_GAME_RUNTIME
         if (publish)
-            root = PICCOLO_GAME_SOURCE;
+        {
+            const auto active = level();
+            if (!active) return false;
+            root = authoringProject(active->getLevelResUrl()).string();
+        }
 #endif
         if (!g_runtime_global_context.m_world_manager->saveCurrentLevel(root))
         {

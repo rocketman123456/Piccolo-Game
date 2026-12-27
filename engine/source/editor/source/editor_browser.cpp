@@ -1,4 +1,5 @@
 #include "editor/include/editor_ui.h"
+#include "editor/include/editor_projects.h"
 #include "editor/include/asset_browser.h"
 #include "editor/include/asset_picker.h"
 #include "runtime/resource/asset_manager/asset_manager.h"
@@ -256,7 +257,7 @@ namespace Piccolo
         size_t alternatives = 0;
         for (const auto& file : m_files.getFiles())
         {
-            if (!isLevel(*file) || !matches(file->m_file_path, m_level_search))
+            if (!isLevel(*file) || !editorProjects.allows(file->m_file_path) || !matches(file->m_file_path, m_level_search))
                 continue;
             levels.push_back(file.get());
             if (!active || active->getLevelResUrl() != file->m_file_path)
@@ -385,6 +386,7 @@ namespace Piccolo
                 const bool  directory = node.m_file_type == "Folder";
                 const bool  object    = node.m_file_type == "object";
                 const bool  is_level  = isLevel(node);
+                if (is_level && !editorProjects.allows(node.m_file_path)) continue;
                 if ((!m_browser.type.empty() && !std::binary_search(typed.begin(), typed.end(), node.m_file_path)) ||
                     !matches(node.m_file_path, m_asset_search))
                     continue;
@@ -501,7 +503,9 @@ namespace Piccolo
                         if (!path.empty() && *path.begin() != ".." && *path.begin() != "level" && *path.begin() != "world" &&
                             std::filesystem::exists(std::filesystem::path(PICCOLO_ENGINE_ASSETS) / path, ec)) shared = true;
 #endif
-                    if (shared) m_browser.moveError = "Path belongs to the shared engine asset layer.";
+                    if (editorProjects.reserved(m_browser.movePath) || editorProjects.reserved(target))
+                        m_browser.moveError = "项目绑定的资源不能在素材库中移动或覆盖。";
+                    else if (shared) m_browser.moveError = "Path belongs to the shared engine asset layer.";
                     else if (!g_is_editor_mode || modified() || m_story_editor.modified() || registry.dirty())
                         m_browser.moveError = "Stop play mode and save pending scene or asset changes before moving.";
                     else if (active && active->getLevelResUrl() == m_browser.movePath)

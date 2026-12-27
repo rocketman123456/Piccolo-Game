@@ -36,7 +36,7 @@ namespace Piccolo
         void orientBox(const Quaternion& rotation);
         // Grounded movers (clearance > 0) snap to physical floors; others use the legacy Z=0 plane.
         bool followsGround() const { return m_ground_clearance > 0.f; }
-        static constexpr float maxGrade = .65f;
+        static constexpr float maxGrade = 1.f;
         const RigidBodyShape& collisionShape() const { return m_rigidbody_shape; }
         // Pulls position down onto a walkable floor within `descent`; true when grounded.
         bool snapToGround(class PhysicsScene& scene, Vector3& position, float descent) const;

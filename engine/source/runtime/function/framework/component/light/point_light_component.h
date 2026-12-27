@@ -18,7 +18,14 @@ namespace Piccolo
         META(Enable, Label="Cast Shadows", Category="Light")
         bool m_cast_shadows {true};
 
-        bool validateResource() const override { return PointLight::isValidFlux(m_flux); }
-        const char* resourceConstraint() const override { return "Flux must be finite and non-negative"; }
+        // Zero keeps shadows independent of the active character.
+        META(Enable, Label="Player Shadow Distance", Category="Light", Unit="m", Min=0)
+        float m_player_shadow_distance {0.f};
+
+        bool validateResource() const override
+        {
+            return PointLight::isValidFlux(m_flux) && std::isfinite(m_player_shadow_distance) && m_player_shadow_distance >= 0.f;
+        }
+        const char* resourceConstraint() const override { return "Flux and player shadow distance must be finite and non-negative"; }
     };
 } // namespace Piccolo

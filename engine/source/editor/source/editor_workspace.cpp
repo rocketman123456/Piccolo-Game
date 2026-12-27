@@ -1,4 +1,5 @@
 #include "editor/include/editor_ui.h"
+#include "editor/include/editor_projects.h"
 
 #include "editor/include/editor_global_context.h"
 #include "editor/include/editor_input_manager.h"
@@ -36,6 +37,29 @@ namespace Piccolo
             ImGui::Dummy({25, 1});
             ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(accent), "PICCOLO");
             ImGui::Dummy({7, 1});
+        }
+        auto& projects = editorProjects;
+        if (projects.current && ImGui::BeginMenu(projects.current->menu.c_str(), g_is_editor_mode && !m_load_pending))
+        {
+            ImGui::TextDisabled("切换游戏项目");
+            ImGui::Separator();
+            for (const auto& project : projects.entries)
+            {
+                const bool current = projects.current == &project;
+                ImGui::PushID(project.id.c_str());
+                const bool available = project.error.empty();
+                if (ImGui::MenuItem(project.name.c_str(), available ? project.description.c_str() : "不可用", current, available) && !current)
+                {
+                    projects.pending = &project;
+                    m_load_pending = true;
+                }
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip("%s\n%s", project.id.c_str(), available ? project.level.c_str() : project.error.c_str());
+                ImGui::PopID();
+            }
+            ImGui::Separator();
+            ImGui::TextDisabled("关卡与剧情按项目打开，素材库共用");
+            ImGui::EndMenu();
         }
         using Key = EditorRegistry;
         const auto menu = [&](Key::Command command, bool enabled) {

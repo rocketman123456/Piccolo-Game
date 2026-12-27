@@ -190,6 +190,8 @@ namespace Piccolo
     void InputSystem::tick()
     {
         calculateCursorDeltaAngles();
+        m_cursor_delta_yaw += Radian(m_pad_yaw);
+        m_cursor_delta_pitch += Radian(m_pad_pitch);
         clear();
 
         std::shared_ptr<WindowSystem> window_system = g_runtime_global_context.m_window_system;

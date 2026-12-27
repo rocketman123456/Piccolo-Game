@@ -46,6 +46,6 @@ cmake -E chdir build-engine ctest -C Debug --output-on-failure
 
 ## 接入自己的项目
 
-将 `-DPICCOLO_GAME_DIR=` 改为 `-DPICCOLO_GAME_DIR=/path/to/project`，指定包含 `asset/` 和 `configs/` 的项目目录。首次配置时若省略该参数，CMake 会自动检测仓库内的 `game/asset/` 和 `game/configs/`。切回引擎自带示例时，请显式传空值，避免沿用 CMake 缓存中的项目路径。
+将 `-DPICCOLO_GAME_DIR=` 改为 `-DPICCOLO_GAME_DIR=/path/to/project`，指定包含 `asset/` 和 `configs/` 的项目目录。首次配置时若省略该参数，CMake 会自动检测仓库内的 `game/shared/asset/` 和 `game/shared/configs/`。切回引擎自带示例时，请显式传空值，避免沿用 CMake 缓存中的项目路径。
 
 使用 Ninja 或 Unix Makefiles 时，可添加 `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`，让 clangd 使用构建目录中的 `compile_commands.json`。

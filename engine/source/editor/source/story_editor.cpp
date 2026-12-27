@@ -421,6 +421,21 @@ namespace Piccolo
     {
         if (visible(workspace)) m_studio->view(workspace).closeRequested = true;
     }
+    void StoryEditor::resetProject(const std::string& storyUrl)
+    {
+        const bool story = visible(Workspace::Story), resources = visible(Workspace::Resources);
+        if (storyUrl.empty() || (!story && !resources))
+        {
+            *m_studio = Studio {};
+            return;
+        }
+        const auto last = m_studio->last;
+        m_studio->load(storyUrl);
+        m_studio->story.visible = story;
+        m_studio->assets.visible = resources;
+        m_studio->show(story && resources ? last : story ? Workspace::Story : Workspace::Resources);
+    }
+
     void StoryEditor::focusDraft() { m_studio->show(m_studio->last); }
     bool StoryEditor::focused() const { return m_studio->focused; }
     bool StoryEditor::modified() const { return m_studio->history.modified(); }

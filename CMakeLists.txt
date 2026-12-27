@@ -21,10 +21,14 @@ set(BINARY_ROOT_DIR "${PICCOLO_OUTPUT_DIR}/")
 
 
 set(default_game_dir "")
-if(EXISTS "${PICCOLO_ROOT_DIR}/game/asset" AND EXISTS "${PICCOLO_ROOT_DIR}/game/configs")
+if(EXISTS "${PICCOLO_ROOT_DIR}/game/shared/asset" AND EXISTS "${PICCOLO_ROOT_DIR}/game/shared/configs")
     set(default_game_dir "${PICCOLO_ROOT_DIR}/game")
 endif()
 set(PICCOLO_GAME_DIR "${default_game_dir}" CACHE PATH "Optional game assets and editor configuration")
+set(PICCOLO_ASSET_PROJECT "${PICCOLO_GAME_DIR}")
+if(PICCOLO_GAME_DIR AND EXISTS "${PICCOLO_GAME_DIR}/shared/asset" AND EXISTS "${PICCOLO_GAME_DIR}/shared/configs")
+    set(PICCOLO_ASSET_PROJECT "${PICCOLO_GAME_DIR}/shared")
+endif()
 add_subdirectory(engine)
 
 option(PICCOLO_BUILD_TESTS "Build Piccolo runtime tests" OFF)

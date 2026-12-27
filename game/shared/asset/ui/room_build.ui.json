@@ -1,0 +1,26 @@
+{
+  "type":"Popup","width":"100%","height":"100%","theme":"farm.theme.json","background":[12,24,30,158],
+  "children":[{"type":"Panel","style":"panel","anchor":"center","width":768,"height":624,"children":[
+    {"type":"Text","style":"gold","bind":"title","x":16,"y":12,"width":380,"height":36},
+    {"type":"Custom","id":"plan","onPress":"start","onDrag":"stroke","onDrop":"end","x":16,"y":52,"width":380,"height":528},
+    {"type":"Text","style":"mint","text":"入口  ↑     每格 0.25 米","x":16,"y":584,"width":380,"height":28},
+    {"type":"Text","style":"label","text":"建筑拼装  /  选材","x":408,"y":12,"width":220,"height":36},
+    {"type":"Button","id":"cancel","style":"close","text":"取消 Esc","onClick":"cancel","x":644,"y":12,"width":104,"height":36},
+    {"type":"Custom","id":"materials","onPress":"choose","x":408,"y":52,"width":340,"height":168},
+    {"type":"Button","id":"down","style":"slot","text":"−","onClick":"down","x":408,"y":234,"width":56,"height":40},
+    {"type":"Text","style":"gold","bind":"layer","x":464,"y":234,"width":228,"height":40},
+    {"type":"Button","id":"up","style":"slot","text":"+","onClick":"up","x":692,"y":234,"width":56,"height":40},
+    {"type":"Button","id":"floor","style":"slot","text":"地面铺装","onClick":"floor","x":408,"y":286,"width":106,"height":40},
+    {"type":"Button","id":"wall","style":"slot","bind":"brush","onClick":"wall","x":525,"y":286,"width":106,"height":40},
+    {"type":"Button","id":"roof","visible":"$top","style":"slot","text":"屋顶","onClick":"roof","x":642,"y":286,"width":106,"height":40},
+    {"type":"Button","id":"undo","style":"close","text":"撤销","onClick":"undo","x":408,"y":336,"width":80,"height":40},
+    {"type":"Button","id":"redo","style":"close","text":"重做","onClick":"redo","x":490,"y":336,"width":80,"height":40},
+    {"type":"Button","id":"shell","style":"close","text":"起始外壳","onClick":"shell","x":572,"y":336,"width":96,"height":40},
+    {"type":"Button","id":"clear","style":"close","text":"清空","onClick":"clear","x":670,"y":336,"width":78,"height":40},
+    {"type":"Text","style":"mint","text":"拖动连续拼装 · 暗格已有结构","x":404,"y":390,"width":348,"height":32},
+    {"type":"Text","style":"muted","text":"浅色轮廓为家具，淡色块为下层材料","x":404,"y":426,"width":348,"height":28},
+    {"type":"Text","style":"gold","wrap":true,"bind":"notice","x":408,"y":460,"width":340,"height":72},
+    {"type":"Button","id":"continue","style":"slot","text":"保存并布置家具","onClick":"continue","x":408,"y":548,"width":162,"height":52},
+    {"type":"Button","id":"save","style":"sell","text":"确认建造","onClick":"save","x":584,"y":548,"width":164,"height":52}
+  ]}]
+}

@@ -1,0 +1,261 @@
+#include "room.h"
+#include "construction_grid.h"
+#include <algorithm>
+#include <cmath>
+#include <set>
+#include <optional>
+
+namespace Narusaka
+{
+    namespace
+    {
+        constexpr float rad=.01745329252f;
+        RoomPose compose(RoomPose a,RoomPose b)
+        {
+            const float c=std::cos(a.angle*rad), s=std::sin(a.angle*rad);
+            return {a.x+b.x*c-b.y*s,a.y+b.x*s+b.y*c,a.z+b.z,a.angle+b.angle};
+        }
+        struct Box
+        {
+            float x,y,w,d,c,s;
+            Box(RoomPose p,float width,float depth) : x(p.x),y(p.y),w(width/2),d(depth/2),c(std::cos(p.angle*rad)),s(std::sin(p.angle*rad)) {}
+            bool near(float px,float py,float radius) const
+            {
+                const float a=std::max(0.f,std::abs((px-x)*c+(py-y)*s)-w);
+                const float b=std::max(0.f,std::abs((py-y)*c-(px-x)*s)-d);
+                return a*a+b*b<radius*radius;
+            }
+            float width() const {return std::abs(w*c)+std::abs(d*s);}
+            float depth() const {return std::abs(w*s)+std::abs(d*c);}
+            bool separates(const Box& b) const
+            {
+                const float u=std::abs(c*b.c+s*b.s),v=std::abs(c*b.s-s*b.c);
+                return std::abs((x-b.x)*c+(y-b.y)*s)>=w+b.w*u+b.d*v-.001f ||
+                       std::abs((y-b.y)*c-(x-b.x)*s)>=d+b.d*u+b.w*v-.001f;
+            }
+        };
+        const Piece* find(const Layout& layout,const std::string& id)
+        {
+            for (const auto& p : layout.pieces) if (p.id==id) return &p;
+            return nullptr;
+        }
+    }
+    bool coversCell(RoomPose pose,const Furniture& f,RoomPose cell,float step)
+    {
+        const Box item(pose,f.w,f.d),tile({cell.x,cell.y,0,0},step,step);
+        return !item.separates(tile) && !tile.separates(item);
+    }
+    RoomPose worldPose(const Room& r, RoomPose p) {return compose({r.x,r.y,r.z,r.yaw},p);}
+    RoomPose roomLocal(const Room& r, RoomPose p) {return compose({0,0,0,-r.yaw},{p.x-r.x,p.y-r.y,p.z-r.z,p.angle});}
+    RoomPose localPose(const RoomCatalog& catalog,const Room& r,const Layout& layout,const Piece& p)
+    {
+        RoomPose pose {p.x,p.y,0,p.angle};
+        const Piece* parent=&p;
+        for (size_t i=0; i<layout.pieces.size() && !parent->parent.empty(); ++i)
+        {
+            parent=find(layout,parent->parent);
+            if (!parent) return pose;
+            pose=compose({parent->x,parent->y,catalog.furniture.at(parent->type).surface,parent->angle},pose);
+        }
+        const auto& f=catalog.furniture.at(parent->type);
+        pose.z+=parent->storey*r.height+(f.mount=="ceiling"?r.ceilingZ()-f.h:f.mount=="wall"?parent->wallHeight:f.mount=="roof"?r.height:0.f);
+        return pose;
+    }
+    void RoomCatalog::attach(const RoomState& state,Piece& p,RoomPose target,bool snap,int grid) const
+    {
+        const auto& r=state.room;
+        const auto& f=furniture.at(p.type);
+        p.parent.clear();p.x=target.x;p.y=target.y;p.angle=target.angle;
+        if (buildingPart(f)) {snapBuilding(r,f,p);return;}
+        auto fit=[&](float w,float d,float inset) {
+            Box b({p.x,p.y,0,p.angle},f.w,f.d);
+            const float x=w/2-inset-b.width(),y=d/2-inset-b.depth();
+            if (snap && x>=0 && y>=0)
+            {
+                auto fitAxis=[&](float v,float limit) {
+                    const float edge=std::floor(limit/Room::spacing(grid)+.0001f)*Room::spacing(grid);
+                    return std::clamp(Room::snap(v,grid),-edge,edge);
+                };
+                p.x=fitAxis(p.x,x);p.y=fitAxis(p.y,y);
+            }
+        };
+        if (f.mount=="table" || f.stackable)
+        {
+            float highest=-1;
+            for (const auto& q:state.layout.pieces)
+            {
+                const auto& base=furniture.at(q.type);
+                if ((f.stackable && !base.stackable) || base.surface<=0 || q.storey!=p.storey || q.id==p.id) continue;
+                auto* ancestor=&q;
+                for (size_t n=0;ancestor && ancestor->id!=p.id && !ancestor->parent.empty() && n<state.layout.pieces.size();++n)
+                    ancestor=find(state.layout,ancestor->parent);
+                if (!ancestor || ancestor->id==p.id || !ancestor->parent.empty()) continue;
+                const auto pos=localPose(*this,r,state.layout,q);
+                const auto rel=compose({0,0,0,-pos.angle},{target.x-pos.x,target.y-pos.y,0,target.angle});
+                if (std::abs(rel.x)>base.w/2 || std::abs(rel.y)>base.d/2 || pos.z+base.surface<=highest) continue;
+                highest=pos.z+base.surface;p.parent=q.id;p.x=rel.x;p.y=rel.y;p.angle=rel.angle;
+                fit(base.w,base.d,base.inset);
+            }
+            if (!p.parent.empty() || !f.stackable) return;
+        }
+        if (f.mount=="wall")
+        {
+            p.wallHeight=snap?r.hang(target.z,f.h,grid):target.z;
+            float best=.8f;
+            auto face=[&](float x,float y,float a,float length,float inset) {
+                const auto v=compose({0,0,0,-a},{target.x-x,target.y-y,0,0});
+                const float margin=std::max(0.f,(length-f.w)/2);
+                const float edge=std::floor(margin/Room::spacing(grid)+.0001f)*Room::spacing(grid);
+                const float u=snap?std::clamp(Room::snap(v.x,grid),-edge,edge):v.x;
+                const float distance=std::hypot(u-v.x,v.y+inset);
+                if (distance>=best || std::abs(v.x)>length/2+.1f) return;
+                best=distance;
+                auto pos=compose({x,y,0,a},{u,-inset,0,0});p.x=pos.x;p.y=pos.y;p.angle=a;
+            };
+            const float inset=r.shell.wall+.01f+f.d/2;
+            if (!r.plot)
+            {
+                face(0,r.d,0,r.w-2*r.shell.wall,inset);face(0,0,180,r.w-2*r.shell.wall,inset);
+                face(-r.w/2,r.d/2,90,r.d-2*r.shell.wall,inset);face(r.w/2,r.d/2,-90,r.d-2*r.shell.wall,inset);
+            }
+            for (const auto& q:state.layout.pieces) if (q.storey==p.storey && furniture.at(q.type).mount=="edge")
+                for (float a:{q.angle,q.angle+180}) face(q.x,q.y,a,furniture.at(q.type).w,(furniture.at(q.type).d+f.d)/2+.01f);
+            return;
+        }
+        p.y-=r.d/2;fit(r.w,r.d,r.plot?0:r.shell.wall);p.y+=r.d/2;
+    }
+    static bool obstructs(const Furniture& f,RoomPose pos,RoomPose point,float radius)
+    {
+        if (!f.solid) return false;
+        auto hit=[&](RoomPose center,float w,float d,float h) {
+            return center.z-h/2<point.z+1.7f && center.z+h/2>point.z+.01f && Box(center,w,d).near(point.x,point.y,radius);
+        };
+        if (f.colliders.empty()) {pos.z+=f.h/2;return hit(pos,f.w,f.d,f.h);}
+        for (const auto& b:f.colliders)
+        {
+            auto center=compose(pos,{b.x,b.y,b.z,0});
+            if (!b.pitch) {if (hit(center,b.w,b.d,b.h)) return true;continue;}
+            const float c=std::cos(b.pitch),s=std::sin(b.pitch);
+            const float along=(point.y-center.y)*std::cos(pos.angle*rad)-(point.x-center.x)*std::sin(pos.angle*rad);
+            center.z+=std::clamp(along/c,-b.d/2,b.d/2)*s;
+            if (hit(center,b.w,b.d*c+b.h*std::abs(s),b.h/c)) return true;
+        }
+        return false;
+    }
+    bool RoomCatalog::blocked(const RoomState& state,RoomPose point,float radius) const
+    {
+        for (const auto& block : state.room.blocks)
+        {
+            if (block.h<=0) continue;  // h==0 是地面铺装，不阻挡行走
+            if (block.z-block.h/2<point.z+1.7f && block.z+block.h/2>point.z &&
+                Box({block.x,block.y,0,0},block.w,block.d).near(point.x,point.y,radius)) return true;
+        }
+        for (const auto& p:state.layout.pieces)
+            if (obstructs(furniture.at(p.type),localPose(*this,state.room,state.layout,p),point,radius)) return true;
+        return false;
+    }
+    std::string RoomCatalog::validate(const Room& r,const Layout& layout,const std::vector<RoomPose>& occupants) const
+    {
+        return validatePlacement(*this,r,layout,occupants);
+    }
+    std::string validatePlacement(const RoomCatalog& catalog,const Room& r,const Layout& layout,const std::vector<RoomPose>& occupants,const HouseGrid* fixed)
+    {
+        const auto& furniture=catalog.furniture;
+        auto validCounts=[&](const auto& counts) {
+            for (const auto& [id,n] : counts) if (!furniture.count(id) || n<0 || n>10000) return false;
+            return true;
+        };
+        if (!validCounts(layout.stock)) return "家具库存无效";
+        std::set<std::string> ids;
+        size_t count=0;
+        for (const auto& p : layout.pieces)
+        {
+            const auto part=furniture.find(p.type);
+            if (p.id.empty() || !ids.insert(p.id).second || part==furniture.end() ||
+                !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.angle) ||
+                !std::isfinite(p.wallHeight) || p.wallHeight<0) return "家具编号或坐标无效";
+            count+=!buildingPart(part->second);
+        }
+        const bool construction=count!=layout.pieces.size();
+        std::optional<HouseGrid> grid;
+        if (construction || (r.plot && !fixed))
+        {
+            if (fixed) grid.emplace(*fixed);else grid.emplace(r);
+        }
+        struct Bounds {Box box; float low,high; const Furniture* f; const Piece* piece;};
+        std::vector<Bounds> placed;
+        placed.reserve(count);
+        const float inset=r.plot?0:r.shell.wall;
+        const float side=r.w/2-inset;
+        for (const auto& p : layout.pieces)
+        {
+            const auto& f=furniture.at(p.type);
+            if (p.storey<0 || p.storey>=(r.plot?Room::maxStoreys:1)) return "楼层或建筑类型无效";
+            if (p.parent.empty() && f.mount=="table") return f.name+"需要桌面支撑";
+            if (!p.parent.empty() && f.mount!="table" && !f.stackable) return f.name+"不能摆在桌面";
+            if (!p.contents.empty() && ((f.action!="store" && f.action!="open") || !validCounts(p.contents))) return "收纳内容无效";
+            if (!p.parent.empty())
+            {
+                const Piece* parent=&p;
+                for (size_t count=0; !parent->parent.empty(); ++count)
+                {
+                    parent=find(layout,parent->parent);
+                    if (!parent || parent->storey!=p.storey || count>=layout.pieces.size()) return "支撑关系无效";
+                }
+                const auto& base=furniture.at(find(layout,p.parent)->type);
+                Box b({p.x,p.y,0,p.angle},f.w,f.d);
+                if ((f.stackable && !base.stackable) || base.surface<=0 || std::abs(p.x)+b.width()>base.w/2-base.inset+.001f || std::abs(p.y)+b.depth()>base.d/2-base.inset+.001f)
+                    return f.name+"超出支撑面";
+            }
+            if (buildingPart(f))
+            {
+                auto error=grid->add(r,f,p);
+                if (!error.empty()) return error;
+            }
+            auto pos=localPose(catalog,r,layout,p);
+            for (auto point:occupants) if (obstructs(f,pos,point,Room::playerRadius)) return "家具与居民重叠";
+            if (buildingPart(f) && r.plot) continue;
+            Box b(pos,f.w,f.d);
+            const float dx=side-std::abs(b.x)-b.width(),dy=std::min(b.y,r.d-b.y)-b.depth()-inset;
+            if (std::min(dx,dy)<-.002f || pos.z<p.storey*r.height-.001f || (f.mount!="edge" && pos.z+f.h>p.storey*r.height+r.ceilingZ()+.001f)) return f.name+"超出房间边界";
+            if (!r.plot && f.mount=="wall")
+            {
+                const float a=std::remainder(pos.angle,360.f);
+                const bool sideFace=dx<=.02f && std::abs(a-(b.x<0?90.f:-90.f))<.01f;
+                const bool endFace=dy<=.02f && std::abs(std::abs(a)-(b.y<r.d/2?180.f:0.f))<.01f;
+                if (!construction && (!fixed || fixed->structures.empty()) && !sideFace && !endFace) return f.name+"需要贴墙并朝向室内";
+                if ((sideFace || endFace) && !r.custom && pos.z<2.25f && pos.z+f.h>.75f)
+                    for (const auto& m:r.modules) if (m.kind=="window" && (m.d>m.w)==sideFace)
+                    {
+                        const float along=sideFace?b.y-m.y:b.x-m.x;
+                        const float normal=sideFace?b.x-m.x:b.y-m.y;
+                        const float pane=std::max(m.w,m.d);
+                        if (std::abs(normal)<=r.shell.wall+.02f+f.d/2 && std::abs(along)<(pane+f.w)/2-.001f)
+                            return "不能挂在窗玻璃上";
+                    }
+            }
+            auto overlaps=[&](const Box& area) {return !b.separates(area) && !area.separates(b);};
+            const auto& g=r.shell;
+            if (r.hasDoor() && f.mount=="wall" && pos.z<g.doorHeight && b.y-b.depth()<=g.wall+.02f && std::abs(b.x-r.door)<g.doorWidth/2+b.width()) return "门洞没有挂载面";
+            if (r.stairs && overlaps(Box({r.stairs*(r.w/2-g.stairWidth/2),(r.stairStart()+r.stairEnd())/2,0,0},g.stairWidth,r.stairEnd()-r.stairStart()))) return "不能占用梯段";
+            for (const auto& block : r.blocks)
+            {
+                if (block.h<=0) continue;  // 铺装与家具互不阻挡（桌腿可立在铺装上）
+                if (block.z-block.h/2>=pos.z+f.h-.002f || pos.z>=block.z+block.h/2-.002f) continue;
+                const Box other({block.x,block.y,0,0},block.w,block.d);
+                if (!b.separates(other) && !other.separates(b)) return f.name+"与建筑结构重叠";
+            }
+            if (buildingPart(f)) continue;
+            for (const auto& other:placed)
+            {
+                if (other.high<=pos.z+.002f || pos.z+f.h<=other.low+.002f || p.parent==other.piece->id || other.piece->parent==p.id) continue;
+                const bool rug=f.mount=="rug" && f.action.empty(),under=other.f->mount=="rug" && other.f->action.empty();
+                if (rug!=under) continue;
+                if (overlaps(other.box)) return f.name+"与"+other.f->name+"重叠";
+            }
+            placed.push_back({b,pos.z,pos.z+f.h,&f,&p});
+        }
+        if (grid) return grid->check(catalog,r,layout);
+        return fixed?fixed->check(catalog,r,layout):std::string{};
+    }
+}

@@ -335,21 +335,28 @@ namespace Piccolo
         const auto& sources = m_registry->storage<PointLightComponent>();
         const auto& poses   = m_registry->storage<TransformComponent>();
         const auto& layers  = m_registry->storage<WorldLayerComponent>();
+        // Use this tick's committed pose, not the camera or last tick's character snapshot.
+        const auto player = m_current_active_character ?
+            poses.get(static_cast<entt::entity>(m_current_active_character->getObjectID())).getPosition() : Vector3::ZERO;
         lights.reserve(m_point_light_entities.size());
         for (bool shadows : {true, false})
         {
             for (auto entity : m_point_light_entities)
             {
                 const auto& light = sources.get(entity);
-                if (light.m_cast_shadows != shadows || !light.validateResource() || light.m_flux == Vector3::ZERO)
+                if (shadows && !light.m_cast_shadows)
+                    continue;
+                const Vector3 position = poses.get(entity).getPosition();
+                const float range = light.m_player_shadow_distance;
+                const bool cast = light.m_cast_shadows && (range == 0.f ||
+                    (m_current_active_character && (position - player).squaredLength() <= range * range));
+                if (cast != shadows || !light.validateResource() || light.m_flux == Vector3::ZERO)
                     continue;
                 if (layers.contains(entity) && layers.get(entity).m_alternate != m_alternate)
                     continue;
-
-                const Vector3 position = poses.get(entity).getPosition();
                 if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z))
                     continue;
-                lights.push_back({position, light.m_flux, light.m_cast_shadows});
+                lights.push_back({position, light.m_flux, cast});
             }
         }
     }
