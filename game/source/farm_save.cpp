@@ -1,8 +1,8 @@
 #include "farm.h"
+#include "runtime/core/math/grid.h"
 #include "runtime/function/story/story.h"
 #include "runtime/resource/asset_manager/asset_manager.h"
 #include <algorithm>
-#include <cmath>
 #include <fstream>
 
 namespace Narusaka
@@ -97,15 +97,15 @@ namespace Narusaka
 
     bool Farm::restorePlots(const Json& fields)
     {
-        if (!fields.is_array() || fields.array_items().size()>240) return false;
+        if (!fields.is_array() || fields.array_items().size()>960) return false;
         std::map<Cell,Plot> changes;
         for (const auto& row:fields.array_items())
         {
-            if (!integer(row["x"],-22,22) || !integer(row["y"],-19,3) || !row["cleared"].is_bool() ||
+            if (!integer(row["x"],-23,22) || !integer(row["y"],-20,3) || !row["cleared"].is_bool() ||
                 !row["tilled"].is_bool() || !row["wet"].is_bool() || !row["crop"].is_string() ||
                 !integer(row["growth"],0,2) || !integer(row["quality"],0,2) || !row["elapsed"].is_number()) return false;
             Cell cell{row["x"].int_value(),row["y"].int_value()};
-            if (std::abs(cell.first)<4 || cell.first%2 || cell.second%2==0) return false;
+            if (cell.first>=-3 && cell.first<3) return false;
             auto [it,inserted]=changes.try_emplace(cell);
             if (!inserted) return false;
             auto& p=it->second;

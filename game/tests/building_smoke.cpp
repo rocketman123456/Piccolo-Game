@@ -58,12 +58,13 @@ int main(int argc, char** argv)
         const float stair=building["stair_x"].number_value(), landing=building["stair_end"].number_value()+.8f;
         const float aisle=market ? -.25f : stair-1.65f;
         const float entry=(config.m_center-front).dotProduct(right);
-        if (floors<1 || floors>5 || depth<10.7f || storey<2.8f) throw std::runtime_error("Invalid room dimensions");
+        if (floors<1 || floors>5 || depth<11 || std::fmod(depth,.25f) || (storey!=3 && storey!=3.25f))
+            throw std::runtime_error("Invalid room dimensions");
         heights.insert(floors);
         rooms+=floors;
         const auto at = [&](float x, float y, int floor) { return front+right*x+inward*y+Vector3::UNIT_Z*(floor*storey); };
         // Turn halfway across the front landing, clear of the open door and the guard rail.
-        const float turn=(float(building["stair_start"].number_value())+.18f)/2;
+        const float turn=(float(building["stair_start"].number_value())+.25f)/2;
         std::vector<Vector3> path {at(entry,-.65f,0), at(entry,turn,0)};
         if (floors==1)
         {

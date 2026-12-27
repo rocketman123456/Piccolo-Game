@@ -1,7 +1,9 @@
 #pragma once
 #include "room_panel.h"
+#include "room_build_ui.h"
 #include "runtime/function/framework/object/object_id_allocator.h"
 #include <memory>
+#include <set>
 #include "runtime/core/math/vector3.h"
 
 namespace Piccolo { class Level; class GObject; }
@@ -22,6 +24,10 @@ namespace Narusaka
     private:
         using Objects=std::vector<Piccolo::GObjectID>;
         bool build(Piccolo::Level&,const RoomState&,Objects&);
+        bool buildShell(Piccolo::Level&,const Room&,Objects&);
+        void installShell(Piccolo::Level&,const Room&,Objects);
+        std::map<std::string,Objects> shells;
+        std::set<std::string> conflicts;
         bool apply(RoomState next);
         void close();
         void interact();
@@ -38,6 +44,9 @@ namespace Narusaka
         std::filesystem::path folder;
         RoomState draft;
         RoomPanel panel;
+        RoomBuildUI builder;
+        Piccolo::UIDocument prompt;
+        bool building=false;
         size_t current=SIZE_MAX,target=SIZE_MAX;
         std::vector<size_t> reachable;
         bool manualTarget=false;

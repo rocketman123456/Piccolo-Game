@@ -1,4 +1,5 @@
 #pragma once
+#include "construction_grid.h"
 #include "inventory.h"
 #include "runtime/function/ui/ui_document.h"
 #include <array>
@@ -11,6 +12,8 @@ namespace Piccolo { class Level; class GObject; class StoryRuntime; class Animat
 
 namespace Narusaka
 {
+    constexpr Piccolo::GridAxis fieldAxis{4*cellSize};
+
     class Farm
     {
     public:

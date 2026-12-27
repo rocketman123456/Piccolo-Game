@@ -1,4 +1,6 @@
 #include "room.h"
+#include "room_construction.h"
+#include <charconv>
 #include "runtime/resource/asset_manager/asset_manager.h"
 #include <algorithm>
 #include <cmath>
@@ -85,6 +87,7 @@ namespace Narusaka
             if (!old.count(p.id) && (p.locked || !p.npc || !p.event.empty() || (!restoring && !p.contents.empty()))) return false;
         }
         const bool fixed=!before.room.editable;
+        if (fixed && (before.room.custom!=after.room.custom || before.room.courses!=after.room.courses)) return false;
         if (fixed && (old.size()!=newer.size() || before.layout.stock!=after.layout.stock)) return false;
         for (const auto& [id,p] : old)
         {
@@ -115,13 +118,22 @@ namespace Narusaka
         *this = {};
         root=assetRoot/"rooms";
         const auto data=loadFile(root/"catalog.json");
+        for (const auto& entry : data["gridPalette"].array_items())
+        {
+            const auto& key=entry["value"].string_value();
+            const auto& rgb=entry["color"].string_value();
+            unsigned color=0;
+            if (key.size()!=1 || rgb.size()!=6 || std::from_chars(rgb.data(),rgb.data()+6,color,16).ptr!=rgb.data()+6) return false;
+            materials.emplace(key.front(),Material{entry["label"].string_value(),color});
+        }
         for (const auto& f : data["furniture"].array_items())
         {
             auto number=[&](const char* key){return float(f[key].number_value());};
             Furniture def {f["id"].string_value(),f["name"].string_value(),f["model"].string_value(),f["action"].string_value(),
                            f["mount"].string_value(),number("w"),number("d"),number("h"),number("seat"),number("surface"),
                            f["solid"].bool_value(),f["stock"].int_value()};
-            if (def.id.empty() || def.w<=0 || def.d<=0 || def.h<=0 || !furniture.emplace(def.id,def).second) return false;
+            if (def.id.empty() || def.w<=0 || def.d<=0 || def.h<=0 || std::fmod(def.w,cellSize) ||
+                std::fmod(def.d,cellSize) || !furniture.emplace(def.id,def).second) return false;
         }
         for (const auto& style : data["styles"].array_items())
         {
@@ -141,8 +153,15 @@ namespace Narusaka
                        r["style"].string_value(),r["floor"].int_value(),r["stairs"].int_value(),number("x"),number("y"),number("z"),
                        number("yaw"),number("w"),number("d"),number("height"),number("door"),r["editable"].bool_value()};
             room.source=r["source"].string_value();
+            room.top=r["top"].bool_value();
             if (room.id.empty() || room.id.find_first_of("/\\")!=std::string::npos || !ids.insert(room.id).second ||
-                room.w<=0 || room.d<=0 || room.height<=0) return false;
+                room.w<6 || room.w>8 || room.d<11 || room.d>12.25f || std::fmod(room.w,2*cellSize) ||
+                std::fmod(room.d,cellSize) || std::fmod(room.door,cellSize) || (room.height!=3 && room.height!=3.25f)) return false;
+            if (!r["courses"].is_null())
+            {
+                if (!RoomGrid(room).compile(*this,room,r["courses"].string_value())) return false;
+                room.custom=false; // The scene already contains the authored mesh and colliders.
+            }
             const auto file=root/"layouts"/(room.id+".json");
             if (fs::exists(file))
             {
@@ -186,7 +205,15 @@ namespace Narusaka
     {
         auto data=loadFile(file);
         Layout next;
-        if (data["room"].string_value()!=state.room.id || !decode(*this,data,next) || !validate(state.room,next).empty()) return false;
+        if (data["room"].string_value()!=state.room.id || !decode(*this,data,next)) return false;
+        if (!data["courses"].is_null())
+        {
+            Room room=state.room;
+            if (!room.editable || data["width"].number_value()!=room.w || data["depth"].number_value()!=room.d ||
+                !RoomGrid(room).compile(*this,room,data["courses"].string_value()) || !validate(room,next).empty()) return false;
+            state.room=std::move(room);
+        }
+        else if (!validate(state.room,next).empty()) return false;
         state.layout=std::move(next);
         return true;
     }
@@ -198,8 +225,15 @@ namespace Narusaka
         for (const auto& p : state.layout.pieces)
             rows.emplace_back(Json::object{{"id",p.id},{"type",p.type},{"parent",p.parent},{"x",p.x},{"y",p.y},
                 {"angle",p.angle},{"on",p.on},{"event",p.event},{"locked",p.locked},{"npc",p.npc},{"contents",counts(p.contents)}});
-        Json data=Json::object{{"version",1},{"room",state.room.id},{"editable",state.room.editable},{"pieces",std::move(rows)},
-                               {"preset",state.room.preset},{"style",state.room.style},{"stock",counts(state.layout.stock)}};
+        Json::object fields{{"version",1},{"room",state.room.id},{"editable",state.room.editable},{"pieces",std::move(rows)},
+                            {"preset",state.room.preset},{"style",state.room.style},{"stock",counts(state.layout.stock)}};
+        if (state.room.custom)
+        {
+            fields["courses"]=state.room.courses;
+            fields["width"]=state.room.w;
+            fields["depth"]=state.room.d;
+        }
+        Json data(std::move(fields));
         std::error_code ec;
         fs::create_directories(file.parent_path(),ec);
         return !ec && Piccolo::AssetManager::writeJson(file,data.dump());

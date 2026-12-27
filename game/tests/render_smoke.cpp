@@ -155,6 +155,8 @@ int main(int argc, char** argv)
             return items.count(id)?items.at(id).int_value():0;
         };
         auto work=[&](int slot,bool prop) {
+            auto* pose=objectNamed("Ritsu")->tryGetComponent(TransformComponent);
+            pose->setRotation(Quaternion(0,0,0,1));
             press(GLFW_KEY_1+slot-1);
             press(GLFW_KEY_R);
             advance(3);
@@ -163,7 +165,7 @@ int main(int argc, char** argv)
                 throw std::runtime_error("Missing farm pose or wrong hand prop: "+std::to_string(slot));
             advance(5);
         };
-        cross({4,-8.15f,0});
+        cross({4.5f,-13.4f,0});
         advance(2);
         work(1,true);
         work(5,false);
@@ -265,7 +267,7 @@ int main(int argc, char** argv)
         frames("asset/level/kitayama.level.json");
         if (ctx.m_world_manager->gameState()->money()!=balance || count("hoe")!=1)
             throw std::runtime_error("Trade lost or starter kit duplicated on return");
-        cross({4,-8.15f,0});
+        cross({4.5f,-13.4f,0});
         advance(2);
         work(6,false);
         if (count("carrot_seed")!=5) throw std::runtime_error("Tilled soil lost on return");

@@ -1,4 +1,5 @@
 #include "room.h"
+#include "construction_grid.h"
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -62,6 +63,12 @@ namespace Narusaka
             auto pos=localPose(*this,state.room,state.layout,p);
             if (pos.z<point.z+1.7f && pos.z+f.h>point.z && Box(pos,f.w,f.d).near(point.x,point.y,radius)) return true;
         }
+        for (const auto& block : state.room.blocks)
+        {
+            if (block.h<=0) continue;  // h==0 是地面铺装，不阻挡行走
+            if (block.z-block.h/2<point.z+1.7f && block.z+block.h/2>point.z &&
+                Box({block.x,block.y,0,0},block.w,block.d).near(point.x,point.y,radius)) return true;
+        }
         return false;
     }
     std::string RoomCatalog::validate(const Room& r,const Layout& layout,const std::vector<RoomPose>& occupants) const
@@ -78,7 +85,7 @@ namespace Narusaka
         struct Bounds {Box box; float low,high; const Furniture* f;};
         std::vector<Bounds> placed;
         std::vector<Box> obstacles;
-        const float side=r.w/2-.18f;
+        const float side=r.w/2-cellSize;
         for (const auto& p : layout.pieces)
         {
             const auto& f=furniture.at(p.type);
@@ -100,11 +107,18 @@ namespace Narusaka
             }
             auto pos=localPose(*this,r,layout,p);
             Box b(pos,f.w,f.d);
-            const float dx=side-std::abs(b.x)-b.width(), dy=std::min(b.y,r.d-b.y)-b.depth()-.18f;
+            const float dx=side-std::abs(b.x)-b.width(), dy=std::min(b.y,r.d-b.y)-b.depth()-cellSize;
             if (std::min(dx,dy)<-.002f || pos.z<0 || pos.z+f.h>r.height-.09f) return f.name+"超出房间边界";
             if (f.mount=="wall" && std::min(dx,dy)>.1f) return f.name+"需要贴墙";
             if (b.y-b.depth()<1.35f && (std::abs(b.x-r.door)<1.18f+b.width() || r.stairs)) return "请留出入口和楼梯平台";
             if (r.stairs && r.stairs*b.x+b.width()>r.w/2-2.09f) return "不能占用楼梯或平台";
+            for (const auto& block : r.blocks)
+            {
+                if (block.h<=0) continue;  // 铺装与家具互不阻挡（桌腿可立在铺装上）
+                if (block.z-block.h/2>=pos.z+f.h-.002f || pos.z>=block.z+block.h/2-.002f) continue;
+                const Box other({block.x,block.y,0,0},block.w,block.d);
+                if (!b.separates(other) && !other.separates(b)) return f.name+"与建筑结构重叠";
+            }
             for (const auto& other : placed)
             {
                 if (other.high<=pos.z+.002f || pos.z+f.h<=other.low+.002f ||
@@ -114,8 +128,13 @@ namespace Narusaka
             placed.push_back({b,pos.z,pos.z+f.h,&f});
             if (f.solid && pos.z<1.7f) obstacles.push_back(b);
         }
+        for (const auto& block : r.blocks)
+        {
+            if (block.h>0 && block.z-block.h/2<1.7f && block.z+block.h/2>0)
+                obstacles.emplace_back(RoomPose{block.x,block.y,0,0},block.w,block.d);
+        }
         // Flood the actual free space from the door. Reserve one continuous route to the stair return.
-        constexpr float step=.2f;
+        constexpr float step=cellSize;
         const int width=int((r.w-1)/step)+1,height=int((r.d-1)/step)+1;
         if (width<=1 || height<=1) return "房间太小";
         std::vector<unsigned char> grid(width*height);

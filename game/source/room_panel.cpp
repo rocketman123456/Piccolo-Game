@@ -1,4 +1,5 @@
 #include "room_panel.h"
+#include "construction_grid.h"
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <algorithm>
@@ -96,8 +97,10 @@ namespace Narusaka
 
     void RoomPanel::reset() { *this = RoomPanel{}; }
 
-    bool RoomPanel::commit(const RoomCatalog&, RoomState& state, RoomState next, bool studio, unsigned gesture)
+    bool RoomPanel::commit(const RoomCatalog& catalog, RoomState& state, RoomState next, bool studio, unsigned gesture)
     {
+        for (auto& p : next.layout.pieces)
+            if (p.parent.empty() && (p.id==selected || group.count(p.id))) alignFurniture(p,catalog.furniture.at(p.type));
         if (!studio && !mayEdit(state, next))
         {
             message = "该操作涉及受保护的家具或库存不足";
@@ -230,12 +233,13 @@ namespace Narusaka
             dl->AddQuadFilled(project(x0,y0),project(x1,y0),project(x1,y1),project(x0,y1),color);
         };
         rect(-r.w/2,0,r.w/2,r.d,IM_COL32(66,72,81,255));
-        constexpr float steps[]{0.f,.25f,.1f,.05f};
-        const float step = steps[grid];
-        const auto snap = [&](float v) { return step ? std::round(v/step)*step : v; };
+        for (const auto& b : r.blocks)
+            if (b.z-b.h/2<r.height)
+                rect(b.x-b.w/2,b.y-b.d/2,b.x+b.w/2,b.y+b.d/2,
+                     IM_COL32(b.color>>16,(b.color>>8)&255,b.color&255,b.h?210:90));
         if (showGrid)
         {
-            const float spacing = std::max(step, scale < 65 ? .5f : .25f);
+            constexpr float spacing=cellSize;
             const ImU32 color = IM_COL32(180,190,210,35);
             for (float x = std::ceil(-r.w/2/spacing)*spacing; x < r.w/2; x += spacing)
                 dl->AddLine(project(x,0),project(x,r.d),color);
@@ -249,7 +253,7 @@ namespace Narusaka
             if (r.stairs > 0) rect(r.w/2-2.09f,0,r.w/2,r.d,color);
             if (r.stairs < 0) rect(-r.w/2,0,-r.w/2+2.09f,r.d,color);
         }
-        dl->AddLine(project(r.door-.48f,0),project(r.door+.48f,0),IM_COL32(107,246,191,255),4.f);
+        dl->AddLine(project(r.door-1,0),project(r.door+1,0),IM_COL32(107,246,191,255),4.f);
         const auto mouse = ImGui::GetMousePos();
         const float x = (mouse.x-center.x)/scale, y = (center.y-mouse.y)/scale+r.d/2;
         const Piece* picked = nullptr;
@@ -346,7 +350,7 @@ namespace Narusaka
         {
             RoomState next = state;
             Piece p;
-            RoomPose target{snap(x),snap(y),0,dropping ? 0.f : armedAngle};
+            RoomPose target{x,y,0,dropping ? 0.f : armedAngle};
             if (placing)
             {
                 p.type = dropping ? dropping : armed;
@@ -357,7 +361,7 @@ namespace Narusaka
             {
                 p = *moving;
                 target = localPose(catalog,r,state.layout,p);
-                target.x = snap(x+grabX); target.y = snap(y+grabY);
+                target.x = x+grabX; target.y = y+grabY;
             }
             const auto& f = catalog.furniture.at(p.type);
             const Piece* support = nullptr;
@@ -378,7 +382,7 @@ namespace Narusaka
                 const auto a = rotate(1,0,target.angle);
                 const float hx = (std::abs(a.x)*f.w+std::abs(a.y)*f.d)/2;
                 const float hy = (std::abs(a.y)*f.w+std::abs(a.x)*f.d)/2;
-                const float side = std::max(0.f,r.w/2-.18f-hx), end = .18f+hy;
+                const float side = std::max(0.f,r.w/2-cellSize-hx), end = cellSize+hy;
                 if (end <= r.d-end)
                 {
                     if (side-std::abs(target.x) < std::min(target.y-end,r.d-end-target.y))
@@ -387,10 +391,13 @@ namespace Narusaka
                 }
             }
             position(p,target,support,base);
+            if (!support) alignFurniture(p,f);
             if (placing) next.layout.pieces.push_back(p);
             else
             {
                 transformGroup(next.layout,*moving,p);
+                for (auto& q : next.layout.pieces)
+                    if (q.parent.empty() && group.count(q.id)) alignFurniture(q,catalog.furniture.at(q.type));
                 *piece(next.layout,p.id) = p;
             }
             auto error = catalog.validate(r,next.layout);
@@ -454,7 +461,7 @@ namespace Narusaka
         ImGui::BeginDisabled(!studio && fixed(state.layout,p));
         float coordinates[]{p.x,p.y};
         ImGui::SetNextItemWidth(-1);
-        if (ImGui::DragFloat2("##position",coordinates,.02f,0,0,"%.2f m"))
+        if (ImGui::DragFloat2("##position",coordinates,p.parent.empty()?cellSize:.02f,0,0,"%.3f m"))
         { p.x=coordinates[0]; p.y=coordinates[1]; put(p,ImGui::GetActiveID()); }
         ImGui::SetNextItemWidth(-1);
         if (ImGui::DragFloat("##angle",&p.angle,1.f,0,0,"朝向 %.0f°"))
@@ -542,8 +549,7 @@ namespace Narusaka
         ImGui::SameLine(); ImGui::Checkbox("通行",&clearance);
         ImGui::SameLine(); ImGui::Checkbox("交互",&interaction);
         ImGui::SameLine(); ImGui::Checkbox("人物",&person);
-        ImGui::SameLine(); ImGui::SetNextItemWidth(90);
-        ImGui::Combo("##snap",&grid,"自由\0 0.25 m\0 0.10 m\0 0.05 m\0");
+        ImGui::SameLine(); ImGui::TextDisabled("%.2f m",cellSize);
         if (shortcuts && !io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_R))
         {
             const float turn = io.KeyShift ? 15.f : 90.f;

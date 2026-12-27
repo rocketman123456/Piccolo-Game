@@ -147,22 +147,22 @@ def farm_models():
     export('SaleLid')
     for stage in ('Dry','Wet','SeedDry','SeedWet','SproutDry','SproutWet','Turnip','Carrot'):
         wet=stage.endswith('Wet')
-        box(0,0,.013,1.96,1.96,.06,'hair' if wet else 'wood')
-        for x in (-.64,0,.64):
-            box(x,0,.053,.54,1.86,.065,'beam' if wet else 'cedar')
-            for y in (-.55,0,.55):
-                if wet: box(x+.19,y,.087,.025,.18,.008,'glint')
-                if stage.startswith('Seed'): puff(x,y,.09,.08,.055,.04,'cream')
+        box(0,0,.013,.98,.98,.06,'hair' if wet else 'wood')
+        for x in (-.32,0,.32):
+            box(x,0,.053,.27,.93,.065,'beam' if wet else 'cedar')
+            for y in (-.275,0,.275):
+                if wet: box(x+.095,y,.087,.025,.09,.008,'glint')
+                if stage.startswith('Seed'): puff(x,y,.09,.055,.04,.04,'cream')
                 if stage.startswith('Sprout') or stage in ('Turnip','Carrot'):
                     z=.12
                     if stage=='Turnip':
-                        puff(x,y,.19,.19,.19,.17,'chalk')
-                        z=.35
+                        puff(x,y,.12,.12,.12,.11,'chalk')
+                        z=.25
                     elif stage=='Carrot':
-                        rings(x,y,[(.07,.08,.08),(.28,.145,.145),(.32,.11,.11)],'clay')
-                        z=.32
-                    for s in (-1,1): puff(x+s*.085,y,z+.05,.12,.06,.08,'lime' if s==1 else 'leaf')
-                    if z>.2: puff(x,y,z+.13,.06,.07,.16,'leaf')
+                        rings(x,y,[(.05,.055,.055),(.2,.1,.1),(.23,.075,.075)],'clay')
+                        z=.23
+                    for s in (-1,1): puff(x+s*.05,y,z+.04,.08,.045,.06,'lime' if s==1 else 'leaf')
+                    if z>.2: puff(x,y,z+.09,.042,.05,.12,'leaf')
         export('Farm'+stage)
 
 
@@ -342,11 +342,11 @@ def surface():
         for y in (-22,-15,-10,1,6): m.place('Lantern',s*1.95,y)
         left=-23 if s<0 else 3
         areas.append(('field',left,-20,left+20,4))
-        for x in range(left+1,left+20,2):
-            for y in range(-19,4,2):
+        for x in range(left,left+20):
+            for y in range(-20,4):
                 cover=r.choices(('Meadows','PlotSod','PlotStone','PlotBranch','PlotStump','PlotSoil'),
                                 weights=(42,22,10,10,5,11))[0]
-                m.place(cover,x,y,f'KitayamaPlot_{x}_{y}')
+                m.place(cover,x+.5,y+.5,f'KitayamaPlot_{x}_{y}')
         for y in range(-22,25,5):
             x=s*r.uniform(24,26)
             m.place('Cedar0',x,y)

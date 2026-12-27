@@ -151,6 +151,44 @@ int main(int argc, char** argv)
         Narusaka::readAssetJson(root/"data/prefabs.json")["environment"]["KitayamaCedar1"]["layers"].int_value()!=6 ||
         !fs::exists(root/"runtime/asset/objects/narusaka/KitayamaCedar1.obj"))
         throw std::runtime_error("Cedar publish did not reach the inner forest");
+    io.DisplaySize={1280,900};
+    panel.openAsset(lot);
+    frame(); frame(); frame();
+    studio=ImGui::FindWindowByName("Building Studio");
+    model=child("##model");
+    auto* tools=child("##structure");
+    activate(tools->GetID("起始外壳"));
+    if (!panel.dirty() || !panel.previewReady()) throw std::runtime_error("Starter shell preview failed");
+    activate(tools->GetID("空白拼装"));
+    activate(ImHashStr("薄荷绿",0,tools->GetID("grid")));
+    activate(model->GetID("1F"));
+    frame();
+    const auto blank=signature();
+    ImRect canvas(FLT_MAX,FLT_MAX,-FLT_MAX,-FLT_MAX);
+    for (const auto& v : tools->DrawList->VtxBuffer)
+        if (v.col==IM_COL32(42,58,60,255)) canvas.Add(v.pos);
+    if (canvas.GetWidth()<=0 || std::abs(canvas.GetWidth()/canvas.GetHeight()-30.f/46)>.001f)
+        throw std::runtime_error("Wrong grid aspect ratio: "+std::to_string(canvas.GetWidth())+" x "+std::to_string(canvas.GetHeight()));
+    const float pitch=canvas.GetWidth()/30;
+    io.AddMousePosEvent(canvas.Min.x+pitch*.5f,canvas.Max.y-pitch*8.5f); frame();
+    io.AddMouseButtonEvent(0,true); frame();
+    if (ImGui::GetActiveID()!=ImHashStr("workbenchCanvas",0,tools->GetID("grid")))
+        throw std::runtime_error("Canvas missed click: "+std::to_string(io.MousePos.x)+","+std::to_string(io.MousePos.y)+" scroll="+std::to_string(tools->Scroll.y));
+    io.AddMousePosEvent(canvas.Min.x+pitch*5.5f,canvas.Max.y-pitch*8.5f); frame();
+    io.AddMouseButtonEvent(0,false); frame(); frame();
+    frame();
+    if (!panel.previewReady() || signature()==blank) throw std::runtime_error("Grid stroke missing in preview: "+std::to_string(panel.previewReady()));
+    activate(studio->GetID("撤销"));
+    frame();
+    if (signature()!=blank || !panel.previewReady()) throw std::runtime_error("Grid stroke undo failed");
+    activate(studio->GetID("重做"));
+    activate(studio->GetID("###publish"));
+    if (published!=3 || panel.dirty()) throw std::runtime_error("Grid publish failed");
+    const auto layout=Narusaka::readAssetJson(root/"data/street.json");
+    const auto& north=layout["north"].array_items();
+    const auto first=std::find_if(north.begin(),north.end(),[](const auto& row){ return row.is_object(); });
+    if (first==north.end() || (*first)["overrides"]["blocks"]["0:0"][8].string_value()!="MMMMMM........................")
+        throw std::runtime_error("Grid stroke material or interpolation failed");
     ImGui::DestroyContext();
     config.reset();
     fs::remove_all(root);

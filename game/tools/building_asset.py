@@ -11,6 +11,7 @@ import geometry
 from palette import colors, VARIANTS
 from prefabs import DEFAULTS
 from market_square import SHOP_SIGNS
+from building_grid import PALETTE
 import environment_models as environment
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -18,7 +19,7 @@ GOODS = ('果蔬','鲜鱼','面包','汽水','刨冰','牛奶')
 QUAY = (37,42,47,52,57,71,76)
 LABELS = dict(floors='楼层', width='面宽', depth='进深', storey='层高', panes='窗格', roofStyle='屋顶',
               wall='外墙', roof='屋面', trim='棚布', post='立柱', striped='条纹')
-RANGES = dict(floors=(1,5), width=(7.2,8.0), depth=(10.8,12.25), storey=(3.0,3.4), panes=(2,5))
+RANGES = dict(floors=(1,5), width=(7.5,8.0), depth=(11,12.25), storey=(3.0,3.25), panes=(2,5))
 CHOICES = dict(wall=('cream','chalk','mint','wood','cedar','stone','slate','clay'), roof=('tile','clay','slate','ink','red'),
                post=('beam','wood','cedar','steel'), trim=('redCloth','blueCloth','greenCloth','brownCloth','blackCloth'),
                roofStyle=('auto','flat','pitched'))
@@ -45,7 +46,7 @@ def validate(spec, original, recipes):
     for key,value in spec.items():
         if key in RANGES:
             lo,hi=RANGES[key]
-            if (type(value) not in (int,float) or not lo<=value<=hi or
+            if (type(value) not in (int,float) or not lo<=value<=hi or value % (.5 if key=='width' else .25) or
                     key in ('floors','panes') and type(value) is not int):
                 raise ValueError(f'{LABELS[key]}超出范围：{lo} – {hi}')
         elif key in CHOICES and value not in CHOICES[key] or key=='striped' and type(value) is not bool:
@@ -71,7 +72,7 @@ def targets(catalog, layout):
         side='北街' if model.startswith('North') else '南街'
         yield model,f'{side} · {row["x"]} / {spec["sign"] or "住宅"}', 'lots', model, spec, '仅此地块，保留招牌与室内业态'
     for i,spec in enumerate(catalog['shops']):
-        yield 'MarketShop'+str(i),'集市店铺 · '+SHOP_SIGNS[i], 'shops', i, spec, '共享店型 · 4 栋 / 6 × 10.8 米'
+        yield 'MarketShop'+str(i),'集市店铺 · '+SHOP_SIGNS[i], 'shops', i, {'blocks':None,**spec}, '共享店型 · 4 栋 / 6 × 11 米'
     for i,spec in enumerate(catalog['stalls']):
         yield 'MarketStall'+str(i),'集市摊位 · '+GOODS[i], 'stalls', i, spec, '共享摊型 · 6 摊，保留商品'
     for i,spec in enumerate(catalog['quay']):
@@ -99,6 +100,8 @@ def preview(group,index,spec,shops):
             emit_preview(group,index,spec,shops)
         pigments={tile:int(colors[VARIANTS.get(key,geometry.signs.get(key,key))],16)
                   for key,tile in geometry.tiles.items() if VARIANTS.get(key,geometry.signs.get(key,key)) in colors}
+        if spec.get('blocks') is not None and sum(3*(len(f[0])-2) for f in geometry.faces)>=65536:
+            raise ValueError('拼装网格过于复杂，请合并相邻材料或减少窗格')
         faces=[]
         for points,normal,_,uv,_ in geometry.faces:
             u,v=uv[0][:2]
@@ -107,7 +110,7 @@ def preview(group,index,spec,shops):
         if not faces:
             raise ValueError('未生成模型网格')
         return dict(faces=faces,floors=spec.get('floors',1 if group in ('landmarks','kitayama') else 0),
-                    storey=spec.get('storey',3.2))
+                    storey=spec.get('storey',3.25))
     finally:
         geometry.faces.clear()
         geometry.shapes.clear()
@@ -238,6 +241,14 @@ def bake(project,stage,group,index,layout,config,roots,levels):
     else:
         models.add('NorthShrine' if index=='shrine' else 'SouthMarket')
     files={}
+    for model in tuple(models|tree_models):
+        directory=stage/'asset/objects/narusaka'
+        if not (directory/(model+'Base.obj')).exists(): continue
+        if model in models:
+            models.add(model+'Base')
+            models.update(p.stem for p in directory.glob(model+'Shell[1-5].obj'))
+        else:
+            tree_models.add(model+'Base')
     for model in models|tree_models:
         base=Path('objects/narusaka')/model
         for suffix in (('.obj',) if group=='environment' or model not in models else ('.obj','.object.json','Glass.obj')):
@@ -296,6 +307,7 @@ def run(request,project=PROJECT):
         check(original)
         return dict(source=source,version=version,label=label,group=group,spec=original,scope=scope,
                     fields=list(environment.fields(index,original) if is_environment else fields(original)),
+                    gridPalette=PALETTE if group in ('lots','buildings','shops') else [],
                     targets=[[e[0],e[1]] for e in entries],
                     presets={k:{**DEFAULTS,**v} for k,v in recipes.items()} if group=='lots' else {},
                     **preview(group,index,original,layout['shops']))
@@ -308,6 +320,9 @@ def run(request,project=PROJECT):
     if action!='save':
         raise ValueError('未知建筑操作')
     name=request.get('name','')
+    if spec.get('blocks') is not None:
+        # Reject an invalid or over-budget draft before staging any scene assets.
+        preview(group,index,spec,layout['shops'])
     if name:
         if group not in ('lots','buildings') or not re.fullmatch('[A-Za-z][A-Za-z0-9_]{0,47}',name):
             raise ValueError('预设名限英文开头，英文、数字或下划线，最多 48 位')

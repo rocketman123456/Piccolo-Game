@@ -1,5 +1,7 @@
 #include "street_walk_world.h"
 #include "runtime/function/framework/component/camera/camera_component.h"
+#include "runtime/function/framework/component/door/door_component.h"
+#include "runtime/function/framework/component/transform/transform_component.h"
 #include "runtime/function/framework/component/motor/motor_component.h"
 #include "runtime/function/story/story_asset.h"
 #include <algorithm>
@@ -68,6 +70,10 @@ int main(int argc, char** argv)
         const auto& config=doors.config(*it);
         remaining.erase(it);
         door=config.m_target;
+        std::shared_ptr<GObject> sliding;
+        for (const auto& [_,object] : level.getAllGObjects())
+            if (object->getName()==door) { sliding=object; break; }
+        if (!sliding) fail("Missing sliding door");
         const float entry=(config.m_center-front).dotProduct(right);
         auto across=[&](float u) { const auto p=front+right*u; walk(right.x!=0,right.x ? p.x : p.y); };
         auto along=[&](float v) { const auto p=front+inward*v; walk(inward.x!=0,inward.x ? p.x : p.y); };
@@ -78,7 +84,7 @@ int main(int argc, char** argv)
         if (recessed) { walk(false,0); along(street); }
         across(entry);
         along(market && inward.y ? street : -1.25f);
-        auto open=[&] {
+        auto open=[&](bool returning) {
             const auto original = world.player->getRotation();
             const auto d = config.m_center-pos();
             world.player->setRotation(Quaternion(Radian(std::atan2(d.x,-d.y)),Vector3::UNIT_Z));
@@ -88,20 +94,35 @@ int main(int argc, char** argv)
                 step();
                 if (!level.getInteractionPrompt().empty()) break;
             }
+            auto* door=sliding->tryGetComponent(DoorComponent);
+            // A passing shopper restarts the full idle interval, even after leaving the sweep.
+            if (returning)
+                for (int i=0; i<30*(config.m_auto_close_delay+config.m_duration)+2 && door->open() && !door->blocked(); ++i)
+                    step();
             const auto prompt=level.getInteractionPrompt();
-            if (prompt.find("[E]  Open")!=0) fail("Expected open prompt, got "+prompt);
-            key(GLFW_KEY_E,true);
-            step();
-            key(GLFW_KEY_E,false);
+            if (returning && door->open())
+            {
+                if (!door->blocked() || prompt!=config.m_blocked_prompt) fail("Door failed to auto-close: "+prompt);
+            }
+            else
+            {
+                if (prompt.find("[E]  Open")!=0) fail("Expected open prompt, got "+prompt);
+                key(GLFW_KEY_E,true);
+                step();
+                key(GLFW_KEY_E,false);
+            }
             for (int i=0; i<17; ++i) step();
-            if (level.getInteractionPrompt().find("[E]  Close")!=0) fail("Door did not open");
+            // A player or shopper in the sweep area changes the prompt to “Step clear”.
+            const auto slide=sliding->tryGetComponent(TransformComponent)->getPosition()-config.m_center;
+            if (!door->open() || (slide-config.m_offset).length()>.01f)
+                fail("Door did not open fully");
             world.player->setRotation(original);
         };
-        open();
+        open(false);
         const int floors=b["floors"].int_value();
         const float rise=b["storey"].number_value(), stair=b["stair_x"].number_value();
-        const float turn=(b["stair_start"].number_value()+.18f)/2;
-        const float landing=(b["stair_end"].number_value()+b["depth"].number_value()-.18f)/2;
+        const float turn=(b["stair_start"].number_value()+.25f)/2;
+        const float landing=(b["stair_end"].number_value()+b["depth"].number_value()-.25f)/2;
         const float aisle=market ? -.25f : stair-1.65f;
         auto floorAt=[&](int floor) { if (std::abs(pos().z-floor*rise)>.015f) fail("Expected floor "+std::to_string(floor+1)); };
         along(turn);
@@ -125,7 +146,7 @@ int main(int argc, char** argv)
             if (i>1) across(aisle);
         }
         across(entry);
-        open(); // The door has automatically closed while we were upstairs.
+        open(true); // A shopper may still be holding the door open.
         along(street);
         floorAt(0);
         if (recessed)

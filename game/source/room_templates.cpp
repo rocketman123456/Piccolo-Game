@@ -1,4 +1,5 @@
 #include "room.h"
+#include "construction_grid.h"
 #include <algorithm>
 #include <cmath>
 
@@ -22,6 +23,7 @@ namespace Narusaka
                     if (p.y>from.d*.5f) p.y+=r.d-from.d;
                 }
                 if (mirror) { p.x=-p.x; p.angle=-p.angle; }
+                if (p.parent.empty()) alignFurniture(p,furniture.at(p.type));
             }
             return result;
         }
@@ -33,19 +35,20 @@ namespace Narusaka
             return palette!=variants.end() && palette->second.count(base) ? palette->second.at(base) : base;
         };
         const float side=r.stairs ? -r.stairs : -1;
-        const float edge=r.w/2-.32f;
+        const float edge=r.w/2-cellSize;
         auto put=[&](const std::string& base,float x,float y,float angle=0,std::string parent={}) -> std::string {
             const auto id=type(base);
             if (!furniture.count(id)) return {};
             Piece p {"p"+std::to_string(out.pieces.size()+1),id,std::move(parent),x,y,angle};
+            if (p.parent.empty()) alignFurniture(p,furniture.at(id));
             out.pieces.push_back(p);
             if (!validate(r,out).empty()) {out.pieces.pop_back(); return {};}
             return p.id;
         };
-        auto row=[&](const std::string& base,float y,const std::string& top="",float margin=.08f) {
+        auto row=[&](const std::string& base,float y,const std::string& top="") {
             if (!furniture.count(type(base))) return;
             const auto& f=furniture.at(type(base));
-            const float x=side*(edge-f.d/2-margin);
+            const float x=side*(edge-f.d/2);
             auto id=put(base,x,y,-side*90);
             if (id.empty()) return;
             if (!top.empty() && f.surface>0) put(top,0,0,0,id);
@@ -99,7 +102,7 @@ namespace Narusaka
         }
         put("plant",side*(edge-.4f),1.82f);
         put("lamp",side*(edge-.38f),r.d-.75f);
-        if (furniture.count(type("clock"))) put("clock",side*(edge-1.4f),r.d-.2f-furniture.at(type("clock")).d/2);
+        if (furniture.count(type("clock"))) put("clock",side*(edge-1.4f),r.d-cellSize-furniture.at(type("clock")).d/2);
         if (!put("pendant",side*.7f,mid).empty()) out.pieces.back().on=true;
         return out;
     }

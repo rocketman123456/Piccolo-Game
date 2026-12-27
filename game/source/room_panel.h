@@ -29,7 +29,7 @@ namespace Narusaka
         bool person=false;
         void transformGroup(Layout&,const Piece&,const Piece&) const;
         char query[80]{};
-        int mount = 0, grid = 1;
+        int mount = 0;
         bool showGrid = true, collision = false, clearance = true, interaction = true, iso = false;
         bool grabbing = false, moved = false;
         float grabX = 0, grabY = 0, armedAngle = 0;

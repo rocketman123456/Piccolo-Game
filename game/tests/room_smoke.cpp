@@ -61,6 +61,24 @@ int main(int argc,char** argv)
     const float x=r.stairs>0?-1.f:1.f;
     RoomState test {r,{{{"base","table","",x,4,90},{"top","cup","base",.2f,0}},{{"chair",1},{"cup",0}}}};
     require(catalog.validate(r,test.layout).empty(),"table support: "+catalog.validate(r,test.layout));
+    RoomState structure {r,{}};
+    structure.room.blocks.push_back({x,4,0,.25f,.25f,0,0x887766});
+    require(!catalog.blocked(structure,{x,4,0,0},.31f) && catalog.validate(structure.room,test.layout).empty(),
+            "floor finish obstructed walking or furniture");
+    structure.room.blocks.push_back({x,4,.125f,.25f,.25f,.25f,0x887766});
+    require(catalog.blocked(structure,{x,4,0,0},.31f) && !catalog.blocked(structure,{x,4,.5f,0},.31f),
+            "structural collision ignored height");
+    require(!catalog.validate(structure.room,test.layout).empty(),"placed table through partition");
+    for (const auto& state : runtime.states())
+    {
+        auto room=state.room;
+        if (!room.stairs) continue;
+        room.blocks.push_back({0,room.d-.125f,1.5f,room.w,.25f,3,0x887766});
+        room.blocks.push_back({room.stairs*(room.w/2-.125f),room.d/2,1.5f,.25f,room.d,3,0x887766});
+        require(catalog.validate(room,{}).empty(),room.id+" perimeter blocked stair landing");
+        room.blocks.push_back({0,3,1.5f,room.w,.25f,3,0x887766});
+        require(!catalog.validate(room,{}).empty(),room.id+" sealed stair route accepted");
+    }
     const auto top=localPose(catalog,r,test.layout,test.layout.pieces.back());
     require(std::abs(top.y-4.2f)<.001f && top.z>0,"rotated support");
     auto bad=test;
@@ -104,6 +122,7 @@ int main(int argc,char** argv)
     };
     place(publicRoom->room,0,2,0);
     require(runtime.key(GLFW_KEY_H) && !runtime.modal(),"public room editable");
+    require(runtime.key(GLFW_KEY_K) && !runtime.modal(),"public construction");
     place(r,0,2,0);
     require(runtime.key(GLFW_KEY_H) && runtime.modal(),"edit room");
     ImGui::CreateContext();
@@ -122,7 +141,70 @@ int main(int argc,char** argv)
         ImGui::Render();
     }
     require(ImGui::GetDrawData()->TotalVtxCount>500,"blank game panel");
-    require(runtime.key(GLFW_KEY_ESCAPE) && !runtime.modal() && !fs::exists(temp/"rooms"),"cancel wrote draft");
+    require(runtime.key(GLFW_KEY_ESCAPE) && !runtime.modal() && !fs::exists(temp/"rooms-v2"),"cancel wrote draft");
+    const RoomGrid grid(r);
+    require(constructionAxis.index(-.01f)==-1 && constructionAxis.index(.25f)==1 &&
+            snapCenter(.24f,.75f)==.125f && snapCenter(.24f,1.f)==.25f,"edge aligned snap");
+    for (const auto& state : runtime.states())
+    {
+        const auto& room=state.room;
+        const RoomGrid g(room);
+        int opening=0;
+        for (int i=0;i<g.nx;++i) opening+=!g.allowed(room,i,0,9);
+        require(opening==(room.floor==1?8:0) && g.allowed(room,g.nx-1,g.ny-1,12)==room.top &&
+                !g.allowed(room,g.nx,0,0),room.id+" door or roof alignment");
+    }
+    const auto starter=grid.starter(r);
+    auto built=r;
+    require(grid.compile(catalog,built,starter),"invalid starting shell");
+    require(catalog.validate(built,home->layout).empty(),r.id+" shell: "+catalog.validate(built,home->layout));
+    auto frameBuild=[&]() {
+        ImGui::NewFrame();
+        require(runtime.draw(0,0,io.DisplaySize.x,io.DisplaySize.y),"construction document");
+        ImGui::Render();
+    };
+    auto point=[&](float u,float v){io.AddMousePosEvent(256+u,98+v); frameBuild();};
+    auto button=[&](bool down){io.AddMouseButtonEvent(0,down); frameBuild();};
+    auto click=[&](float u,float v){point(u,v); button(true); button(false);};
+    require(runtime.key(GLFW_KEY_K) && runtime.modal(),"open construction");
+    frameBuild(); frameBuild();
+    require(ImGui::GetDrawData()->TotalVtxCount>grid.nx*grid.ny*4,"missing plan");
+    click(700,355);
+    require(runtime.key(GLFW_KEY_ESCAPE) && !runtime.modal() && !fs::exists(temp/"rooms-v2"),"construction cancel");
+    require(runtime.key(GLFW_KEY_K) && runtime.modal(),"reopen construction");
+    frameBuild(); frameBuild();
+    click(450,304);
+    const float pitch=528.f/grid.ny;
+    const int col=r.stairs<0?grid.nx-1:0;
+    const float edge=206+(col+.5f-grid.nx*.5f)*pitch;
+    point(edge,580-pitch*.5f); button(true); point(edge,580-pitch*3.5f); button(false);
+    click(446,356); click(530,356);
+    const auto beforeSave=world.level->getAllGObjects().size();
+    std::ofstream(temp/"rooms-v2") << "blocked";
+    click(660,572);
+    require(runtime.modal() && !home->room.custom && beforeSave==world.level->getAllGObjects().size(),"save failure changed world");
+    fs::remove(temp/"rooms-v2");
+    click(660,572);
+    require(!runtime.modal() && home->room.custom,"construction not applied");
+    auto expected=starter;
+    for (int i=0;i<4;++i) expected[grid.index(col,i,-1)]='W';
+    require(home->room.courses==expected,"drag / undo / redo or entrance alignment");
+    bool shellFound=false;
+    for (const auto& [_,object] : world.level->getAllGObjects())
+        if (object->getName()==r.building+":shell:0") shellFound=true;
+    require(shellFound,"missing structural objects");
+    RoomState persisted{r,{}};
+    require(catalog.read(temp/"rooms-v2"/(r.id+".json"),persisted) && persisted.room.courses==expected,"construction reload");
+    io.DisplaySize={384,312};
+    require(runtime.key(GLFW_KEY_K) && runtime.modal(),"reopen built room");
+    frameBuild(); frameBuild();
+    io.AddMousePosEvent(225,152); frameBuild(); button(true); button(false);
+    io.AddMousePosEvent(edge/2,(580-pitch*4.5f)/2); frameBuild(); button(true); button(false);
+    io.AddMousePosEvent(244,286); frameBuild(); button(true); button(false);
+    expected[grid.index(col,4,-1)]='W';
+    require(runtime.modal() && home->room.courses==expected && runtime.key(GLFW_KEY_ESCAPE) && !runtime.modal(),"continue to furnishing");
+    saved.room=home->room;
+    io.DisplaySize={1280,820};
     fs::create_directories(temp/"asset/rooms");
     fs::copy_file(assets/"rooms/catalog.json",temp/"asset/rooms/catalog.json");
     fs::create_directories(temp/"runtime/asset");
@@ -164,9 +246,9 @@ int main(int argc,char** argv)
     ImGui::DestroyContext();
     runtime.detach();
     require(world.level->getAllGObjects().size()==initial,"leaked furniture");
-    require(catalog.save(temp/"rooms"/(r.id+".json"),saved) && runtime.bind(world.level,temp),"load saved room");
+    require(catalog.save(temp/"rooms-v2"/(r.id+".json"),saved) && runtime.bind(world.level,temp),"load saved room");
     require(std::any_of(runtime.states().begin(),runtime.states().end(),[&](const auto& s) {
-        return s.room.id==r.id && sameLayout(s.layout,saved.layout);
+        return s.room.id==r.id && s.room.courses==expected && sameLayout(s.layout,saved.layout);
     }),"saved switch ignored");
     runtime.detach();
     RoomState preview {r,{{{"light","lamp","",x,4},{"seat","chair","",x,6},{"ceiling","pendant","",x,4.3f}}, {}}};

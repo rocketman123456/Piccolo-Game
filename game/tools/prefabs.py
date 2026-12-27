@@ -3,13 +3,13 @@ from math import sin, cos, radians, isfinite
 from geometry import transform, vec
 from buildings import Building
 
-DEFAULTS = dict(storey=3.2, panes=3, roofStyle='auto')
+DEFAULTS = dict(storey=3.25, panes=3, roofStyle='auto', blocks=None)
 
 
 def street_plan(spec):
     plan = Building(spec['width'],spec['depth'],spec['floors'],spec['storey'],
-                    panes=spec['panes'],roof_style=spec['roofStyle'])
-    if not 7.2 <= plan.width <= 8 or not 10.8 <= plan.depth <= 12.25 or plan.storey < 3:
+                    panes=spec['panes'],roof_style=spec['roofStyle'],blocks=spec.get('blocks'))
+    if plan.width not in (7.5,8) or not 11 <= plan.depth <= 12.25 or plan.storey not in (3,3.25) or plan.depth % .25:
         raise ValueError('Building does not fit the street lot or room layout')
     return plan
 
@@ -22,7 +22,7 @@ def expand(layout, catalog):
             return row
         spec = {**DEFAULTS,**catalog['buildings'][row['prefab']]}
         params = row.get('overrides',{})
-        if set(params)-set(spec) or not isfinite(row['x']):
+        if set(params)-set(spec) or not isfinite(row['x']) or row['x'] % .25:
             raise ValueError('Unknown building option or invalid position')
         result = {**spec,**params}
         plan = street_plan(result)
