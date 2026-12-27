@@ -13,6 +13,7 @@ from market_square import bake_market
 from prefabs import expand, instantiate
 from geometry import write_obj
 from buildings import plot_grid
+from building_grid import MATERIALS
 
 structures = sys.argv[1:2]==['--structures']
 root = (Path(sys.argv[2]) if structures else Path(__file__).resolve().parents[1]) / 'asset'
@@ -125,6 +126,43 @@ def save_object(name,submeshes):
         parts.append(component('RigidBody',rigidbody_res=dict(actor_type=1,inverse_mass=0,shapes=shapes)))
     save(out/(name+'.object.json'),dict(components=parts))
 
+class ShellParts:
+    """Partition the same emission without rerunning random scenery or changing the default mesh."""
+    def __init__(self):
+        self.parts={}
+        self.floor=None
+        self.streams=(faces,shapes,panes)
+        self.start=(0,0,0)
+
+    def __call__(self,floor):
+        target=self.parts.setdefault(self.floor,([],[],[]))
+        for stream,offset,part in zip(self.streams,self.start,target):
+            part.extend(stream[offset:])
+        self.start=tuple(map(len,self.streams))
+        self.floor=floor
+
+    def export(self,name):
+        self(None)
+        original=[stream[:] for stream in self.streams]
+        for floor,part in self.parts.items():
+            if not part[0]: continue
+            for stream,items in zip(self.streams,part): stream[:]=items
+            export_mesh(name+('Base' if floor is None else f'Shell{floor+1}'))
+        for stream,items in zip(self.streams,original): stream[:]=items
+
+
+for key,(tile,_) in MATERIALS.items():
+    box(0,0,0,1,1,1,tile)
+    export_mesh('Finish'+key)
+    if key=='G': glazing(0,0,0,1,1,1,1,'beam')
+    else: box(0,0,0,1,1,1,tile)
+    collider(0,0,0,1,1,1)
+    export_mesh('Block'+key)
+
+box(0,0,0,1,1,1,'glass')
+collider(0,0,0,1,1,1)
+export_mesh('RoofG')
+
 # X points towards the ferry. Keep the collision floor just below capsule contact.
 box(46,0,-.28,110,8,.45,'stone')
 for x in range(-9,101,5):
@@ -181,25 +219,25 @@ flush('QuayRoad')
 
 
 # A single mesh and collision shape are shared by all the sliding shop fronts.
-box(0,0,.325,2,.095,.65,'wood')
-glazing(0,0,1.505,2,1.71,.095,4,'wood')
+box(0,0,.375,2,.095,.75,'wood')
+glazing(0,0,1.625,2,1.75,.095,4,'wood')
 for side in [-1,1]:
     for z in [.69,1.44,2.23]:
-        box(0,side*.06,z,1.975,.032,.055,'cedar')
-    box(-.93,side*.074,1.1,.048,.055,.34,'brass')
-collider(0,0,1.18,2,.16,2.36)
+        box(0,side*.06,z,2,.032,.055,'cedar')
+    box(-.97,side*.074,1.1,.048,.055,.34,'brass')
+collider(0,0,1.25,2,.16,2.5)
 flush('SlidingDoor')
 
-def house(x,s,plan,wall,roof,sign):
+def house(parts,x,s,plan,wall,roof,sign):
     title,kind=layout['shops'].get(sign,['Residence','home'])
-    street_facade(x,s,plan,wall,roof,sign,kind,random)
+    street_facade(x,s,plan,wall,roof,sign,kind,random,parts)
     buildings.append(plan.map_entry(x,s*FRONT,1,0,s))
     footprint('shop' if sign else 'home',x,s*(FRONT+plan.depth/2),plan.width,plan.depth)
     navigation.extend(plan.navigation(x,s*FRONT,1,0,s))
     door='SlidingDoor'+('N' if s>0 else 'S')+str(x)
-    instance(door,'SlidingDoor',transform(x,s*4.48,0))
-    level['triggers'].append(dict(center=vec(x,s*4.48,0),radius=2.08,target=door,
-        offset=vec(2,0,0),duration=.52,prompt='Open  /  '+title,reverse_prompt='Close  /  '+title,
+    instance(door,'SlidingDoor',transform(x,s*(FRONT+.5),0))
+    level['triggers'].append(dict(center=vec(x,s*(FRONT+.5),0),radius=2.08,target=door,
+        offset=vec(2.25,0,0),duration=.52,prompt='Open  /  '+title,reverse_prompt='Close  /  '+title,
         clearance=vec(3.55,.49,2.4),blocked_prompt='Step clear of the doorway'))
 
 for s in [-1,1]:
@@ -235,9 +273,11 @@ for s in [-1,1]:
             boundary=left if edge<0 else right
             jamb=x+edge*plan.width/2
             box((jamb+boundary)/2,s*4.23,.48,abs(boundary-jamb),.22,.96,'stone')
-        house(x,s,*style)
+        parts=ShellParts()
+        house(parts,x,s,*style)
         tree_x,clearance=spaces[x]
         street_tree(prefabs['environment']['StreetTree'],tree_x,s*5.7,random.uniform(.75,1.25),clearance=clearance)
+        parts.export(side+'Block'+str(block))
         flush(side+'Block'+str(block))
         block+=1
         street_rooms(plan,x,s*FRONT,s,layout['shops'].get(style[-1],['Residence','home'])[1])
@@ -467,7 +507,7 @@ if not structures:
         bake(actor,recipe,root)
     bake_animals(root)
 
-bake_market(root,save,export_mesh,glazing,prefabs,structures)
+bake_market(root,save,export_mesh,glazing,prefabs,structures,ShellParts)
 from room_assets import bake as bake_rooms
 bake_rooms(root.parent,layout,prefabs,structures)
 

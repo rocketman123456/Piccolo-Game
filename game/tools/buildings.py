@@ -1,6 +1,7 @@
 """Building fabric in metres. Local +Y points from the entrance towards the rear."""
-from dataclasses import dataclass
-from math import atan2, cos, hypot, isfinite, sin
+from dataclasses import dataclass, field, InitVar
+from building_grid import CELL, compile_grid, emit_grid
+from math import atan2, ceil, cos, hypot, isfinite, sin
 from geometry import box, collider, face
 
 
@@ -10,14 +11,11 @@ def structure_parts():
     return dict(partition=timber(CELL,.18,2.5),post=timber(.18,.18,2.5),beam=timber(CELL,.18,.18))
 
 
-CELL = 2/3  # Three construction units along each side of a farm tile.
-
-
 def plot_grid(x,y,w,d):
     for axis,length in enumerate((w,d)):
         for i in range(round(length/CELL)+1):
-            color='chalk' if i%3 else 'gold'
-            line=.025 if i%3 else .06
+            color='chalk' if i%4 else 'gold'
+            line=.025 if i%4 else .06
             if axis:
                 box(x,y-d/2+i*CELL,-.002,w,line,.002,color)
             else:
@@ -50,27 +48,36 @@ def house_parts():
                 build_wall=solid(0,0,1.51,CELL,.16,3.02,'cream'),build_door=door,build_stairs=stairs)
 
 
+def pane_width(width):
+    return width-2*max(CELL,ceil((width-2.5)*2)*CELL)
+
+
 @dataclass(frozen=True)
 class Building:
     width: float
     depth: float
     floors: int
-    storey: float = 3.2
+    storey: float = 3.25
     stair_side: int = 1
     panes: int = 3
     roof_style: str = 'auto'
 
-    def __post_init__(self):
+    blocks: InitVar[object] = None
+    door: InitVar[float] = 0
+    grid: tuple = field(init=False,repr=False)
+
+    def __post_init__(self, blocks, door):
         if type(self.panes) is not int or not 2 <= self.panes <= 5 or self.roof_style not in ('auto','flat','pitched'):
             raise ValueError('Invalid window or roof style')
         if type(self.floors) is not int or not 1 <= self.floors <= 5:
             raise ValueError('Expected one to five floors')
         if not all(map(isfinite, (self.width, self.depth, self.storey))) or self.width < 6 or self.depth < 4:
             raise ValueError('Invalid building footprint')
-        if self.width%2 or self.depth%2:
-            raise ValueError('Footprint must use whole 2 m cells')
-        if self.stair_side not in (-1, 1) or not 2.8 <= self.storey <= 3.4 or self.floors > 1 and self.depth < 10:
+        if self.stair_side not in (-1, 1) or self.storey not in (3,3.25) or self.floors > 1 and self.depth < 11:
             raise ValueError('Insufficient stair clearance or landing')
+        if self.width % .5 or self.depth % .25 or door % .25:
+            raise ValueError('建筑尺寸与入口必须对齐基础格')
+        object.__setattr__(self,'grid',compile_grid(self,blocks,door))
 
     @property
     def height(self):
@@ -78,51 +85,47 @@ class Building:
 
     @property
     def stair_x(self):
-        return self.stair_side*(self.width/2-1)
+        return self.stair_side*(self.width/2-1.125)
 
     @property
     def stair_start(self):
-        return 2
+        # Split the residual depth evenly so both turns clear walls, rails and the open door.
+        return int((self.depth-7.75)*2)/4
 
     @property
     def stair_end(self):
-        return self.stair_start+6
+        return self.stair_start+7.75
 
     def room_geometry(self, floor):
-        return dict(wall=.18, ceiling=.16 if floor==self.floors else .18, doorWidth=2,
-                    doorDepth=1.16, doorHeight=2.38, stairWidth=2, flight=6, landing=1.1)
+        return dict(wall=CELL, ceiling=CELL, doorWidth=2, doorDepth=1.25, doorHeight=2.5,
+                    stairWidth=2, flight=self.stair_end-self.stair_start, landing=1.1)
 
     def modules(self, floor, door, mirror=1):
         half=self.width/2
-        # A centred entrance spans two bays on even-bay facades, including its solid cheeks.
-        portal=4 if (half+door)%2==0 else 2
-        if door%1 or abs(door)+portal/2>half:
-            raise ValueError('Door is off grid')
-        for i in range(0,int(self.width),2):
-            u=i+1-half
-            for v in range(1,int(self.depth),2):
-                if not (floor and u==self.stair_x and self.stair_start<v<self.stair_end):
-                    yield ['slab',mirror*u,v,2,2]
-                if floor+1==self.floors:
-                    yield ['roof',mirror*u,v,2,2]
-            yield ['window',mirror*u,self.depth,2,.18]
-            if floor or abs(u-door)>=portal/2:
-                yield ['window',mirror*u,0,2,.18]
-        for side in (-1,1):
-            for v in range(1,int(self.depth),2):
-                yield ['window',mirror*side*half,v,.18,2]
+        for a,b,c,d in self.slabs(floor):
+            yield ['slab',mirror*(a+c)/2,(b+d)/2,c-a,d-b]
+        if floor+1==self.floors:
+            yield ['roof',0,self.depth/2,self.width,self.depth]
+        if self.grid is None:
+            for edge in (-1,1):
+                yield ['window',mirror*edge*half/2,self.depth,pane_width(half),CELL]
+                yield ['window',mirror*edge*half,self.depth/2,CELL,pane_width(self.depth-2*CELL)]
+                jamb=0 if floor else door+edge
+                width=half-edge*jamb
+                if width>=1:
+                    yield ['window',mirror*(jamb+edge*half)/2,0,pane_width(width),CELL]
         if not floor:
-            yield ['door',mirror*door,0,portal,.18]
+            yield ['door',mirror*door,0,2,CELL]
         if floor+1<self.floors:
-            yield ['stairs',mirror*self.stair_x,(self.stair_start+self.stair_end)/2,2,6]
+            yield ['stairs',mirror*self.stair_x,(self.stair_start+self.stair_end)/2,1.75,self.stair_end-self.stair_start]
 
     def slabs(self, floor):
-        # The wall covers the outer 18 cm of the stairwell. Keep the whole flight open overhead.
+        # The wall covers the outer 25 cm of the stairwell. Keep the whole flight open overhead.
         half = self.width/2
         if not floor:
             yield -half, 0, half, self.depth
             return
-        edge = self.stair_x-self.stair_side
+        edge = self.stair_x-self.stair_side*.875
         left, right = sorted((edge, self.stair_side*half))
         yield min(edge, -self.stair_side*half), 0, max(edge, -self.stair_side*half), self.depth
         yield left, 0, right, self.stair_start
@@ -155,7 +158,7 @@ class Building:
             for bounds in self.slabs(floor):
                 yield [*bounds, z, z]
         for (u, start, low), (_, end, high) in self.stair_routes():
-            yield [u-1, start, u+1, end, low, high]
+            yield [u-.875, start, u+.875, end, low, high]
 
 
 def sloped_panel(x, width, start, end, thickness, color):
@@ -177,7 +180,7 @@ def _flight(at, side, u, start, end, low, high):
     def surface(color, *points):
         face(color,*(points if side>0 else reversed(points)))
 
-    left,right = u-.85,u+.85
+    left,right = u-.875,u+.875
     y,z = start,low
     step = (high-low)/20
     for i in range(1,21):
@@ -205,7 +208,7 @@ def _flight(at, side, u, start, end, low, high):
             surface('cedar',*(cap if edge>0 else reversed(cap)))
 
 
-def emit_building(plan, x, front_y, side, door_x, wall, roof, glazing, *, pitched=False, base_z=0):
+def emit_building(plan, x, front_y, side, door_x, wall, roof, glazing, *, pitched=False, base_z=0, part=None):
     half, depth, height = plan.width/2, plan.depth, plan.height
     if abs(door_x)+1.22 > half:
         raise ValueError('Door intersects side wall')
@@ -213,81 +216,75 @@ def emit_building(plan, x, front_y, side, door_x, wall, roof, glazing, *, pitche
     def at(u, v, z):
         return x+u, front_y+side*v, base_z+z
 
-    def slab(u, v, z, width, length, thickness, color):
+    def slab(u, v, z, width, length, thickness, color, join=0):
         # The continuous wall owns the perimeter, including the open side of the stairwell.
         if z:
-            a,c = max(-half+.18,u-width/2),min(half-.18,u+width/2)
-            b,d = max(.18,v-length/2),min(depth-.18,v+length/2)
+            a,c = max(-half+.25,u-width/2),min(half-.25,u+width/2)
+            b,d = max(.25,v-length/2),min(depth-.25,v+length/2)
             box(*at((a+c)/2,(b+d)/2,z-thickness/2),c-a,d-b,thickness,color)
         else:
             box(*at(u,v,-.0225),width,length,.045,color)
+        # Overlap the aisle by 2 cm: rotated boxes can otherwise miss a ground ray at their shared edge.
+        collider(*at(u-join/2,v,z-thickness/2-.03),width+abs(join),length,thickness)
 
     # Window openings are cut in the mesh, with one continuous solid span for the glass and frame.
-    def span(u, v, z, along_y):
-        a,b=-1,1
-        if along_y:
-            u-=.09 if u>0 else -.09
-            if v==1: a+=.18
-            if v==depth-1: b-=.18
-        else:
-            v+=.09 if not v else -.09
+    def span(u, v, width, z, along_y=False):
         def strip(a, b, bottom, top, color=wall):
             mid = (a+b)/2
             center = at(u,v+mid,z+(bottom+top)/2) if along_y else at(u+mid,v,z+(bottom+top)/2)
-            size = (.18,b-a) if along_y else (b-a,.18)
+            size = (.25,b-a) if along_y else (b-a,.25)
             box(*center,*size,top-bottom,color)
-        size = (.18,b-a) if along_y else (b-a,.18)
-        collider(*at(u,v+(a+b)/2,z+plan.storey/2),*size,plan.storey)
-        pane = 1.6
-        strip(a,b,0,.84,'cedar' if not along_y and v==.09 else wall)
-        strip(a,b,2.3,plan.storey)
-        strip(a,-pane/2,.84,2.3)
-        strip(pane/2,b,.84,2.3)
+        size = (.25,width) if along_y else (width,.25)
+        collider(*at(u,v,z+plan.storey/2),*size,plan.storey)
+        if width < 1:
+            strip(-width/2,width/2,0,plan.storey)
+            return
+        pane = pane_width(width)
+        strip(-width/2,width/2,0,.75,'cedar' if v==.125 else wall)
+        strip(-width/2,width/2,2.25,plan.storey)
+        for edge in (-1,1):
+            a,b = sorted((edge*pane/2,edge*width/2))
+            strip(a,b,.75,2.25)
         # Recess frames inside the wall, even where two lots share a boundary.
-        glazing(*at(u,v,z+1.57),pane,1.46,.16,plan.panes,'beam',along_y)
+        glazing(*at(u,v,z+1.5),pane,1.5,.25,plan.panes,'beam',along_y)
 
     for floor in range(plan.floors):
         z = floor*plan.storey
-        # Merge coplanar deck colliders to avoid grounding seams between tiles.
         for a,b,c,d in plan.slabs(floor):
-            join=.02*plan.stair_side if d-b<depth else 0
-            collider(*at((a+c-join)/2,(b+d)/2,z-.12),c-a+abs(join),d-b,.18)
-        if floor+1==plan.floors:
-            collider(*at(0,depth/2,height-.11),plan.width,depth,.16)
-        for kind,u,v,w,d in plan.modules(floor,door_x):
-            if kind=='slab':
-                slab(u,v,z,w,d,.18,'cedar')
-            elif kind=='window':
-                span(u,v,z,w==.18)
-            elif kind=='roof':
-                slab(u,v,height,w,d,.16,'cream')
-            elif kind=='door':
-                lintel=plan.storey-2.38
-                box(*at(u,.09,2.38+lintel/2),w,d,lintel,wall)
-                collider(*at(u,.09,2.38+lintel/2),w,d,lintel)
-                if w==4:
-                    for edge in (-1,1):
-                        box(*at(u+edge*1.5,.09,1.19),1,d,2.38,wall)
-                        collider(*at(u+edge*1.5,.09,1.19),1,d,2.38)
+            join = .02*plan.stair_side if d-b < depth else 0
+            slab((a+c)/2,(b+d)/2,z,c-a,d-b,.25,'cedar',join)
+        if plan.grid is not None:
+            continue
+        if part: part(floor)
         for edge in (-1,1):
-            if not floor:
-                jamb=door_x+edge
-                box(*at(jamb+edge*.045,-.045,1.19),.09,.09,2.38,'beam')
+            span(edge*half/2,depth-.125,half,z)
+            span(edge*(half-.125),depth/2,depth-.5,z,True)
+            if floor:
+                span(edge*half/2,.125,half,z)
+            else:
+                jamb = door_x+edge
+                span((jamb+edge*half)/2,.125,half-edge*jamb,0)
+                box(*at(jamb+edge*.045,-.045,1.25),.09,.09,2.5,'beam')
             box(*at(edge*(half-.24),-.04,z+(plan.storey-.18)/2),.15,.08,plan.storey-.18,'beam')
         box(*at(0,-.075,z+plan.storey-.09),plan.width-.32,.15,.18,'beam')
+        if part: part(None)
+    if plan.grid is None:
+        if part: part(0)
+        lintel = plan.storey-2.5
+        box(*at(door_x,.125,2.5+lintel/2),2,.25,lintel,wall)
+        collider(*at(door_x,.125,2.5+lintel/2),2,.25,lintel)
+        if part: part(None)
 
     for (u,start,low), (_,end,high) in plan.stair_routes():
         run, rise = end-start, high-low
         mid, z = (start+end)/2, (low+high)/2
         angle, length = atan2(rise,run), hypot(run,rise)
         # Displace the slab along its normal: the TOP must meet both decks exactly.
-        # The outer wall occupies 18 cm of the bay; keep treads inside its face.
-        u-=plan.stair_side*.1
         center = at(u,mid+.08*sin(angle),z-.08*cos(angle))
-        collider(center[0],center[1],center[2]-.03,1.8,length,.16,side*angle)
-        _flight(at,side,u+plan.stair_side*.05,start,end,low,high)
-        edge = u-plan.stair_side*.9
-        rail = edge+plan.stair_side*.05
+        collider(center[0],center[1],center[2]-.03,1.75,length,.16,side*angle)
+        _flight(at,side,u,start,end,low,high)
+        edge = u-plan.stair_side*.875
+        rail = edge-plan.stair_side*.05
         # Guard the return aisle on every storey without blocking either landing.
         if not low:
             collider(*at(edge,mid,(height-rise+.96)/2),.1,run,height-rise+.96)
@@ -299,11 +296,16 @@ def emit_building(plan, x, front_y, side, door_x, wall, roof, glazing, *, pitche
             t = i/10
             box(*at(rail,start+t*run,low+t*rise+.47),.075,.075,.94,'wood')
         if not low:
-            collider(*at(u,end-.06,rise/2-.14),1.8,.12,rise-.28)
+            collider(*at(u,end-.06,rise/2-.14),1.75,.12,rise-.28)
         if high == (plan.floors-1)*plan.storey:
-            box(*at(u,start-.05,high+.48),1.8,.1,.96,'cedar')
-            collider(*at(u,start,high+.48),1.8,.1,.96)
+            box(*at(u,start-.05,high+.48),1.75,.1,.96,'cedar')
+            collider(*at(u,start,high+.48),1.75,.1,.96)
 
+    if plan.grid is not None:
+        emit_grid(plan,at,glazing,part)
+        return
+    if part: part(plan.floors-1)
+    slab(0,depth/2,height,plan.width,depth,.25,'cream')
     if pitched:
         rise = depth*.19
         ridge = at(0,depth/2,height+rise+.18)
@@ -314,5 +316,6 @@ def emit_building(plan, x, front_y, side, door_x, wall, roof, glazing, *, pitche
             face(wall,*(triangle if edge==side else triangle[::-1]))
         box(*ridge,plan.width+.5,.32,.26,roof)
     else:
-        box(*at(0,depth/2,height+.1),plan.width,depth,.2,roof)
-        box(*at(0,depth/2,height+.26),plan.width-.12,depth,.12,'slate')
+        box(*at(0,depth/2,height+.125),plan.width,depth,.25,roof)
+        box(*at(0,depth/2,height+.375),plan.width-.5,depth-.5,.25,'slate')
+    if part: part(None)

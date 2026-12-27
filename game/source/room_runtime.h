@@ -1,8 +1,10 @@
 #pragma once
 #include "room_decor.h"
+#include "room_build_ui.h"
 #include "runtime/function/ui/ui_document.h"
 #include "runtime/function/framework/object/object_id_allocator.h"
 #include <memory>
+#include <set>
 #include "runtime/core/math/vector3.h"
 
 namespace Piccolo { class Level; class GObject; }
@@ -18,7 +20,8 @@ namespace Narusaka
         void tick(float dt);
         bool key(int key);
         bool modal() const {return editing || usingPiece;}
-        bool decorating() const {return editing && !decor.browsing();}
+        bool decorating() const {return editing && !building && !decor.browsing();}
+        bool canBuild() const {return editable() && !rooms[current].room.plot;}
         bool editable() const {return current!=SIZE_MAX && rooms[current].room.editable;}
         bool hasTarget() const {return target!=SIZE_MAX;}
         bool multipleTargets() const {return reachable.size()>1;}
@@ -29,6 +32,10 @@ namespace Narusaka
     private:
         using Objects=std::vector<Piccolo::GObjectID>;
         bool build(Piccolo::Level&,const RoomState&,Objects&);
+        bool buildShell(Piccolo::Level&,const Room&,Objects&);
+        void installShell(Piccolo::Level&,const Room&,Objects);
+        std::map<std::string,Objects> shells;
+        std::set<std::string> conflicts;
         bool apply(RoomState next);
         void showDraft();
         void clearDraft();
@@ -52,6 +59,8 @@ namespace Narusaka
         Objects staged;
         bool staging=false;
         Piccolo::Vector3 entry,pickup;
+        RoomBuildUI builder;
+        bool building=false;
         RoomDecor decor;
         Piccolo::UIDocument strip,toast;
         struct Option { std::string text, id; bool deposit=false; };

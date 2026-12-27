@@ -5,9 +5,15 @@
 #include "runtime/core/meta/json.h"
 #include <filesystem>
 #include "room_editor.h"
+#include <functional>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace Narusaka
 {
+    struct Room;
     class BuildingEditor final : public Piccolo::EditorAssetTool
     {
     public:
@@ -41,14 +47,23 @@ namespace Narusaka
             bool empty() const { return before.spec == after.spec && before.name == after.name; }
             bool merge(const Edit& edit) { after = edit.after; return true; }
         };
+        enum class GridTool { Paint, Erase, Rect };
         void apply(const Draft& draft);
         void change(const std::string& key, Json value, unsigned gesture = 0);
         void load(const std::string& source);
         Json run(const char* action);
         void header();
         void fields();
+        void workbench();
         bool footer();
         bool affectsScene() const;
+        bool gridSupported() const;
+        bool gridEnabled() const;
+        Room gridRoom(int floor) const;
+        void gridPaint(int floor, int layer, int x, int y, char material);
+        void parseBlocks();
+        void commitBlocks(unsigned gesture);
+        void starterBlocks();
         const std::filesystem::path project;
         const bool environment;
         void editLayout(const std::string& target);
@@ -58,8 +73,14 @@ namespace Narusaka
         Piccolo::EditHistory<Edit> m_history;
         BuildingPreview m_preview;
         Draft m_draft;
-        Json m_fields, m_targets, m_presets;
+        Json m_fields, m_targets, m_presets, m_gridPalette;
         std::string m_source, m_label, m_scope, m_group, m_version, m_scene, m_error, m_status;
+        std::map<std::pair<int,int>, std::vector<std::string>> m_gridRows;
+        GridTool m_gridTool {GridTool::Paint};
+        int m_gridFloor {0}, m_gridLayer {0};
+        char m_gridMaterial {'W'};
+        int m_gridAnchorX {-1}, m_gridAnchorY {-1}, m_gridAnchorX2 {-1}, m_gridAnchorY2 {-1};
+        bool m_gridDirty {false};
         bool m_focus {}, m_focused {}, m_pending {}, m_discard {}, m_busy {}, m_reload {};
     };
 }

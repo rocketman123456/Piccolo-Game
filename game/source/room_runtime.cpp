@@ -21,6 +21,12 @@ namespace Narusaka
     namespace fs=std::filesystem;
     namespace
     {
+        std::shared_ptr<GObject> originalShell(Level& level,const Room& r)
+        {
+            const auto name=r.scene=="street" ? r.source : r.building.substr(0,r.building.size()-8);
+            for (const auto& [_,object] : level.getAllGObjects()) if (object->getName()==name) return object;
+            return {};
+        }
         void visibility(GObject& object,bool visible,bool enabled)
         {
             if (auto* mesh=object.tryGetComponent(MeshComponent)) mesh->setVisible(visible);
@@ -80,12 +86,12 @@ namespace Narusaka
             avatar->tryGetComponent(TransformComponent)->setPosition(destination);
             avatar->tryGetComponent(MotorComponent)->resetMotion(destination);
         }
-        Json transform(RoomPose p)
+        Json transform(RoomPose p,float w=1,float d=1,float h=1)
         {
             const float a=p.angle*.00872664626f;
             Json pose=Json::object{{"position",Json::object{{"x",p.x},{"y",p.y},{"z",p.z}}},
                 {"rotation",Json::object{{"x",0},{"y",0},{"z",std::sin(a)},{"w",std::cos(a)}}},
-                {"scale",Json::object{{"x",1},{"y",1},{"z",1}}}};
+                {"scale",Json::object{{"x",w},{"y",d},{"z",h}}}};
             return Json::object{{"$typeName","TransformComponent"},{"$context",Json::object{{"transform",pose}}}};
         }
         RoomPose local(const Room& r,const Vector3& v) {return roomLocal(r,{v.x,v.y,v.z,0});}
@@ -99,7 +105,8 @@ namespace Narusaka
             item.m_name=state.room.id+":"+p.id;
             item.m_definition=f.model;
             auto pos=worldPose(state.room,localPose(catalog,state.room,state.layout,p));
-            item.m_instanced_components.push_back(transform(pos));
+            const float scale=!state.room.plot && f.mount=="edge" ? state.room.ceilingZ()/f.h : 1.f;
+            item.m_instanced_components.push_back(transform(pos,1,1,scale));
             const auto id=level.createObject(item);
             if (id==k_invalid_gobject_id) return false;
             ids.push_back(id);
@@ -121,6 +128,59 @@ namespace Narusaka
         }
         return true;
     }
+    bool RoomRuntime::buildShell(Level& level,const Room& next,Objects& ids)
+    {
+        if (!shells.count(next.building) && !originalShell(level,next)) return false;
+        auto spawn=[&](const std::string& model,Json pose) {
+            ObjectInstanceRes item;
+            item.m_name=next.building+":shell:"+std::to_string(ids.size());
+            item.m_definition="asset/objects/narusaka/"+model+".object.json";
+            item.m_instanced_components.push_back(std::move(pose));
+            const auto id=level.createObject(item);
+            if (id==k_invalid_gobject_id) return false;
+            ids.push_back(id);
+            return true;
+        };
+        // Street meshes use district coordinates. Market shops share local geometry across four poses.
+        const auto pose=transform(next.scene=="street" ? RoomPose{} : RoomPose{next.x,next.y,0,next.yaw});
+        if (!spawn(next.source+"Base",pose)) return false;
+        for (const auto& state : rooms)
+        {
+            if (state.room.building!=next.building) continue;
+            const auto& r=state.room.id==next.id ? next : state.room;
+            if (!r.custom)
+            {
+                if (r.courses.find_first_not_of('.')==std::string::npos && !r.courses.empty()) continue;
+                if (!spawn(r.source+"Shell"+std::to_string(r.floor),pose)) return false;
+                continue;
+            }
+            for (const auto& b : r.blocks)
+            {
+                const bool glassRoof=b.material=='G' && b.z>=r.height;
+                const bool turn=b.material=='G' && !glassRoof && b.d>b.w && b.h;
+                const auto center=worldPose(r,{b.x,b.y,b.h?b.z:.002f,turn?90.f:0.f});
+                if (!spawn(glassRoof?"RoofG":std::string(b.h?"Block":"Finish")+b.material,
+                           transform(center,turn?b.d:b.w,turn?b.w:b.d,b.h?b.h:.004f))) return false;
+                if (b.h && b.z+b.h/2==3 && r.height>3 &&
+                    !spawn("BlockB",transform(worldPose(r,{b.x,b.y,(r.height+3)/2,0}),b.w,b.d,r.height-3))) return false;
+            }
+        }
+        return true;
+    }
+    void RoomRuntime::installShell(Level& level,const Room& r,Objects batch)
+    {
+        auto& previous=shells[r.building];
+        if (previous.empty())
+        {
+            auto object=originalShell(level,r);
+            auto* mesh=object->tryGetComponent(MeshComponent);
+            auto* body=object->tryGetComponent(RigidBodyComponent);
+            hidden.push_back({object,mesh && mesh->isVisible(),body && body->getBodyID()!=UINT32_MAX});
+            visibility(*object,false,false);
+        }
+        for (auto id : previous) removeFurniture(level,id);
+        previous=std::move(batch);
+    }
     bool RoomRuntime::bind(const std::shared_ptr<Level>& level,const fs::path& directory,const RoomState* preview)
     {
         detach();
@@ -136,7 +196,7 @@ namespace Narusaka
         strip.on("accept",[this](int){ activate(); });
         strip.on("leave",[this](int){ close(); });
         world=level;
-        folder=directory.empty() ? fs::path{} : directory/"rooms";
+        folder=directory.empty() ? fs::path{} : directory/"rooms-v2";
         std::set<std::string> buildings;
         std::set<std::string> present;
         for (const auto& [_,object] : level->getAllGObjects()) present.insert(object->getName());
@@ -158,6 +218,7 @@ namespace Narusaka
                 {
                     RoomState saved {room,{}};
                     if (catalog.read(file,saved) && mayRestore(state,saved)) state=std::move(saved);
+                    else conflicts.insert(room.id);
                 }
             }
             if (!room.plot) buildings.insert(room.building);
@@ -189,6 +250,16 @@ namespace Narusaka
         objects.resize(rooms.size());
         for (size_t i=0;i<rooms.size();++i)
             if (!build(*level,rooms[i],objects[i])) { detach(); return false; }
+        for (const auto& state : rooms) if (state.room.custom && !shells.count(state.room.building))
+        {
+            Objects batch;
+            if (!buildShell(*level,state.room,batch))
+            {
+                for (auto id : batch) removeFurniture(*level,id);
+                detach(); return false;
+            }
+            installShell(*level,state.room,std::move(batch));
+        }
         return true;
     }
     void RoomRuntime::attach(StreetDemo& demo)
@@ -204,10 +275,12 @@ namespace Narusaka
         if (auto level=world.lock())
         {
             for (const auto& batch : objects) for (auto id : batch) removeFurniture(*level,id);
+            for (const auto& [_,batch] : shells) for (auto id : batch) removeFurniture(*level,id);
             for (const auto& h : hidden) if (auto object=h.object.lock()) visibility(*object,h.mesh,h.body);
             for (const auto& [handle,flux] : lights) if (auto object=handle.lock()) object->tryGetComponent(PointLightComponent)->m_flux=flux;
         }
         world.reset(); hidden.clear(); lights.clear(); objects.clear(); rooms.clear(); current=target=SIZE_MAX;
+        shells.clear(); conflicts.clear();
         notice.clear(); timeout=0;
         reachable.clear(); manualTarget=false;
     }
@@ -301,6 +374,7 @@ namespace Narusaka
         auto level=world.lock();
         if (!level) return false;
         const auto& r=next.room;
+        if (conflicts.count(r.id)) { notify("存档与当前房间冲突，未覆盖原文件"); return false; }
         if (editing)
         {
             if (!mayEdit(rooms[current],next)) { notify("没有权限或库存不足"); return false; }
@@ -310,12 +384,17 @@ namespace Narusaka
         else if (!mayRestore(rooms[current],next)) { notify("房间状态无效"); return false; }
         auto error=catalog.validate(r,next.layout,editing ? occupants() : std::vector<RoomPose>{});
         if (!error.empty()) { notify(error); return false; }
-        Objects batch;
-        if (!build(*level,next,batch) || (!folder.empty() && !catalog.save(folder/(r.id+".json"),next)))
+        Objects batch,shell;
+        const auto& old=rooms[current].room;
+        const bool replace=r.custom && (!old.custom || old.courses!=r.courses);
+        if (!build(*level,next,batch) || (replace && !buildShell(*level,r,shell)) ||
+            (!folder.empty() && !catalog.save(folder/(r.id+".json"),next)))
         {
+            for (auto id : shell) removeFurniture(*level,id);
             for (auto id : batch) removeFurniture(*level,id);
             notify("创建或保存失败，保留原布置"); return false;
         }
+        if (replace) installShell(*level,r,std::move(shell));
         for (auto id : objects[current]) removeFurniture(*level,id);
         objects[current]=std::move(batch);
         auto& state=rooms[current];

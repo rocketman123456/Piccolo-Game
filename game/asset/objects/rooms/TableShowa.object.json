@@ -66,8 +66,8 @@
                 "$typeName":"Box",
                 "$context":{
                   "half_extents":{
-                    "x":0.8,
-                    "y":0.475,
+                    "x":0.75,
+                    "y":0.5,
                     "z":0.37
                   }
                 }

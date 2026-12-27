@@ -43,12 +43,12 @@ namespace Narusaka
         if (f.mount=="stairs")
         {
             if (ImGui::Button("旋转楼梯")) rotation=(rotation+1)%4;
-            ImGui::SameLine();ImGui::Text("上行 %d° · 梯井 3×9 格，两端各 3×3 格",rotation*90);
+            ImGui::SameLine();ImGui::Text("上行 %d° · 梯井 8×24 格，两端各 8×8 格",rotation*90);
         }
         ImGui::TextUnformatted("绿：可建或替换   红：受阻   蓝：可拆");
         constexpr float step=Room::cell;
         const int nx=std::lround(r.w/step),ny=std::lround(r.d/step);
-        ImGui::Text("%d×%d 格 · 一格田 = 3×3 格",nx,ny);
+        ImGui::Text("%d×%d 格 · 一格田 = 4×4 格",nx,ny);
         const auto origin=ImGui::GetCursorScreenPos();
         const float unit=std::min((ImGui::GetContentRegionAvail().x-22)/r.w,330/r.d);
         auto point=[&](float x,float y){return ImVec2(origin.x+11+(x+r.w/2)*unit,origin.y+11+(r.d-y)*unit);};
@@ -70,11 +70,13 @@ namespace Narusaka
         }
         const auto line=IM_COL32(240,225,195,100);
         const auto major=IM_COL32(240,191,88,230);
-        for (int k=0;k<=nx;++k) draw->AddLine(point(step*k-r.w/2,0),point(step*k-r.w/2,r.d),k%3?line:major);
-        for (int j=0;j<=ny;++j) draw->AddLine(point(-r.w/2,step*j),point(r.w/2,step*j),j%3?line:major);
+        for (int k=0;k<=nx;++k) draw->AddLine(point(step*k-r.w/2,0),point(step*k-r.w/2,r.d),k%4?line:major);
+        for (int j=0;j<=ny;++j) draw->AddLine(point(-r.w/2,step*j),point(r.w/2,step*j),j%4?line:major);
         std::string hint=edges?"点击墙边；再次点击同款拆除":"点击格面；再次点击同款拆除";
-        const bool rebuild=roomId!=r.id || cachedEditable!=r.editable || cachedTool!=tool || cachedStorey!=storey ||
-                           cachedRotation!=rotation || !sameLayout(cached,state.layout);
+        // A full blueprint has thousands of parts. Validate only the pointed cell there.
+        const bool onDemand=state.layout.pieces.size()>size_t(nx*ny/2);
+        const bool rebuild=!onDemand && (roomId!=r.id || cachedEditable!=r.editable || cachedTool!=tool || cachedStorey!=storey ||
+                           cachedRotation!=rotation || !sameLayout(cached,state.layout));
         if (rebuild)
         {
             cells.clear();cached=state.layout;roomId=r.id;cachedEditable=r.editable;
@@ -87,7 +89,10 @@ namespace Narusaka
             piece.storey=storey;piece.fromBag=true;
             snapBuilding(r,f,piece);
             auto& list=next.pieces;
-            const auto old=std::find_if(list.begin(),list.end(),[&](const Piece& p){return p.storey==storey && std::abs(p.x-piece.x)<.001f && std::abs(p.y-piece.y)<.001f && c.furniture.at(p.type).mount==f.mount;});
+            const auto old=std::find_if(list.begin(),list.end(),[&](const Piece& p){
+                return p.storey==storey && std::abs(p.x-piece.x)<.001f && std::abs(p.y-piece.y)<.001f &&
+                       c.furniture.at(p.type).mount==f.mount && (!edges || std::remainder(p.angle-piece.angle,180.f)==0);
+            });
             const bool remove=old!=list.end() && old->type==tool;
             if (remove) list.erase(old);
             else if (old!=list.end()) {piece.id=old->id;*old=piece;}
@@ -101,22 +106,28 @@ namespace Narusaka
         };
         RoomState next;
         if (rebuild) next=state;
+        constexpr float handleOffset=step*.34f;
         auto cell=[&](float x,float y,bool side){
-            if (rebuild)
-            {
-                next.layout.pieces=state.layout.pieces;
-                const bool remove=apply(next.layout,x,y,side);
-                auto why=c.validate(r,next.layout);
-                if (why.empty() && r.editable && !mayEdit(state,next)) why="固定物件不可替换";
-                cells.push_back({remove,std::move(why)});
-            }
-            const auto& [remove,why]=cells[index++];
-            const float a=step*(edges?.145f:.46f),b=step*(edges?.35f:.46f);
+            const float a=step*(edges?.145f:.46f),b=step*(edges?(f.w>step?.18f:.35f):.46f);
             const auto min=point(x-(side?a:b),y+(side?b:a)),max=point(x+(side?a:b),y-(side?b:a));
+            const bool hovered=ImGui::IsItemHovered() && ImGui::IsMouseHoveringRect(min,max);
+            if (onDemand && !hovered) return;
+            Cell pointed;
+            if (rebuild || onDemand)
+            {
+                if (onDemand) next=state;
+                else next.layout.pieces=state.layout.pieces;
+                pointed.remove=apply(next.layout,x,y,side);
+                pointed.reason=c.validate(r,next.layout);
+                if (pointed.reason.empty() && r.editable && !mayEdit(state,next)) pointed.reason="固定物件不可替换";
+                if (rebuild) cells.push_back(std::move(pointed));
+            }
+            const auto& [remove,why]=onDemand?pointed:cells[index++];
             draw->AddRectFilled(min,max,!why.empty()?IM_COL32(193,61,66,165):remove?IM_COL32(66,135,217,175):IM_COL32(48,184,118,165));
-            if (ImGui::IsItemHovered() && ImGui::IsMouseHoveringRect(min,max))
+            if (hovered)
             {
                 hint=why.empty()?(remove?"拆除":"安装 "+f.name):why;
+                if (edges && f.w>step) (side?y:x)-=handleOffset;
                 float w=side?f.d:f.w,d=side?f.w:f.d;
                 if (!edges && rotation%2) std::swap(w,d);
                 draw->AddRect(point(x-w/2,y+d/2),point(x+w/2,y-d/2),IM_COL32_WHITE,0.f,2.f);
@@ -133,8 +144,18 @@ namespace Narusaka
         for (int j=0;j<=ny;++j) for (int k=0;k<=nx;++k)
         {
             float x=step*k-r.w/2,y=step*j;
-            if (edges && j<ny) cell(x,y+step/2,true);
-            if (k<nx && (edges || j<ny)) cell(x+step/2,y+(edges?0:step/2),false);
+            if (edges && f.w>step)
+            {
+                // Both orientations share a grid vertex. Offset their hit targets along the edge.
+                if (j<ny) cell(x,y+handleOffset,true);
+                if (k<nx) cell(x+handleOffset,y,false);
+            }
+            else if (edges)
+            {
+                if (j<ny) cell(x,y+step/2,true);
+                if (k<nx) cell(x+step/2,y,false);
+            }
+            else if (k<nx && j<ny) cell(x+(f.w==step?step/2:0),y+(f.mount=="stairs"?0:step/2),false);
         }
         ImGui::TextWrapped("%s",hint.c_str());
         return changed;

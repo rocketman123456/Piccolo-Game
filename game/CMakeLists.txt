@@ -3,7 +3,8 @@ add_library(GameRuntime STATIC source/game_runtime.cpp source/farm.cpp source/fa
                                source/story_session.cpp source/story_hud.cpp source/appearance_watch.cpp source/resident_route.cpp
                                source/room.cpp source/room_placement.cpp source/room_templates.cpp source/room_runtime.cpp
                                source/room_interaction.cpp source/room_decor.cpp source/room_actor.cpp
-                               source/house.cpp source/house_panel.cpp)
+                               source/house.cpp source/house_panel.cpp
+                               source/room_construction.cpp source/room_build_ui.cpp)
 target_include_directories(GameRuntime PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/source")
 target_link_libraries(GameRuntime PUBLIC PiccoloRuntime)
 

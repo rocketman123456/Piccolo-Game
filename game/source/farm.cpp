@@ -1,5 +1,7 @@
 #include "farm.h"
 #include "item_catalog.h"
+#include "construction_grid.h"
+#include "runtime/core/math/grid.h"
 #include "runtime/engine.h"
 #include "runtime/function/character/character.h"
 #include "runtime/function/framework/component/animation/animation_component.h"
@@ -29,7 +31,7 @@ namespace Narusaka
 
     Farm::Farm(std::filesystem::path directory) : target(plots.end())
     {
-        if (!directory.empty()) saveFile=directory/"kitayama.json";
+        if (!directory.empty()) saveFile=directory/"kitayama-v2.json";
     }
 
     void Farm::bind(Level& level, StoryRuntime& story)
@@ -48,14 +50,15 @@ namespace Narusaka
         {
             const auto& name=object->getName();
             if (name=="KitayamaSaleLid") lid=object;
-            if (name=="KitayamaHeldTool")
+            else if (name=="KitayamaHeldTool")
             {
                 prop=object;
                 object->tryGetComponent(MeshComponent)->setVisible(false);
             }
             if (name.rfind("KitayamaPlot_",0)!=0) continue;
             const auto p=object->tryGetComponent(TransformComponent)->getPosition();
-            auto& plot=plots[{int(std::round(p.x)),int(std::round(p.y))}];
+            auto& plot=plots[{fieldAxis.index(p.x),fieldAxis.index(p.y)}];
+            if (plot.object.lock()) throw std::runtime_error("Duplicate KitayamaPlot_ near "+std::to_string(p.x));
             plot.object=object;
             if (plot.cleared || plot.tilled) plot.refresh();
             else
@@ -351,10 +354,10 @@ namespace Narusaka
         {
             const auto scene = level.getPhysicsScene().lock();
             const InteractionView view {player->getPosition(), player->getRotation()*Vector3::NEGATIVE_UNIT_Y, scene.get()};
-            const auto aim = view.foot + view.forward * 1.15f;
-            const int x = int(std::round(aim.x/2))*2, y = int(std::round((aim.y-1)/2))*2+1;
-            target = plots.find({x,y});
-            if (target != plots.end() && !view.canReach({float(x),float(y),0})) target = plots.end();
+            const auto aim = view.foot + view.forward * .9f;
+            const Cell cell{fieldAxis.index(aim.x),fieldAxis.index(aim.y)};
+            target = plots.find(cell);
+            if (target != plots.end() && !view.canReach({fieldAxis.center(cell.first),fieldAxis.center(cell.second),0})) target = plots.end();
         }
         hint.clear();
         if (target==plots.end())
@@ -389,11 +392,14 @@ namespace Narusaka
         if (target==plots.end() || modal()) return;
         auto camera=g_runtime_global_context.m_render_system->getRenderCamera();
         const auto vp=camera->getPersProjMatrix()*camera->getViewMatrix();
-        auto [cx,cy]=target->first;
+        const auto [ix,iy]=target->first;
         GameCanvas canvas;
         for (float dx : {-1.f,1.f}) for (float dy : {-1.f,1.f})
         {
-            auto point=[&](float a,float b) { return projectLabel(vp,{cx+a*dx,cy+b*dy,.09f},{x,y},{w,h}); };
+            auto point=[&](float a,float b) {
+                constexpr float half=fieldAxis.pitch/2;
+                return projectLabel(vp,{fieldAxis.center(ix)+half*a*dx,fieldAxis.center(iy)+half*b*dy,.09f},{x,y},{w,h});
+            };
             for (bool vertical : {false,true})
             {
                 auto a=point(.97f,.97f), b=point(.91f,.91f);

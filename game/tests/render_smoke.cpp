@@ -171,6 +171,8 @@ int main(int argc, char** argv)
             return items.count(id)?items.at(id).int_value():0;
         };
         auto work=[&](int slot,bool prop,int key=GLFW_KEY_E) {
+            auto* pose=objectNamed("Ritsu")->tryGetComponent(TransformComponent);
+            pose->setRotation(Quaternion(0,0,0,1));
             press(GLFW_KEY_1+slot-1);
             press(key);
             advance(3);
@@ -179,7 +181,7 @@ int main(int argc, char** argv)
                 throw std::runtime_error("Missing farm pose or wrong hand prop: "+std::to_string(slot));
             advance(5);
         };
-        cross({4,-8.15f,0});
+        cross({4.5f,-13.4f,0});
         advance(2);
         work(5,true);
         work(5,false);
@@ -282,7 +284,7 @@ int main(int argc, char** argv)
         frames("asset/level/kitayama.level.json");
         if (ctx.m_world_manager->gameState()->money()!=balance || count("hoe")!=1)
             throw std::runtime_error("Trade lost or starter kit duplicated on return");
-        cross({4,-8.15f,0});
+        cross({4.5f,-13.4f,0});
         advance(2);
         work(6,false,GLFW_KEY_R);
         if (count("carrot_seed")!=5) throw std::runtime_error("Tilled soil lost on return");
@@ -485,7 +487,11 @@ int main(int argc, char** argv)
         object->tryGetComponent(MotorComponent)->resetMotion(foot);
         auto advance=[&](int n) {while (n--) if (!engine.tickOneFrame(1.f/60.f)) throw std::runtime_error("Decoration frame failed");};
         auto press=[&](int k) {key(window,k,0,GLFW_PRESS,0);key(window,k,0,GLFW_RELEASE,0);advance(3);};
-        advance(4);press(GLFW_KEY_I);
+        advance(4);press(GLFW_KEY_K);
+        if (!ui.game.ownsEscape() || ctx.m_window_system->getFocusMode()) throw std::runtime_error("Construction panel missing");
+        press(GLFW_KEY_ESCAPE);
+        if (ui.game.ownsEscape() || !ctx.m_window_system->getFocusMode()) throw std::runtime_error("Construction did not release input");
+        press(GLFW_KEY_I);
         if (!ui.game.ownsEscape() || ctx.m_window_system->getFocusMode()) throw std::runtime_error("Furniture bag did not release pointer");
         press(GLFW_KEY_1);
         auto level=ctx.m_world_manager->getCurrentActiveLevel().lock();

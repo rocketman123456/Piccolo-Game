@@ -8,11 +8,12 @@ import json
 import sys
 from math import atan2, degrees
 from district import FRONT
-from buildings import Building, CELL, structure_parts, house_parts
+from buildings import Building, structure_parts, house_parts
 from kitayama import HOUSE_PLOT
 from market_square import shop_plan, DOOR_X
 from prefabs import expand
 from pathlib import Path
+from building_grid import CELL, room_blocks, PALETTE
 
 from character_asset import component
 from geometry import box, collider, faces, puff, rings, shapes, transform, write_obj
@@ -121,34 +122,34 @@ PARTS = {
    ('b',.1,-.06,.03,.06,.15,.06,'brass'), ('b',.14,.05,.6,.02,.02,.3,'steel')],
 }
 
-# id, name, mount, w, d, h, action, seat, surface, solid, stock
+# id, name, mount, columns, rows, h, action, seat, surface, solid, stock
 BASE = {
- 'chair':    ('木椅','floor',.5,.5,.95,'sit',.49,0,True,6),
- 'sofa':     ('沙发','floor',1.7,.8,.85,'sit',.55,0,True,2),
- 'cushion':  ('坐垫','rug',.6,.6,.18,'sit',.135,0,False,4),
- 'bed':      ('单人床','floor',1.05,2.05,.64,'sleep',.61,0,True,2),
- 'cabinet':  ('橱柜','floor',1.0,.5,1.9,'store',0,0,True,3),
- 'bookshelf':('书架','floor',.9,.32,1.9,'read',0,0,True,4),
- 'table':    ('餐桌','floor',1.6,.95,.74,'eat',0,.74,True,3),
- 'desk':     ('书桌','floor',1.3,.7,.74,'work',0,.74,True,2),
- 'counter':  ('柜台','floor',2.0,.8,1.05,'sell',0,1.05,True,2),
- 'shelf':    ('货架','floor',1.1,.45,1.8,'display',0,0,True,4),
- 'lamp':     ('落地灯','floor',.4,.4,1.55,'switch',0,0,True,3),
- 'rug':      ('地毯','rug',2.2,1.6,.02,'',0,0,False,2),
- 'plant':    ('盆栽','floor',.5,.5,1.2,'',0,0,True,4),
- 'cup':      ('茶杯','table',.1,.1,.12,'',0,0,False,8),
- 'book':     ('书本','table',.24,.3,.06,'read',0,0,False,6),
- 'stove':    ('炉灶','floor',.8,.6,.9,'cook',0,.9,True,1),
- 'tv':       ('电视','floor',1.0,.5,.75,'play',0,0,True,1),
- 'mirror':   ('镜子','wall',.6,.1,1.3,'change',0,0,False,2),
- 'clock':    ('挂钟','wall',.4,.3,.4,'',0,0,False,2),
- 'pendant':  ('吊灯','ceiling',.5,.5,.5,'switch',0,0,False,3),
- 'register': ('收银机','table',.5,.45,.45,'sell',0,0,False,1),
- 'bench':    ('长凳','floor',1.5,.45,.455,'sit',.455,.455,True,3),
- 'crate':    ('木箱','floor',.6,.6,.6,'store',0,.6,True,6),
- 'stool':    ('凳子','floor',.4,.4,.45,'sit',.45,.45,True,4),
- 'workbench':('工作台','floor',1.8,.8,.9,'work',0,.9,True,1),
- 'radio':    ('收音机','table',.35,.25,.75,'play',0,0,False,2),
+ 'chair':    ('木椅','floor',2,2,.95,'sit',.49,0,True,6),
+ 'sofa':     ('沙发','floor',7,3,.85,'sit',.55,0,True,2),
+ 'cushion':  ('坐垫','rug',2,2,.18,'sit',.135,0,False,4),
+ 'bed':      ('单人床','floor',4,8,.64,'sleep',.61,0,True,2),
+ 'cabinet':  ('橱柜','floor',4,2,1.9,'store',0,0,True,3),
+ 'bookshelf':('书架','floor',4,2,1.9,'read',0,0,True,4),
+ 'table':    ('餐桌','floor',6,4,.74,'eat',0,.74,True,3),
+ 'desk':     ('书桌','floor',5,3,.74,'work',0,.74,True,2),
+ 'counter':  ('柜台','floor',8,3,1.05,'sell',0,1.05,True,2),
+ 'shelf':    ('货架','floor',4,2,1.8,'display',0,0,True,4),
+ 'lamp':     ('落地灯','floor',2,2,1.55,'switch',0,0,True,3),
+ 'rug':      ('地毯','rug',9,6,.02,'',0,0,False,2),
+ 'plant':    ('盆栽','floor',3,3,1.2,'',0,0,True,4),
+ 'cup':      ('茶杯','table',1,1,.12,'',0,0,False,8),
+ 'book':     ('书本','table',1,1,.06,'read',0,0,False,6),
+ 'stove':    ('炉灶','floor',3,3,.9,'cook',0,.9,True,1),
+ 'tv':       ('电视','floor',4,2,.75,'play',0,0,True,1),
+ 'mirror':   ('镜子','wall',3,1,1.3,'change',0,0,False,2),
+ 'clock':    ('挂钟','wall',2,1,.4,'',0,0,False,2),
+ 'pendant':  ('吊灯','ceiling',3,3,.5,'switch',0,0,False,3),
+ 'register': ('收银机','table',2,2,.45,'sell',0,0,False,1),
+ 'bench':    ('长凳','floor',6,2,.455,'sit',.455,.455,True,3),
+ 'crate':    ('木箱','floor',3,3,.6,'store',0,.6,True,6),
+ 'stool':    ('凳子','floor',2,2,.45,'sit',.45,.45,True,4),
+ 'workbench':('工作台','floor',7,3,.9,'work',0,.9,True,1),
+ 'radio':    ('收音机','table',2,1,.75,'play',0,0,False,2),
 }
 
 # style id, Chinese name, short label, variant bases, colour remap
@@ -178,7 +179,7 @@ STRUCTURE = structure_parts()
 for fid, name in [('partition','木隔墙'), ('post','木立柱'), ('beam','吊顶横梁')]:
     PARTS[fid] = STRUCTURE[fid]
     _, _, _, _, w, d, h = next(part for part in PARTS[fid] if part[0]=='c')
-    BASE[fid] = (name, 'ceiling' if fid=='beam' else 'floor', w,d,h,'',0,0,True,0)
+    BASE[fid] = (name, 'ceiling' if fid=='beam' else 'floor', w/CELL,d/CELL,h,'',0,0,True,0)
 
 # The lintel and its two posts are separate, leaving the doorway physically open.
 HOUSE = house_parts()
@@ -187,17 +188,36 @@ for fid, name, mount, w, d, h in [
     ('build_floor','木楼板','slab',CELL,CELL,.18), ('build_roof','平屋顶','roof',CELL,CELL,.18),
     ('build_wall','实墙','edge',CELL,.16,3.02), ('build_window','窗墙','edge',2,.16,3.02),
     ('build_door','门洞','edge',2,.16,3.02), ('build_stairs','楼梯','stairs',2,6,3.2)]:
-    BASE[fid] = (name,mount,w,d,h,'',0,0,True,0)
+    BASE[fid] = (name,mount,w/CELL,d/CELL,h,'',0,0,True,0)
 PARTS['hanging_shelf'] = [('b',0,0,.035,1,.4,.07,'cedar'),
                           *[('b',x,y,.38,.025,.025,.68,'steel') for x in (-.46,.46) for y in (-.16,.16)]]
-BASE['hanging_shelf'] = ('悬吊置物架','ceiling',1,.4,.72,'',0,.07,False,0)
+BASE['hanging_shelf'] = ('悬吊置物架','ceiling',4,2,.72,'',0,.07,False,0)
 ANCHORS['hanging_shelf'] = dict(inset=.06)
 
+def fitted(parts, width, depth):
+    # Fit the complete silhouette, including handles, into the authored footprint.
+    def extent(axis):
+        def radius(p):
+            if p[0]=='r': return max(level[axis] for level in p[3])
+            return p[axis+3] * (.5 if p[0]=='b' else 1)
+        return 2*max(abs(p[axis])+radius(p) for p in parts if p[0]!='c')
+    sx,sy=width/extent(1),depth/extent(2)
+    for kind,x,y,*args in parts:
+        if kind=='c':
+            yield kind,0,0,args[0],width,depth,args[3]
+        elif kind=='r':
+            levels,color=args
+            yield kind,x*sx,y*sy,[(z,w*sx,d*sy) for z,w,d in levels],color
+        else:
+            z,w,d,h,color=args
+            yield kind,x*sx,y*sy,z,w*sx,d*sy,h,color
+
 FURNITURE = {}
-for fid, (name, mount, w, d, h, action, seat, surface, solid, stock) in BASE.items():
+for fid, (name, mount, columns, rows, h, action, seat, surface, solid, stock) in BASE.items():
+    w,d=columns*CELL,rows*CELL
     FURNITURE[fid] = dict(id=fid, name=name, mount=mount, w=w, d=d, h=h, action=action,
                           seat=seat, surface=surface, solid=solid, stock=stock,
-                          parts=PARTS[fid], remap={}, anchor=ANCHORS.get(fid, {}),
+                          parts=PARTS[fid] if fid in STRUCTURE or fid in HOUSE else list(fitted(PARTS[fid],w,d)), remap={}, anchor=ANCHORS.get(fid, {}),
                           structure=fid in STRUCTURE or fid in HOUSE)
 for sid, _name, label, bases, remap in STYLES:
     for base in bases:
@@ -260,7 +280,7 @@ MARKET = [
 
 def rooms_for(root, layout, prefabs):
     def plot(scene,source,x,y,yaw,w,d):
-        shell=dict(Building(w,d,2).room_geometry(1),wall=.16)
+        shell=dict(Building(w,d,1).room_geometry(1),wall=.16,ceiling=.18,doorHeight=2.38,flight=6,landing=2)
         return dict(id=f'{scene}.{source}.plot',building=source,source=source,scene=scene,plot=True,
                     preset='empty',style='washitsu',floor=1,stairs=0,x=x,y=y,z=0,yaw=yaw,
                     w=w,d=d,height=3.2,door=0,editable=True,shell=shell)
@@ -280,17 +300,19 @@ def rooms_for(root, layout, prefabs):
                            preset=preset,style=style,floor=floor,stairs=direction if plan.floors>1 else 0,
                            x=x,y=direction*FRONT,z=(floor-1)*plan.storey,yaw=0 if direction>0 else 180,
                            w=plan.width,d=plan.depth,height=plan.storey,door=0,editable=not sign,
-                           shell=plan.room_geometry(floor),modules=list(plan.modules(floor-1,0,direction)))
+                           shell=plan.room_geometry(floor),modules=list(plan.modules(floor-1,0,direction)),
+                           **room_blocks(plan,floor-1,direction))
     x,y,w,d=HOUSE_PLOT
     yield plot('kitayama','KitayamaHousePlot',x,y,0,w,d)
     level=json.loads((root/'asset/level/market.level.json').read_text())
+    plans=[shop_plan(spec) for spec in prefabs['shops']]
     for obj in level['objects']:
         model=Path(obj.get('definition','')).name.removesuffix('.object.json')
         if not model.startswith('MarketShop') or not model.endswith('Interior'):
             continue
         source=model.removesuffix('Interior')
         kind=int(source.removeprefix('MarketShop'))
-        plan=shop_plan(prefabs['shops'][kind])
+        plan=plans[kind]
         pose=next(c['$context']['transform'] for c in obj['instanced_components'] if c['$typeName']=='TransformComponent')
         pos,rot=pose['position'],pose['rotation']
         presets,styles=MARKET[kind]
@@ -301,7 +323,8 @@ def rooms_for(root, layout, prefabs):
                        floor=i+1,stairs=plan.stair_side if plan.floors>1 else 0,
                        x=pos['x'],y=pos['y'],z=pos['z']+i*plan.storey,yaw=degrees(2*atan2(rot['z'],rot['w'])),
                        w=plan.width,d=plan.depth,height=plan.storey,door=DOOR_X,editable=i>0 or kind==4,
-                       shell=plan.room_geometry(i+1),modules=list(plan.modules(i,DOOR_X)))
+                       shell=plan.room_geometry(i+1),modules=list(plan.modules(i,DOOR_X)),
+                       **room_blocks(plan,i))
 
 
 def bake(root,layout,prefabs,structures=False):
@@ -334,7 +357,7 @@ def bake(root,layout,prefabs,structures=False):
         assert room['style'] in style_ids and room['preset']
 
     rooms_dir.mkdir(parents=True, exist_ok=True)
-    catalog = dict(furniture=furniture, styles=styles, rooms=rooms)
+    catalog = dict(furniture=furniture, styles=styles, rooms=rooms, gridPalette=PALETTE)
     (rooms_dir/'catalog.json').write_text(json.dumps(catalog, ensure_ascii=False, indent=2,
                                                      separators=(',', ':'))+'\n', encoding='utf8')
     print(f'room_assets: {len(furniture)} furniture models -> {MODELS}')

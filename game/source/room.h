@@ -1,4 +1,5 @@
 #pragma once
+#include "construction_grid.h"
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -33,6 +34,18 @@ namespace Narusaka
         float wallHeight = 1.55f;
         int storey = 0;
     };
+    inline void alignFurniture(Piece& p,const Furniture& f)
+    {
+        const float a=p.angle*.01745329252f,c=std::abs(std::cos(a)),s=std::abs(std::sin(a));
+        p.x=snapCenter(p.x,c*f.w+s*f.d);
+        p.y=snapCenter(p.y,c*f.d+s*f.w);
+    }
+    struct Block
+    {
+        float x = 0, y = 0, z = 0, w = 0, d = 0, h = 0;
+        unsigned color = 0;
+        char material = 0;
+    };
     struct Room
     {
         std::string id, building, scene, preset, style;
@@ -40,12 +53,15 @@ namespace Narusaka
         float x = 0, y = 0, z = 0, yaw = 0, w = 0, d = 0, height = 0, door = 0;
         bool editable = false;
         std::string source;
+        std::vector<Block> blocks;
+        bool top=false, custom=false;
+        std::string courses;
         struct Geometry
         {
             float wall, ceiling, doorWidth, doorDepth, doorHeight, stairWidth, flight, landing;
         } shell{};
         float ceilingZ() const { return height-shell.ceiling; }
-        float stairStart() const { return 2.f; }
+        float stairStart() const { return std::floor((d-shell.flight)*2)*cellSize; }
         float stairEnd() const { return stairStart()+shell.flight; }
         float landingStart() const { return stairStart()-shell.landing; }
         bool plot=false;
@@ -53,7 +69,7 @@ namespace Narusaka
         std::vector<Module> modules;
         bool hasDoor() const { return !plot && floor==1; }
         static constexpr float playerRadius=.30f;
-        static constexpr float cell=2.f/3;
+        static constexpr float cell=cellSize;
         static constexpr float spacing(int grid) { return cell/(2<<grid); }
         static float snap(float value,int grid) { return std::round(value/spacing(grid))*spacing(grid); }
         float hang(float z,float h,int grid) const
@@ -74,6 +90,8 @@ namespace Narusaka
     struct RoomCatalog
     {
         std::map<std::string,Furniture> furniture;
+        struct Material { std::string label; unsigned color; };
+        std::map<char,Material> materials;
         std::vector<Room> rooms;
         std::map<std::string,std::string> styles, presets;
         std::map<std::string,std::map<std::string,std::string>> variants;

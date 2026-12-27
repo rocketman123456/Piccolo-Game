@@ -66,15 +66,18 @@ def square(rng):
 
 
 SHOP_SIGNS = ('喫茶','本屋','松田写真館','潮風食堂','パン','魚屋','牛乳','鳴坂商店')
-DOOR_X = 0
+DOOR_X = 1.25
 SHOP_NAMES = ('Cafe','Bookshop','Photo studio','Diner','Bakery','Fishmonger','Dairy','General store')
 
 
 def shop_plan(spec):
-    return Building(6,10,spec['floors'],spec['storey'],stair_side=-1,panes=spec['panes'])
+    if spec['storey'] not in (3,3.25):
+        raise ValueError('层高必须为 3 或 3.25 米')
+    return Building(6,11,spec['floors'],spec['storey'],stair_side=-1,panes=spec['panes'],
+                    blocks=spec.get('blocks'),door=DOOR_X)
 
 
-def shop(kind,lit,glazing,plan,spec):
+def shop(kind,lit,glazing,plan,spec,part=None):
     # Local storefront at y=0, with a recessed display and sliding entrance facing -Y.
     sign,trim,wall=SHOP_SIGNS[kind],spec['trim'],spec['wall']
     h=plan.height
@@ -82,13 +85,16 @@ def shop(kind,lit,glazing,plan,spec):
         box(2.37,-.845,2.51,.62,.03,1.92,sign)
         for u,v,z in pendants(plan):
             box(u,v,z-.065,1.43,.35,.03,'lamp')
-        box(0,-.7,2.74,3.4,.12,.06,'lamp')
         return
-    emit_building(plan,0,0,1,DOOR_X,wall,spec['roof'],glazing)
+    emit_building(plan,0,0,1,DOOR_X,wall,spec['roof'],glazing,part=part)
     box(2.37,-.75,2.51,.73,.12,2.05,'beam')
     box(2.37,-.82,2.51,.62,.02,1.92,sign)
     box(2.37,-.345,3.48,.13,.69,.14,'wood')
+    if plan.grid is not None:
+        return
     # Shops meet at right angles. Leave more than one canopy projection at both ends.
+    if part: part(0)
+    box(0,-.7,2.74,3.4,.12,.06,'ivory')
     pitch, projection = .4,1.06
     for i in range(9):
         x=(i-4)*pitch
@@ -98,6 +104,7 @@ def shop(kind,lit,glazing,plan,spec):
         box(x,-projection,2.68,pitch-.005,.045,.34,cloth,wind=wind)
         box(x,-projection-.0275,2.55,pitch-.01,.01,.036,'cream',wind=wind)
     for floor in range(1,plan.floors):
+        if part: part(floor)
         box(0,-.09,floor*plan.storey+.54,5.37,.18,.19,'wood')
     if kind%2:
         box(-1.45,1.85,h+.78,1.91,1.37,.94,'stone')
@@ -195,7 +202,7 @@ def festival(lit,lantern):
                     lantern(f'StallLantern{booth:02}_{end}',u,v,1.72,red,128)
 
 
-def bake_market(root,save,asset,glazing,catalog,structures=False):
+def bake_market(root,save,asset,glazing,catalog,structures=False,split=None):
     plans=[shop_plan(spec) for spec in catalog['shops']]
     rng=Random(19960406)
     objects=[]
@@ -224,7 +231,9 @@ def bake_market(root,save,asset,glazing,catalog,structures=False):
     instance('MarketSquare','MarketSquare')
     for kind,spec in enumerate(catalog['shops']):
         for lit in (False,True):
-            shop(kind,lit,glazing,plans[kind],spec)
+            parts=split() if split and not lit else None
+            shop(kind,lit,glazing,plans[kind],spec,parts)
+            if parts: parts.export(f'MarketShop{kind}')
             asset(f'MarketShop{kind}' + ('Lights' if lit else ''))
         market_room(plans[kind],kind,spec['trim'],DOOR_X)
         asset(f'MarketShop{kind}Interior')
@@ -246,10 +255,10 @@ def bake_market(root,save,asset,glazing,catalog,structures=False):
         bx,by=at(3,plan.depth)
         areas.append(['shop',min(ax,bx),min(ay,by),max(ax,bx),max(ay,by)])
         door=name+'Door'
-        dx,dy=at(DOOR_X,-.19)
+        dx,dy=at(DOOR_X,-.25)
         instance(door,'SlidingDoor',dx,dy,yaw)
         title=SHOP_NAMES[kind]
-        triggers.append(dict(center=vec(dx,dy,0),radius=1.95,target=door,offset=vec(-2*c,-2*s,0),
+        triggers.append(dict(center=vec(dx,dy,0),radius=1.95,target=door,offset=vec(-2.25*c,-2.25*s,0),
                              duration=.52,prompt='Open  /  '+title,reverse_prompt='Close  /  '+title,
                              clearance=vec(3.55,.49,2.4) if c else vec(.49,3.55,2.4),
                              blocked_prompt='Step clear of the doorway'))

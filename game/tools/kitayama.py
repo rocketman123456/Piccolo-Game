@@ -153,41 +153,41 @@ def crop_models(stages=('Dry','Wet','SeedDry','SeedWet','SproutDry','SproutWet',
                        'Tomato','Corn','Cabbage','Pumpkin')):
     for stage in stages:
         wet=stage.endswith('Wet')
-        box(0,0,.013,1.96,1.96,.06,'hair' if wet else 'wood')
-        for x in (-.64,0,.64):
-            box(x,0,.053,.54,1.86,.065,'beam' if wet else 'cedar')
-            for y in (-.55,0,.55):
-                if wet: box(x+.19,y,.087,.025,.18,.008,'glint')
-                if stage.startswith('Seed'): puff(x,y,.09,.08,.055,.04,'cream')
+        box(0,0,.013,.98,.98,.06,'hair' if wet else 'wood')
+        for x in (-.32,0,.32):
+            box(x,0,.053,.27,.93,.065,'beam' if wet else 'cedar')
+            for y in (-.275,0,.275):
+                if wet: box(x+.095,y,.087,.025,.09,.008,'glint')
+                if stage.startswith('Seed'): puff(x,y,.09,.055,.04,.04,'cream')
                 if stage=='Tomato':
                     box(x,y,.31,.045,.045,.46,'pine')
                     for s in (-1,1):
-                        puff(x+s*.115,y,.34+s*.065,.12,.12,.115,'red')
-                        puff(x+s*.105,y,.45+s*.065,.105,.075,.035,'leaf')
+                        puff(x+s*.075,y,.34+s*.065,.09,.09,.115,'red')
+                        puff(x+s*.07,y,.45+s*.065,.085,.075,.035,'leaf')
                 elif stage=='Corn':
                     box(x,y,.42,.06,.06,.68,'pine')
                     puff(x+.075,y,.58,.09,.09,.21,'gold')
                     for s in (-1,1): puff(x+s*.085,y,.34,.10,.06,.22,'leaf')
                 elif stage=='Cabbage':
-                    puff(x,y,.245,.185,.185,.17,'lime')
+                    puff(x,y,.245,.135,.135,.17,'lime')
                     for i in range(5):
                         a=2*pi*i/5
-                        puff(x+.135*cos(a),y+.135*sin(a),.17,.115,.115,.105,'leaf')
+                        puff(x+.08*cos(a),y+.08*sin(a),.17,.09,.09,.105,'leaf')
                 elif stage=='Pumpkin':
                     for i in range(6):
                         a=pi*i/3
-                        puff(x+.11*cos(a),y+.11*sin(a),.225,.135,.135,.14,'clay' if i%2 else 'gold')
+                        puff(x+.075*cos(a),y+.075*sin(a),.225,.095,.095,.14,'clay' if i%2 else 'gold')
                     box(x,y,.37,.06,.06,.115,'pine')
                 if stage.startswith('Sprout') or stage in ('Turnip','Carrot'):
                     z=.12
                     if stage=='Turnip':
-                        puff(x,y,.19,.19,.19,.17,'chalk')
-                        z=.35
+                        puff(x,y,.12,.12,.12,.11,'chalk')
+                        z=.25
                     elif stage=='Carrot':
-                        rings(x,y,[(.07,.08,.08),(.28,.145,.145),(.32,.11,.11)],'clay')
-                        z=.32
-                    for s in (-1,1): puff(x+s*.085,y,z+.05,.12,.06,.08,'lime' if s==1 else 'leaf')
-                    if z>.2: puff(x,y,z+.13,.06,.07,.16,'leaf')
+                        rings(x,y,[(.05,.055,.055),(.2,.1,.1),(.23,.075,.075)],'clay')
+                        z=.23
+                    for s in (-1,1): puff(x+s*.05,y,z+.04,.08,.045,.06,'lime' if s==1 else 'leaf')
+                    if z>.2: puff(x,y,z+.09,.042,.05,.12,'leaf')
         export('Farm'+stage)
 
 
@@ -367,11 +367,11 @@ def surface():
         for y in (-22,-15,-10,1,6): m.place('Lantern',s*1.95,y)
         left=-23 if s<0 else 3
         areas.append(('field',left,-20,left+20,4))
-        for x in range(left+1,left+20,2):
-            for y in range(-19,4,2):
+        for x in range(left,left+20):
+            for y in range(-20,4):
                 cover=r.choices(('Meadows','PlotSod','PlotStone','PlotBranch','PlotStump','PlotSoil'),
                                 weights=(42,22,10,10,5,11))[0]
-                m.place(cover,x,y,f'KitayamaPlot_{x}_{y}')
+                m.place(cover,x+.5,y+.5,f'KitayamaPlot_{x}_{y}')
         for y in range(-22,25,5):
             x=s*r.uniform(24,26)
             m.place('Cedar0',x,y)

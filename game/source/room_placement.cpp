@@ -1,4 +1,5 @@
 #include "room.h"
+#include "construction_grid.h"
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -145,6 +146,12 @@ namespace Narusaka
     }
     bool RoomCatalog::blocked(const RoomState& state,RoomPose point,float radius) const
     {
+        for (const auto& block : state.room.blocks)
+        {
+            if (block.h<=0) continue;  // h==0 是地面铺装，不阻挡行走
+            if (block.z-block.h/2<point.z+1.7f && block.z+block.h/2>point.z &&
+                Box({block.x,block.y,0,0},block.w,block.d).near(point.x,point.y,radius)) return true;
+        }
         for (const auto& p:state.layout.pieces)
             if (obstructs(furniture.at(p.type),localPose(*this,state.room,state.layout,p),point,radius)) return true;
         return false;
@@ -166,6 +173,7 @@ namespace Narusaka
         if (count>roomCapacity(r)) return "已达到本房间的家具上限";
         struct Bounds {Box box; float low,high; const Furniture* f; const Piece* piece;};
         std::vector<Bounds> placed;
+        std::vector<Box> obstacles;
         placed.reserve(count);
         const float inset=r.plot?0:r.shell.wall;
         const float side=r.w/2-inset;
@@ -194,19 +202,19 @@ namespace Narusaka
             if (buildingPart(f) && r.plot) continue;
             Box b(pos,f.w,f.d);
             const float dx=side-std::abs(b.x)-b.width(),dy=std::min(b.y,r.d-b.y)-b.depth()-inset;
-            if (std::min(dx,dy)<-.002f || pos.z<p.storey*r.height-.001f || pos.z+f.h>p.storey*r.height+r.ceilingZ()+.001f) return f.name+"超出房间边界";
+            if (std::min(dx,dy)<-.002f || pos.z<p.storey*r.height-.001f || (f.mount!="edge" && pos.z+f.h>p.storey*r.height+r.ceilingZ()+.001f)) return f.name+"超出房间边界";
             if (!r.plot && f.mount=="wall")
             {
                 const float a=std::remainder(pos.angle,360.f);
                 const bool sideFace=dx<=.02f && std::abs(a-(b.x<0?90.f:-90.f))<.01f;
                 const bool endFace=dy<=.02f && std::abs(std::abs(a)-(b.y<r.d/2?180.f:0.f))<.01f;
                 if (!construction && !sideFace && !endFace) return f.name+"需要贴墙并朝向室内";
-                if ((sideFace || endFace) && pos.z<2.3f && pos.z+f.h>.84f)
+                if ((sideFace || endFace) && !r.custom && pos.z<2.25f && pos.z+f.h>.75f)
                     for (const auto& m:r.modules) if (m.kind=="window" && (m.d>m.w)==sideFace)
                     {
                         const float along=sideFace?b.y-m.y:b.x-m.x;
                         const float normal=sideFace?b.x-m.x:b.y-m.y;
-                        const float pane=std::min(std::max(m.w,m.d)-.4f,2.55f);
+                        const float pane=std::max(m.w,m.d);
                         if (std::abs(normal)<=r.shell.wall+.02f+f.d/2 && std::abs(along)<(pane+f.w)/2-.001f)
                             return "不能挂在窗玻璃上";
                     }
@@ -215,6 +223,14 @@ namespace Narusaka
             const auto& g=r.shell;
             if (r.hasDoor() && pos.z<g.doorHeight && overlaps(Box({r.door,g.doorDepth/2,0,0},g.doorWidth,g.doorDepth))) return "请留出一楼门口";
             if (r.stairs && overlaps(Box({r.stairs*(r.w/2-g.stairWidth/2),(r.stairStart()+r.stairEnd())/2,0,0},g.stairWidth,r.landingEnd()-r.landingStart()))) return "不能占用楼梯或平台";
+            for (const auto& block : r.blocks)
+            {
+                if (block.h<=0) continue;  // 铺装与家具互不阻挡（桌腿可立在铺装上）
+                if (block.z-block.h/2>=pos.z+f.h-.002f || pos.z>=block.z+block.h/2-.002f) continue;
+                const Box other({block.x,block.y,0,0},block.w,block.d);
+                if (!b.separates(other) && !other.separates(b)) return f.name+"与建筑结构重叠";
+            }
+            if (!r.blocks.empty() && f.solid && pos.z<1.7f && p.type!="build_door") obstacles.push_back(b);
             if (buildingPart(f)) continue;
             for (const auto& other:placed)
             {
@@ -225,6 +241,62 @@ namespace Narusaka
             }
             placed.push_back({b,pos.z,pos.z+f.h,&f,&p});
         }
-        return r.plot || construction?validateHouse(*this,r,layout):std::string{};
+        if (r.plot || construction)
+        {
+            auto error=validateHouse(*this,r,layout);
+            if (!error.empty()) return error;
+        }
+        if (r.blocks.empty()) return {};
+        for (const auto& block : r.blocks)
+        {
+            if (block.h>0 && block.z-block.h/2<1.7f && block.z+block.h/2>0)
+                obstacles.emplace_back(RoomPose{block.x,block.y,0,0},block.w,block.d);
+        }
+        // Flood the actual free space from the door. Reserve one continuous route to the stair return.
+        constexpr float step=cellSize;
+        const int width=int((r.w-1)/step)+1,height=int((r.d-1)/step)+1;
+        if (width<=1 || height<=1) return "房间太小";
+        std::vector<unsigned char> grid(width*height);
+        std::vector<int> queue;
+        auto visit=[&](int i,int j) {
+            if (i<0 || i>=width || j<0 || j>=height || grid[i+j*width]) return;
+            auto& cell=grid[i+j*width];
+            cell=1;
+            const float x=.5f-r.w/2+i*step,y=.5f+j*step;
+            if (r.stairs && r.stairs*x>r.w/2-2.30f && y>1.2f && y<r.d-1.2f) return;
+            for (const auto& b : obstacles) if (b.near(x,y,.31f)) return;
+            cell=2;
+            queue.push_back(i+j*width);
+        };
+        visit(std::clamp(int(std::round((r.door+r.w/2-.5f)/step)),0,width-1),1);
+        bool back=!r.stairs;
+        for (size_t n=0;n<queue.size();++n)
+        {
+            const int i=queue[n]%width,j=queue[n]/width;
+            if (j>=height-2 && r.stairs*(.5f-r.w/2+i*step)>r.w/2-2.9f) back=true;
+            visit(i+1,j); visit(i-1,j); visit(i,j-1); visit(i,j+1);
+        }
+        if (queue.empty() || !back) return "入口到楼梯的通道被阻挡";
+        for (const auto& p : occupants)
+        {
+            for (const auto& box : obstacles) if (box.near(p.x,p.y,.32f)) return "家具挡住了人物";
+            if (r.stairs && r.stairs*p.x>r.w/2-2.30f) continue;
+            if (std::none_of(queue.begin(),queue.end(),[&](int cell) {
+                return std::hypot(.5f-r.w/2+(cell%width)*step-p.x,.5f+(cell/width)*step-p.y)<.45f;
+            })) return "人物无法走到出口";
+        }
+        for (size_t index=0;index<placed.size();++index)
+        {
+            const auto& b=placed[index];
+            if (b.f->action.empty() && b.piece->event.empty()) continue;
+            bool accessible=false;
+            for (int cell : queue)
+            {
+                const float x=.5f-r.w/2+(cell%width)*step,y=.5f+(cell/width)*step;
+                if (b.box.near(x,y,.88f)) { accessible=true; break; }
+            }
+            if (!accessible) return b.f->name+"没有可到达的交互位置";
+        }
+        return {};
     }
 }

@@ -21,7 +21,7 @@ GREEN=('pine','leaf','lime','grass','gold','clay','pink','cream','chalk')
 PALETTES=dict(trunk=WOOD,twig=WOOD,tip=WOOD,cut=WOOD,rock=STONE,pebble=STONE,
               ground=GREEN+WOOD[:3],fleck=GREEN+WOOD[:3],foliage=GREEN,shade=GREEN,accent=GREEN)
 RANGES=dict(StreetTree=dict(height=(3,5),radius=(.85,1.7)),MarketBlossoms=dict(height=(3.8,6),radius=(.65,1.35)),
-            KitayamaMeadows=dict(height=(.3,1)),KitayamaPlotStump=dict(height=(.3,1.1)),KitayamaPlotStone=dict(radius=(.32,.78)))
+            KitayamaMeadows=dict(height=(.3,1)),KitayamaPlotStump=dict(height=(.3,1.1)),KitayamaPlotStone=dict(radius=(.16,.39)))
 CEDAR=dict(height=(4,15),radius=(.8,3.5),layers=(3,6))
 
 
@@ -30,7 +30,7 @@ def targets(catalog):
         if name=='MarketBlossoms': scope='昼夜集市 · 8 株共享，保留花池和碰撞'
         elif name=='StreetTree': scope='南北街共享 · 各地块保留原有高矮差异'
         elif name.startswith('KitayamaCedar'): scope='表世界和里世界共用 · 保留树干碰撞'
-        else: scope='北山荒地 · 2 × 2 米，保留地块状态'
+        else: scope='北山荒地 · 1 × 1 米，保留地块状态'
         yield name,label,'environment',name,catalog['environment'][name],scope
 
 
@@ -109,33 +109,33 @@ def cedar(spec):
 
 
 def field_tile(state,spec):
-    box(0,0,-.092,2,2,.2,'wood')
-    box(0,0,.015,1.91,1.91,.03,spec['ground'])
+    box(0,0,-.092,1,1,.2,'wood')
+    box(0,0,.015,.91,.91,.03,spec['ground'])
     r=Random(state)
-    for i in range(7):
-        x,y=r.uniform(-.81,.81),r.uniform(-.81,.81)
-        box(x,y,.034,r.uniform(.07,.24),.095,.012,spec.get('fleck','grass'))
+    for i in range(5):
+        x,y=r.uniform(-.31,.31),r.uniform(-.31,.31)
+        box(x,y,.034,r.uniform(.07,.19),.085,.012,spec.get('fleck','grass'))
     if state=='Weeds':
-        for i in range(12):
-            x,y=r.uniform(-.73,.73),r.uniform(-.73,.73)
+        for i in range(8):
+            x,y=r.uniform(-.23,.23),r.uniform(-.23,.23)
             h=r.uniform(.26,.69)*(spec['height']/.69)
             for j in range(5):
                 u,v=cos(j*2*pi/5),sin(j*2*pi/5)
-                face(spec[('accent','foliage','shade')[j%3]],(x-v*.11,y+u*.11,.03),(x+v*.11,y-u*.11,.03),
-                     (x+u*.24,y+v*.24,h),wind=sway(0,h,spec['wind']))
-            if i%4==0: rings(x,y,[(h,.085,.085),(h+.09,.04,.04)],'chalk' if i else 'gold',5)
+                face(spec[('accent','foliage','shade')[j%3]],(x-v*.08,y+u*.08,.03),(x+v*.08,y-u*.08,.03),
+                     (x+u*.17,y+v*.17,h),wind=sway(0,h,spec['wind']))
+            if i%3==0: rings(x,y,[(h,.06,.06),(h+.07,.03,.03)],'chalk' if i else 'gold',5)
     elif state=='Stone':
         r=spec['radius']
-        puff(-.14,.09,.23,r,.8*r,.41,spec['rock'])
-        puff(.42,-.28,.12,.27,.24,.19,spec['pebble'])
+        puff(-.11,.07,.2,r,.8*r,.34,spec['rock'])
+        puff(.19,-.22,.1,.22,.2,.16,spec['pebble'])
     elif state=='Branch':
-        box(0,0,.14,1.39,.21,.2,spec['trunk'])
-        box(.31,.22,.2,.14,.53,.12,spec['twig'],.35)
-        box(-.4,-.21,.17,.11,.45,.12,spec['tip'],-.2)
+        box(0,0,.13,.72,.18,.17,spec['trunk'])
+        box(.16,.15,.18,.12,.38,.11,spec['twig'],.35)
+        box(-.2,-.15,.16,.1,.32,.11,spec['tip'],-.2)
     elif state=='Stump':
         h=spec['height']
-        rings(0,0,[(0,.55,.55),(.22,.32,.32),(h,.3,.3)],spec['trunk'],8)
-        rings(0,0,[(h,.26,.26),(h+.02,.26,.26)],spec['cut'],8)
+        rings(0,0,[(0,.3,.3),(.13,.18,.18),(h,.17,.17)],spec['trunk'],8)
+        rings(0,0,[(h,.14,.14),(h+.02,.14,.14)],spec['cut'],8)
 
 
 def emit(name,spec):

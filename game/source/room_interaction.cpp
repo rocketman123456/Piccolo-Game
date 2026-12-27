@@ -22,7 +22,7 @@ namespace Narusaka
     {
         if (posing && actors) actors->endPlayerPose();
         if (editing) clearDraft();
-        posing=editing=usingPiece=false;
+        posing=editing=usingPiece=building=false;
         target=SIZE_MAX;
         reachable.clear();
         manualTarget=false;
@@ -52,6 +52,7 @@ namespace Narusaka
     {
         if (editing)
         {
+            if (building) {if (key==GLFW_KEY_ESCAPE) close();return true;}
             decor.key(key);
             if (decor.cancelled()) close();
             return true;
@@ -66,10 +67,13 @@ namespace Narusaka
         }
         if (!actors || current==SIZE_MAX) return false;
         if (key==GLFW_KEY_TAB && multipleTargets()) { cycleTarget(); return true; }
-        if (key==GLFW_KEY_H || key==GLFW_KEY_I)
+        if (key==GLFW_KEY_H || key==GLFW_KEY_I || key==GLFW_KEY_K)
         {
             if (!editable()) { notify("这里是公共房间，不能布置"); return true; }
+            if (key==GLFW_KEY_K && !canBuild()) return false;
             draft=rooms[current];
+            building=key==GLFW_KEY_K;
+            if (building && !builder.open(catalog,draft)) {close();notify("无法打开建造界面");return true;}
             decor.reset();
             entry=pickup=world.lock()->getCurrentActiveCharacter().lock()->getPosition();
             decor.setOccupants(occupants());
@@ -241,6 +245,22 @@ namespace Narusaka
     }
     bool RoomRuntime::draw(float x,float y,float width,float height)
     {
+        if (building)
+        {
+            const auto action=builder.draw({x,y},{width,height},timeout>0?notice:"");
+            if (action==RoomBuildUI::Cancel) close();
+            else if (action!=RoomBuildUI::None)
+            {
+                if (!builder.compile()) notify("材料过于零碎，请合并相邻区域");
+                else if (apply(draft))
+                {
+                    if (action==RoomBuildUI::Furnish) building=false;
+                    else close();
+                    notify("建造已保存");
+                }
+            }
+            return true;
+        }
         if (editing)
         {
             const bool save=decor.draw(x,y,width,height,catalog,draft,timeout>0?notice:std::string{});

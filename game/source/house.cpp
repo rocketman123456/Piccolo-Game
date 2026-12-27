@@ -13,9 +13,9 @@ namespace Narusaka
     {
         p.angle=90*std::round(std::remainder(p.angle,360.f)/90);
         const bool edge=f.mount=="edge", vertical=std::abs(p.angle)==90;
-        auto snap=[](float v,float start){return start+cell*std::round((v-start)/cell);};
-        p.x=snap(p.x,-r.w/2+(edge && vertical?0:half));
-        p.y=snap(p.y,edge && !vertical?0:half);
+        const float width=f.w,depth=edge?0:f.d;
+        p.x=snapCenter(p.x+r.w/2,vertical?depth:width)-r.w/2;
+        p.y=snapCenter(p.y,vertical?width:depth);
     }
     namespace
     {
@@ -41,12 +41,12 @@ namespace Narusaka
             const bool v=vertical(p),edge=f.mount=="edge",stairs=f.mount=="stairs";
             const float a=f.w/2,b=edge?0:f.d/2;
             if (std::abs(p.x)+(v?b:a)>r.w/2+.001f || std::abs(p.y-r.d/2)+(v?a:b)>r.d/2+.001f) return "超出用地";
-            if (!r.plot && (!edge || f.h>r.ceilingZ()+.001f)) return "保留原有承重结构";
+            if (!r.plot && !edge) return "保留原有承重结构";
             if (stairs && p.storey) return "楼梯从一楼起步";
-            const int x=col(p.x+(edge && v?half:0)),y=row(p.y+(edge && !v?half:0));
-            const int u=std::lround(a/cell-.5f),t=edge?0:std::lround(b/cell-.5f);
+            const int x=std::lround((p.x+r.w/2-(v?b:a))/cell),y=std::lround((p.y-(v?a:b))/cell);
+            const int u=std::lround(f.w/cell),t=edge?1:std::lround(f.d/cell);
             const int mask=edge?(v?Vertical:Horizontal):stairs?Shaft:f.mount=="slab"?Floor:Roof;
-            for (int i=-u;i<=u;++i) for (int j=-t;j<=t;++j)
+            for (int i=0;i<u;++i) for (int j=0;j<t;++j)
             {
                 auto& flags=tile(p.storey,x+(v?j:i),y+(v?i:j));
                 if (flags&mask) return "此处已有构件";
@@ -60,7 +60,7 @@ namespace Narusaka
             const int base=tile(0,i,j),upper=tile(1,i,j);
             if ((upper&Floor) && !(base&Floor)) return "需要下层楼板";
             if ((upper&Floor) && (base&Roof)) return "上层已有楼板";
-            if ((base&Shaft) && (!(base&Floor) || (upper&Floor) || (base&Roof))) return "楼梯需要 3×9 格楼板，上方留空";
+            if ((base&Shaft) && (!(base&Floor) || (upper&Floor) || (base&Roof))) return "楼梯需要 8×24 格楼板，上方留空";
             for (int n:{0,1})
             {
                 const auto flags=tile(n,i,j);
@@ -72,19 +72,21 @@ namespace Narusaka
         for (const auto& p:l.pieces) if (p.type=="build_stairs")
         {
             const int dx=-std::lround(std::sin(p.angle*.01745329252f)),dy=std::lround(std::cos(p.angle*.01745329252f));
-            for (int i=-1;i<=1;++i) for (int j=-7;j<=7;++j)
+            constexpr int across=int(1/cell),run=int(3/cell),landing=int(2/cell);
+            for (int i=-across;i<across;++i) for (int j=-run-landing;j<run+landing;++j)
             {
-                const int x=col(p.x)+j*dx+i*dy,y=row(p.y)+j*dy-i*dx;
-                if (std::abs(j)>4)
+                const int x=col(p.x+cell*((j+.5f)*dx+(i+.5f)*dy));
+                const int y=row(p.y+cell*((j+.5f)*dy-(i+.5f)*dx));
+                if (j< -run || j>=run)
                 {
-                    if (x<0 || x>=nx || y<0 || y>=ny || !(tile(j>0,x,y)&Floor)) return "楼梯两端各需 3×3 格平台";
+                    if (x<0 || x>=nx || y<0 || y>=ny || !(tile(j>0,x,y)&Floor)) return "楼梯两端各需 8×8 格平台";
                     continue;
                 }
                 for (int n:{0,1})
                 {
                     const auto flags=tile(n,x,y);
                     if ((flags&(dx?Vertical:Horizontal)) || (tile(n,x+std::abs(dx),y+std::abs(dy))&(dx?Vertical:Horizontal)) ||
-                        (i* (dy?dy:-dx)>-1 && (flags&(dx?Horizontal:Vertical)))) return "墙挡住楼梯";
+                        (((dy?dy:-dx)>0 ? i> -across : i<across-1) && (flags&(dx?Horizontal:Vertical)))) return "墙挡住楼梯";
                 }
             }
         }
@@ -118,16 +120,18 @@ namespace Narusaka
                     if (pos.z-p.storey*r.height<1.8f && intersects(q.x-run*std::sin(t),q.y+run*std::cos(t),
                         vertical(q)?.55f:.9f,vertical(q)?.9f:.55f)) return "请留出楼梯平台";
                 }
-                if (p.storey!=q.storey || c.furniture.at(q.type).mount!="edge") continue;
+                const auto& part=c.furniture.at(q.type);
+                if (p.storey!=q.storey || part.mount!="edge") continue;
                 const bool side=vertical(q);
-                const float along=side?y+d:x+w,dist=side?x-w:y-d;
-                const float span=c.furniture.at(q.type).w/2;
+                const float along=side?y:x,dist=side?x-w:y-d;
+                const float span=part.w/2,scale=r.plot?1.f:r.ceilingZ()/part.h;
                 if ((side?y-d:x-w)>=span-.001f) continue;
                 if (intersects(q.x,q.y,side?.08f:span,side?span:.08f)) return "与墙体重叠";
-                if (q.type=="build_door" && pos.z-p.storey*r.height<2.38f && intersects(q.x,q.y,side?.6f:.68f,side?.68f:.6f)) return "请留出门洞";
                 const float bottom=pos.z-p.storey*r.height;
-                const bool solid=q.type=="build_wall" || (q.type=="build_window" && (bottom>=2.3f || bottom+f.h<=.84f)) ||
-                                 (q.type=="build_door" && bottom>=2.38f);
+                if (q.type=="build_door" && bottom<2.38f*scale && intersects(q.x,q.y,side?.6f:.68f,side?.68f:.6f)) return "请留出门洞";
+                // The hanging anchor can sit on a single narrow wall segment.
+                const bool solid=q.type=="build_wall" || (q.type=="build_window" && (bottom>=2.3f*scale || bottom+f.h<=.84f*scale)) ||
+                                 (q.type=="build_door" && bottom>=2.38f*scale);
                 if (solid && along<=span+.001f && near(dist,.09f) &&
                     near(std::remainder(pos.angle-(side?(pos.x>q.x?90:-90):(pos.y>q.y?180:0)),360.f),0)) mounted=true;
             }
@@ -161,13 +165,13 @@ namespace Narusaka
                     if (!(n && x>1 && y>2 && y<8)) add("build_floor",x,y);
                     if (n==int(upper)) add("build_roof",x,y);
                 }
-                if (i%3==1) add(!n && near(x,0)?"build_door":"build_window",x,0);
+                if (i%int(2/cell)==0) add(!n && near(x-half+1,0)?"build_door":"build_window",x-half+1,0);
                 add("build_wall",x,r.d);
             }
             for (float side:{-r.w/2,r.w/2}) for (int j=0;j<std::lround(r.d/cell);++j)
             {
-                if (j==7) add("build_window",side,5,90);
-                else if (j<6 || j>8) add("build_wall",side,(j+.5f)*cell,90);
+                if (j==int(4/cell)) add("build_window",side,5,90);
+                else if (j<int(4/cell) || j>=int(6/cell)) add("build_wall",side,(j+.5f)*cell,90);
             }
             if (!n && upper) add("build_stairs",2,5);
         }

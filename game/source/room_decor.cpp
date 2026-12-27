@@ -453,7 +453,7 @@ namespace Narusaka
                 auto i=std::find(under.begin(),under.end(),selected);
                 selected=i==under.end() || ++i==under.end()?under.front():*i;message=c.furniture.at(locate(draft.layout,selected)->type).name;return false;
             }
-            if (k==GLFW_KEY_G) {grid=(grid+1)%3;mapDirty=previewDirty=true;message=std::string("吸附：")+(grid==0?"1/3 米":grid==1?"1/6 米":"1/12 米");}
+            if (k==GLFW_KEY_G) {grid=(grid+1)%3;mapDirty=previewDirty=true;message=std::string("吸附：")+(grid==0?"1/8 米":grid==1?"1/16 米":"1/32 米");}
             if (holding() && (k==GLFW_KEY_LEFT || k==GLFW_KEY_RIGHT || k==GLFW_KEY_UP || k==GLFW_KEY_DOWN))
             {
                 const float step=Room::spacing(grid);

@@ -142,6 +142,17 @@ int main(int argc, char** argv)
     {
         Narusaka::StreetDemo demo(*world.level,world.level->getStoryUrl(),1996);
         auto& story=demo.story();
+        int plots=0;
+        for (const auto& [_,obj]:world.level->getAllGObjects())
+        {
+            if (obj->getName().rfind("KitayamaPlot_",0)!=0) continue;
+            const auto p=obj->tryGetComponent(TransformComponent)->getPosition();
+            if (std::abs(p.x)<3 || std::abs(p.x)>=23 || p.y<-20 || p.y>=4 ||
+                p.x!=std::floor(p.x)+.5f || p.y!=std::floor(p.y)+.5f)
+                throw std::runtime_error("Off-grid field: "+obj->getName());
+            ++plots;
+        }
+        if (plots!=2*20*24) throw std::runtime_error("Incomplete fields");
         Narusaka::Farm farm;
         farm.bind(*world.level,story);
         auto count=[&](const char* id) {
@@ -150,6 +161,7 @@ int main(int argc, char** argv)
         };
         auto wait=[&](int n) { while (n--) farm.tick(*world.level,.1f); };
         auto use=[&](int slot,bool accepted=true) {
+            world.player->setRotation(Quaternion(0,0,0,1));
             farm.key(GLFW_KEY_1+slot-1);
             farm.key(GLFW_KEY_R);
             wait(3);
@@ -159,19 +171,19 @@ int main(int argc, char** argv)
             wait(6);
             if (anim->paused() || farm.busy()) throw std::runtime_error("Farm action locked locomotion");
         };
-        world.player->setPosition({4,-10.15f,0});
+        world.player->setPosition({-14.5f,-10.4f,0});
         use(1,false);
-        use(3);
-        use(3,false);
-        world.player->setPosition({-14,-12.15f,0});
         use(2);
+        use(2,false);
+        world.player->setPosition({3.5f,-13.4f,0});
+        use(3);
         if (count("stone")!=1 || count("wood")!=1) throw std::runtime_error("Wrong clearing yield");
-        world.player->setPosition({4,-8.15f,0});
+        world.player->setPosition({4.5f,-13.4f,0});
         use(6,false);
         use(1);
         use(4);
         use(6);
-        use(4,false);
+        use(1,false);
         use(5,false);
         wait(60);
         farm.detach();
@@ -180,7 +192,7 @@ int main(int argc, char** argv)
         use(1,false);
         use(4);
         wait(72);
-        use(1);
+        use(5);
         if (count("carrot_seed")!=5 || count("turnip_seed")!=8 || count("carrot")!=1)
             throw std::runtime_error("Dry crop grew, reseeded or lost on return");
         use(5);
@@ -189,7 +201,7 @@ int main(int argc, char** argv)
         wait(42);
         use(4);
         wait(42);
-        use(1);
+        use(5);
         if (count("turnip")!=1 || count("turnip_seed")!=7) throw std::runtime_error("Replant failed");
         farm.detach();
         namespace fs=std::filesystem;
@@ -221,7 +233,7 @@ int main(int argc, char** argv)
         for (int i=0;i<9;++i) game.tick(*world.level,.1f);
         if (count("turnip_seed")!=6 || !game.save()) throw std::runtime_error("Wheel selection or save failed");
         game.detach();
-        const auto file=saves/"kitayama.json";
+        const auto file=saves/"kitayama-v2.json";
         std::ifstream input(file);
         std::string error;
         const auto saved=Json::parse(std::string(std::istreambuf_iterator<char>(input),{}),error);
@@ -229,6 +241,7 @@ int main(int argc, char** argv)
         Narusaka::Inventory catalog;
         if (!catalog.load(ctx.m_asset_manager->getFullPath("asset/items.json"),error) || !error.empty() ||
             saved["inventory"]["slots"][0]["durability"].int_value()!=catalog.defs[Narusaka::Hoe].durability-1 ||
+            field["x"].int_value()!=4 || field["y"].int_value()!=-13 ||
             field["quality"].int_value()!=2 || saved["energy"].int_value()!=2)
             throw std::runtime_error("Missing durability, crop quality or meal duration");
         std::ofstream(file,std::ios::trunc)<<"{broken";

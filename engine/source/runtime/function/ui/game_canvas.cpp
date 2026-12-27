@@ -28,6 +28,12 @@ namespace Piccolo
         return {s.x, s.y};
     }
 
+    Vector2 GameCanvas::pointerPosition()
+    {
+        const auto point = ImGui::GetIO().MousePos;
+        return {point.x, point.y};
+    }
+
     float GameCanvas::fontSize() const { return ImGui::GetFontSize(); }
 
     Vector2 GameCanvas::measure(std::string_view text, float wrap, float size) const

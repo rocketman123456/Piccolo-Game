@@ -1,4 +1,5 @@
 #include "room_panel.h"
+#include "construction_grid.h"
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <algorithm>
@@ -216,6 +217,10 @@ namespace Narusaka
             dl->AddQuadFilled(project(x0,y0),project(x1,y0),project(x1,y1),project(x0,y1),color);
         };
         rect(-r.w/2,0,r.w/2,r.d,IM_COL32(66,72,81,255));
+        for (const auto& b : r.blocks)
+            if (b.z-b.h/2<r.height)
+                rect(b.x-b.w/2,b.y-b.d/2,b.x+b.w/2,b.y+b.d/2,
+                     IM_COL32(b.color>>16,(b.color>>8)&255,b.color&255,b.h?210:90));
         const float step = Room::spacing(grid);
         if (showGrid)
         {
@@ -504,7 +509,7 @@ namespace Narusaka
         ImGui::SameLine(); ImGui::Checkbox("交互",&interaction);
         ImGui::SameLine(); ImGui::Checkbox("人物",&person);
         ImGui::SameLine(); ImGui::SetNextItemWidth(90);
-        ImGui::Combo("##snap",&grid,"1/3 米\0 1/6 米\0 1/12 米\0");
+        ImGui::Combo("##snap",&grid,"1/8 米\0 1/16 米\0 1/32 米\0");
         if (shortcuts && !io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_R))
         {
             const float turn = io.KeyShift ? 15.f : 90.f;

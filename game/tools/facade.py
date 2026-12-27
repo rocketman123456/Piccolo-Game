@@ -4,7 +4,7 @@ import random
 
 from buildings import emit_building, sloped_panel
 from district import FRONT, awning_width, facades, quay_stall
-from geometry import box, drape, faces, puff, rings, sway
+from geometry import box, drape, face, faces, puff, rings, sway
 from market_square import shop, shop_plan, stall
 from prefabs import street_plan
 
@@ -24,7 +24,7 @@ def glazing(x,y,z,width,height,depth,count,wood,along_y=False):
             box(x+u,y,z+v,w,depth,h,wood)
     pitch=(width-.06)/count
     rng=random.Random(f'{x}:{y}:{z}:{along_y}')
-    marked=rng.sample(range(count),rng.randint(1,count//2))
+    marked=rng.sample(range(count),rng.randint(1,max(1,count//2)))
     highlights=dict(zip(marked,rng.sample(range(1,len(patterns)),len(marked))))
     for edge in (-1,1):
         bar(0,edge*(height-.07)/2,width,.07)
@@ -40,23 +40,31 @@ def glazing(x,y,z,width,height,depth,count,wood,along_y=False):
         panes.append((points,normal,None,pane_uv[highlights.get(i,0)],0))
 
 
-def street_facade(x,s,plan,wall,roof,sign,kind,rng):
+def street_facade(x,s,plan,wall,roof,sign,kind,rng,part=None):
     def front(dx,depth,z,w,d,height,c,wind=None):
         box(x+dx,s*(FRONT-depth),z,w,d,height,c,wind=wind)
     pitched = plan.roof_style=='pitched' or plan.roof_style=='auto' and plan.floors<=2
-    emit_building(plan,x,s*FRONT,s,0,wall,roof,glazing,pitched=pitched)
+    emit_building(plan,x,s*FRONT,s,0,wall,roof,glazing,pitched=pitched,part=part)
+    if sign:
+        front(-s*2.96,1.29,2.95,.17,.54,1.65,sign)
+        front(-s*2.96,.66,3.36,.09,1.29,.07,'beam')
+    if plan.grid is not None:
+        # Keep scenery independent of the facade mode.
+        for _ in range(9):
+            rng.choice(['pink','gold','white'])
+        return
     for floor in range(1,plan.floors):
+        if part: part(floor)
         z=floor*plan.storey+.8
         for dx in (-plan.width/4,plan.width/4):
             front(dx,.25,z,2.75,.5,.12,'slate')
             front(dx,.37,z+.5,2.67,.08,.08,'beam')
             for j in range(9):
                 front(dx+(j-4)*.32,.37,z+.25,.045,.05,.5,'wood')
+    if part: part(0)
     sloped_panel(x,awning_width(plan),(s*3.224,2.588),(s*FRONT,min(2.928,plan.storey-.18)-.048),.14,roof)
     facades(x,s,plan,sign,kind)
     if sign:
-        front(-s*2.96,1.29,2.95,.17,.54,1.65,sign)
-        front(-s*2.96,.66,3.36,.09,1.29,.07,'beam')
         cloth=drape(2.39,.34,.092)
         for j in range(5):
             front(j*.41-.82,.39,2.22,.39,.046,.34,'blueCloth' if sign!='潮風食堂' else 'redCloth',cloth)
@@ -68,6 +76,7 @@ def street_facade(x,s,plan,wall,roof,sign,kind,rng):
         puff(a,b,.51,.27,.27,.23,'leaf',wind=wind)
         for j in range(3):
             puff(a+.14*cos(j*2),b+.14*sin(j*2),.7,.09,.08,.085,rng.choice(['pink','gold','white']),wind=wind)
+    if part: part(None)
 
 
 def emit_preview(group,index,spec,shops):
@@ -92,6 +101,10 @@ def emit_preview(group,index,spec,shops):
             center,direction=-24.63,-1
         else:
             raise ValueError('Unknown structure')
+        if spec.get('blocks') is not None:
+            for points,*_ in panes:
+                face('glass',*points)
+                face('glass',*reversed(points))
         for i,(points,n,t,uv,joint) in enumerate(faces):
             shifted=[(direction*x,direction*(y-center),z) for x,y,z in points]
             faces[i]=(shifted,(direction*n[0],direction*n[1],n[2]),t,uv,joint)

@@ -19,6 +19,7 @@ namespace Piccolo
     public:
         static void initialize(WindowUI& ui, const WindowUIInitInfo& info, float textSize);
         static Vector2 displaySize();
+        static Vector2 pointerPosition();
         float fontSize() const;
         Vector2 measure(std::string_view text, float wrap = 0, float size = 0) const;
         void text(Vector2 at, UIColor color, std::string_view value, float wrap = 0, float size = 0) const;

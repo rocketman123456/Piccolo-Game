@@ -1,4 +1,5 @@
 #include "room.h"
+#include "construction_grid.h"
 #include <algorithm>
 #include <cmath>
 
@@ -22,6 +23,7 @@ namespace Narusaka
                     if (p.y>from.d*.5f) p.y+=r.d-from.d;
                 }
                 if (mirror) { p.x=-p.x; p.angle=-p.angle; }
+                if (p.parent.empty() && furniture.at(p.type).mount!="wall") alignFurniture(p,furniture.at(p.type));
             }
             return result;
         }
@@ -102,7 +104,7 @@ namespace Narusaka
             else row("cabinet",front+1.47f);
         }
         put("plant",side*(edge-.4f),1.82f);
-        put("lamp",side*(edge-.38f),r.d-.75f);
+        put("lamp",side*(edge-1.95f),r.d-.75f);
         if (furniture.count(type("clock")))
         {
             const float y=r.d-r.shell.wall-.01f-furniture.at(type("clock")).d/2;

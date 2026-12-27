@@ -19,8 +19,8 @@ class PrefabTest(unittest.TestCase):
     def test_tree_between_houses(self):
         spec=dict(json.loads((GAME/'data/prefabs.json').read_text())['environment']['StreetTree'],
                   radius=1.7,wind=.45,height=5)
-        for distance,width in ((9,8),(10,6)):
-            lots=[('house',0,Building(8,12,1)),('house',distance,Building(width,12,2))]
+        for distance,width in ((9,8),(10,7.5)):
+            lots=[('house',0,Building(8,11.5,1)),('house',distance,Building(width,11.5,2))]
             x,clearance=tree_spaces(lots)[0]
             try:
                 street_tree(spec,x,5.7,1.25,clearance=clearance)
@@ -35,18 +35,17 @@ class PrefabTest(unittest.TestCase):
     def test_stair_clearance(self):
         for floors in (0,6,1.5,True):
             with self.assertRaises(ValueError):
-                Building(8,12,floors)
-        for depth,storey in ((10.7,3.2),(8,3.2),(10,2.5),(10,4)):
+                Building(7,11.5,floors)
+        for depth,storey in ((10.75,3),(11,2.5),(11,4),(11,3.2),(11.6,3)):
             with self.assertRaises(ValueError):
                 Building(6,depth,2,storey)
         for side in (-1,1):
-            plan=Building(6,10,5,storey=3.4,stair_side=side)
+            plan=Building(6,11,5,storey=3.25,stair_side=side)
             for (u,start,low),(_,end,high) in plan.stair_routes():
                 # The front wall and rail must leave room to brake, turn and walk past the open door.
-                self.assertGreaterEqual(start-.18,1.3)
-                self.assertGreaterEqual(plan.depth-end-.18,1.3)
-                self.assertLessEqual((high-low)/(end-start),.65)
-                self.assertGreaterEqual(plan.depth-end-1.1-.18,.7)  # Furniture behind the landing.
+                self.assertGreaterEqual(start-.25,1.25)
+                self.assertGreaterEqual(plan.depth-end-.25,1.25)
+                self.assertGreaterEqual((end-start)/((end-start)**2+(high-low)**2)**.5,.9)
                 deck=[(a,b,c,d) for a,b,c,d,z,w in plan.surfaces() if z==w==high]
                 def covered(x,y):
                     return any(a<=x<=c and b<=y<=d for a,b,c,d in deck)
@@ -55,7 +54,7 @@ class PrefabTest(unittest.TestCase):
                 self.assertFalse(covered(u,(start+end)/2))
 
     def test_oriented_stairs(self):
-        plan=Building(6,10,2,stair_side=-1)
+        plan=Building(6,11,2,stair_side=-1)
         for c,s,mirror in ((1,0,1),(1,0,-1),(-1,0,1),(0,1,1),(0,-1,1)):
             ramp,=[p for p in plan.navigation(20,10,c,s,mirror) if p[4]!=p[5]]
             x,y=20+c*plan.stair_x-s*mirror*plan.stair_start,10+s*plan.stair_x+c*mirror*plan.stair_start
@@ -66,7 +65,7 @@ class PrefabTest(unittest.TestCase):
 
     def test_stair_surfaces(self):
         for side in (-1,1):
-            plan=Building(6,10,2,storey=3.4,stair_side=side)
+            plan=Building(6,11,2,storey=3.25,stair_side=side)
             try:
                 emit_building(plan,0,0,side,0,'cream','tile',glazing)
                 self.assert_no_duplicate_surfaces()

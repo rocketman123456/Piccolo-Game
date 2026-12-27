@@ -102,6 +102,7 @@ namespace Narusaka
         if (target==Target::Furniture) hint=m_rooms.targetHint();
         if (target==Target::Plot) hint=m_farm->plotHint();
         if (target!=Target::None && (nextTarget(target)!=target || m_rooms.multipleTargets())) hint+="   [Tab] 切换";
+        if (m_rooms.canBuild()) hint+="   [K] 逐格建造";
         if (m_rooms.editable()) hint+="   [H] 建造与布置   [I] 家具背包";
         return hint;
     }
@@ -118,7 +119,7 @@ namespace Narusaka
             else if (overview())
             {
                 if (key==GLFW_KEY_ESCAPE) key=GLFW_KEY_M;
-                if (key==GLFW_KEY_H || key==GLFW_KEY_I || key==GLFW_KEY_TAB) return;
+                if (key==GLFW_KEY_H || key==GLFW_KEY_I || key==GLFW_KEY_K || key==GLFW_KEY_TAB) return;
                 if (key==GLFW_KEY_E) { input.consumeInteraction(); return; }
             }
             else if (key==GLFW_KEY_B && m_rooms.editable() && !available(Target::Shop)) key=GLFW_KEY_I;

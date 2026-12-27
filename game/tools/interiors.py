@@ -11,6 +11,8 @@ def market_room(plan,kind,trim,door_x):
     for u,v,z in pendants(plan):
         box(u,v,z+.38,.032,.032,.76,'ink')
         box(u,v,z,1.43,.35,.1,'ivory')
+    if plan.grid is not None:
+        return
     for floor in range(1,plan.floors):
         base=floor*plan.storey
         for v in (2.65,6.9):
@@ -148,6 +150,8 @@ def street_rooms(plan,x,y,side,kind):
         box(x+u,y+side*v,z+.38,.028,.028,.76,'ink')
         rings(x+u,y+side*v,[(z,.36,.36),(z+.24,.11,.11)],'brass')
         puff(x+u,y+side*v,z,.17,.17,.1,'white')
+    if plan.grid is not None:
+        return
     for floor in range(plan.floors):
         theme = kind if not floor or kind=='books' and floor%2==0 else 'home' if floor%2 else 'study'
         furnish(x,y,side,floor*plan.storey,plan.width,theme,floor)
