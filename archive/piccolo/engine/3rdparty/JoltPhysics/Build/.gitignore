@@ -3,6 +3,7 @@
 /VS20*
 /XCode*
 /MinGW*
+!/mingw-w64-x86_64.cmake
 /Ninja*
 /Doxygen
 /CoverageReport

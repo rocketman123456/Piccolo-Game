@@ -1,0 +1,270 @@
+extends Control
+
+signal applied(recipes: Array)
+
+const Looks = preload('res://looks.gd')
+const Pixels = preload('res://pixels.gd')
+const Animals = preload('res://animals.gd')
+var subjects = ['律','奈绪','源叔','秋']
+var catalog = Looks
+var category = '人物'
+var spacing = 37
+var pause_button: Button
+const DIRECTIONS = ['正面','右侧','背面','左侧']
+const ACTIONS = ['','walk','run','hoe','sow','water','harvest','hammer','gather','interact']
+const MOTIONS = ['站立','行走','跑步','锄地','播种','浇水','收获','敲打','采集','互动']
+const INK = Color('242435')
+const GOLD = Color('d6a568')
+const PAPER = Color('ffe3ac')
+const MINT = Color('a6e4cb')
+
+var original: Array
+var drafts: Array
+var person = 0
+var direction = 0
+var motion = 0
+var phase = 0
+var pixels
+var preview = TextureRect.new()
+var timer = Timer.new()
+var gamepad = false
+var rows = []
+var row = 0
+var column = 0
+var cursor_frame = Panel.new()
+var people: Array[Button] = []
+var motions: Array[Button] = []
+var choices = {}
+
+func _style(fill: Color, edge: Color, thickness: int) -> StyleBoxFlat:
+	var box = StyleBoxFlat.new()
+	box.bg_color = fill
+	box.border_color = edge
+	box.set_border_width_all(thickness)
+	box.set_corner_radius_all(3)
+	return box
+
+func _button(text: String, x: int, y: int, w: int, h: int, callback: Callable) -> Button:
+	var b = Button.new()
+	b.text = text
+	b.position = Vector2(x,y)
+	b.size = Vector2(w,h)
+	b.focus_mode = FOCUS_NONE
+	b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	b.pressed.connect(callback)
+	add_child(b)
+	return b
+
+func _init(animals = false):
+	if animals:
+		catalog = Animals
+		subjects = Animals.NAMES
+		category = '动物'
+		spacing = 48
+
+func _ready():
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	size = Vector2(1280,720)
+	var font = SystemFont.new()
+	font.font_names = PackedStringArray(['PingFang SC','Microsoft YaHei','Noto Sans CJK SC'])
+	theme = Theme.new()
+	theme.default_font = font
+	theme.default_font_size = 16
+	theme.set_stylebox('normal','Button',_style(Color('393a4d'),Color('525268'),1))
+	theme.set_stylebox('hover','Button',_style(Color('4c5364'),GOLD,1))
+	theme.set_stylebox('pressed','Button',_style(Color('654738'),GOLD,2))
+	theme.set_stylebox('hover_pressed','Button',_style(Color('765441'),PAPER,2))
+	theme.set_color('font_color','Button',Color('dedce3'))
+	theme.set_color('font_pressed_color','Button',PAPER)
+	var width = 648/subjects.size()
+	for i in subjects.size():
+		var b = _button(subjects[i],566+i*width,56,width-8,40,_select.bind(i))
+		b.toggle_mode = true
+		people.append(b)
+	preview.position = Vector2(76,132)
+	preview.size = Vector2(448,336)
+	preview.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	preview.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(preview)
+	_button('向左转',76,492,126,37,_rotate.bind(-1))
+	_button('向右转',398,492,126,37,_rotate.bind(1))
+	var count = 3 if catalog == Animals else MOTIONS.size()
+	var stride = 90 if catalog == Animals else 45
+	for i in count:
+		var b = _button(MOTIONS[i],76+stride*i,547,stride-2,38,_play.bind(i))
+		b.toggle_mode = true
+		motions.append(b)
+	if catalog == Animals:
+		pause_button = _button('暂停',346,547,88,38,_sync_timer)
+		pause_button.toggle_mode = true
+		_button('下一帧',436,547,88,38,_step)
+	timer.timeout.connect(_advance)
+	add_child(timer)
+	visibility_changed.connect(_sync_timer)
+	var y = 120
+	for field in catalog.FIELDS:
+		_add_row(field,y)
+		y += spacing
+	_button('随机搭配',76,625,210,42,_shuffle)
+	_button('还原当前'+category,314,625,210,42,_reset)
+	_button('取消',900,625,126,42,hide)
+	var apply = _button('确认全部',1040,625,166,42,_apply)
+	apply.add_theme_stylebox_override('normal',_style(GOLD,PAPER,1))
+	apply.add_theme_color_override('font_color',INK)
+	# Group the actual controls by screen row, including colour swatches.
+	var lines = {}
+	for child in get_children():
+		if child is Button:
+			var y_pos = child.position.y
+			if not lines.has(y_pos): lines[y_pos] = []
+			lines[y_pos].append(child)
+	var heights = lines.keys()
+	heights.sort()
+	for height in heights: rows.append(lines[height])
+	cursor_frame.mouse_filter = MOUSE_FILTER_IGNORE
+	cursor_frame.add_theme_stylebox_override('panel',_style(Color.TRANSPARENT,Color.WHITE,2))
+	add_child(cursor_frame)
+	if drafts.is_empty(): hide()
+	else: _select(person)
+
+func _add_row(field: String, y: int):
+	var options = catalog.FIELDS[field]
+	var swatches = field in catalog.PALETTE
+	var stride = floori((422.0 if swatches else 542.0)/options.size())
+	choices[field] = []
+	for i in options.size():
+		var b = _button('' if swatches else options[i],668+i*stride,y,stride-5,31,_choose.bind(field,i))
+		b.toggle_mode = true
+		if swatches:
+			var dye = Color(catalog.PALETTE[field][i])
+			b.add_theme_stylebox_override('normal',_style(dye,Color('656476'),1))
+			b.add_theme_stylebox_override('hover',_style(dye,PAPER,2))
+			var selected = _style(dye,MINT,3)
+			b.add_theme_stylebox_override('pressed',selected)
+			b.add_theme_stylebox_override('hover_pressed',selected)
+		choices[field].append(b)
+
+func navigate(code: int):
+	match code:
+		KEY_UP,KEY_DOWN:
+			row = posmod(row+(-1 if code == KEY_UP else 1),rows.size())
+			column = mini(column,rows[row].size()-1)
+		KEY_LEFT,KEY_RIGHT: column = posmod(column+(-1 if code == KEY_LEFT else 1),rows[row].size())
+		KEY_ENTER:
+			var selected = rows[row][column]
+			if selected == pause_button: selected.button_pressed = not selected.button_pressed
+			selected.pressed.emit()
+	var button = rows[row][column]
+	cursor_frame.position = button.position-Vector2(3,3)
+	cursor_frame.size = button.size+Vector2(6,6)
+
+func open(recipes: Array):
+	original = recipes.duplicate(true)
+	drafts = original.duplicate(true)
+	person = 0
+	direction = 0
+	motion = 0
+	phase = 0
+	if is_node_ready():
+		if pause_button: pause_button.button_pressed = false
+		_select(person)
+		row = 0
+		column = 0
+		navigate(0)
+	show()
+
+func _select(index: int):
+	person = index
+	for i in people.size(): people[i].set_pressed_no_signal(i == person)
+	for field in choices:
+		for i in choices[field].size():
+			choices[field][i].set_pressed_no_signal(i == drafts[person][field])
+	pixels = Animals.new(drafts[person]) if catalog == Animals else Pixels.new(drafts[person])
+	if catalog == Animals:
+		preview.scale = Vector2.ONE * pixels.preview_scale()
+		preview.position = Vector2(300,468)-preview.size*preview.scale*Vector2(.5,1)
+	_play(motion)
+	queue_redraw()
+
+func _choose(field: String, index: int):
+	drafts[person][field] = index
+	_select(person)
+
+func _shuffle():
+	for field in catalog.FIELDS:
+		drafts[person][field] = randi_range(0,catalog.FIELDS[field].size()-1)
+	_select(person)
+
+func _reset():
+	drafts[person] = original[person].duplicate(true)
+	_select(person)
+
+func _apply():
+	applied.emit(drafts)
+	hide()
+
+func _rotate(delta: int):
+	direction = posmod(direction+delta,DIRECTIONS.size())
+	_show_frame()
+	queue_redraw()
+
+func _play(index: int):
+	motion = index
+	phase = 0
+	for i in motions.size(): motions[i].set_pressed_no_signal(i == motion)
+	_show_frame()
+	_sync_timer()
+
+func _step():
+	pause_button.button_pressed = true
+	_sync_timer()
+	_advance()
+
+func _sync_timer():
+	if pause_button:
+		pause_button.text = '继续' if pause_button.button_pressed else '暂停'
+		if is_visible_in_tree() and not pause_button.button_pressed:
+			timer.start(pixels.interval(ACTIONS[motion]))
+		else: timer.stop()
+	elif is_visible_in_tree() and motion != 0:
+		match ACTIONS[motion]:
+			'walk': timer.start(0.12)
+			'run': timer.start(0.075)
+			_: timer.start(0.20)
+	else:
+		timer.stop()
+
+func _advance():
+	phase = (phase+1)%(8 if catalog == Animals or Pixels.GAITS.has(ACTIONS[motion]) else 4)
+	_show_frame()
+
+func _show_frame():
+	preview.flip_h = direction == 3
+	var facing = 2 if direction%2 else direction/2
+	preview.texture = pixels.frame(facing,phase,ACTIONS[motion])
+
+func _text(x: int, y: int, value: String, px: int, color: Color):
+	draw_string(get_theme_default_font(),Vector2(x,y),value,HORIZONTAL_ALIGNMENT_LEFT,-1,px,color)
+
+func _draw():
+	if drafts.is_empty(): return
+	draw_rect(Rect2(0,0,1280,720),Color('101221ba'))
+	var panel = Rect2(42,30,1196,660)
+	draw_rect(panel,INK)
+	draw_rect(panel,GOLD,false,2)
+	_text(76,85,'北山   /   '+category+'造型',25,PAPER)
+	_text(400,83,'预览  ·  '+subjects[person],17,MINT)
+	draw_rect(Rect2(76,132,448,344),Color('324552'))
+	draw_rect(Rect2(76,425,448,51),Color('41565b'))
+	draw_rect(Rect2(203,460,194,12),Color('20243988'))
+	draw_rect(Rect2(76,132,448,344),GOLD,false,1)
+	_text(282,517,DIRECTIONS[direction],18,PAPER)
+	var y = 142
+	for field in catalog.FIELDS:
+		_text(566,y,catalog.LABELS[field],16,PAPER)
+		if field in catalog.PALETTE:
+			_text(1098,y,catalog.FIELDS[field][drafts[person][field]],16,MINT)
+		y += spacing
+	draw_line(Vector2(76,606),Vector2(1206,606),GOLD)
+	cursor_frame.visible = gamepad
+	_text(566,652,'方向键选择    A 确认    B 返回' if gamepad else '切换'+category+'会保留本次修改',16,MINT)

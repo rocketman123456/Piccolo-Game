@@ -1,8 +1,10 @@
 # 鸣坂 1996
 
+> **原版试玩与制作手册** · [新版设计与迁移入口](../README.md)。下文的仓库根目录指 [archive/piccolo/](../archive/piccolo/)，游戏内路径与构建命令保留旧版写法。
+
 - [北山经营](management/docs/当前设定.md)：构建 `Narusaka`，运行 `bin/Narusaka`。
 - [鸣坂异闻](mystery/docs/README.md)：构建 `NarusakaMystery`，运行 `bin/NarusakaMystery`。四月篇「失约」从商店街开始。找奈绪交谈，按 **E** 调查，从 **Q → 探索与随身物品 → 手册与存档** 核对线索。存档目录为 `NarusakaMystery/Saves`，与经营版及旧街景试玩分开。
-- `shared/` 是两作共用的素材工程，包含 `asset/`、`data/`、`configs/`、`tools/`、编辑器和运行框架。下文未注明的资源路径相对 `shared/`。异闻剧情单独维护在 [四月篇](mystery/asset/scripts/april.json)，修改后构建 `MysteryConfig`。
+- `shared/` 是两作共用的素材工程，包含 `asset/`、`data/`、`configs/`、`tools/`、编辑器和运行框架。下文未注明的资源路径相对 `shared/`。异闻剧情单独维护在 [四月篇](../archive/piccolo/game/mystery/asset/scripts/april.json)，修改后构建 `MysteryConfig`。
 
 从仓库根目录执行 `cmake -S . -B build -DPICCOLO_GAME_DIR="$PWD/game"`，再运行 `cmake --build build --config Debug --target Narusaka NarusakaMystery`。
 
@@ -10,7 +12,7 @@
 
 构建 `PiccoloEditor`，运行 `bin/PiccoloEditor`。点击左上角 **项目 / 当前游戏名** 切换「鸣坂北山」或「鸣坂异闻」。切换会打开目标项目的开局场景，记住选择。右上角只切换当前项目的关卡。请先停止试玩，保存或放弃未完成的编辑。也可用 `bin/PiccoloEditor --project management` 或 `bin/PiccoloEditor --project mystery` 指定本次启动项目。
 
-在异闻项目中，`Window → Story Studio` 编辑四月篇，`Play` 试玩，不写入玩家存档。`File → Save Level to Project and Publish` 将四月商店街保存到 `mystery/asset/level/april.level.json`，不会改动旧商店街。人物、建筑、物品和 `street/` 剧情分卷仍是共用素材，发布后会影响使用它们的项目。项目列表见 [编辑器项目设置](shared/asset/editor.project.json)。
+在异闻项目中，`Window → Story Studio` 编辑四月篇，`Play` 试玩，不写入玩家存档。`File → Save Level to Project and Publish` 将四月商店街保存到 `mystery/asset/level/april.level.json`，不会改动旧商店街。人物、建筑、物品和 `street/` 剧情分卷仍是共用素材，发布后会影响使用它们的项目。项目列表见 [编辑器项目设置](../archive/piccolo/game/shared/asset/editor.project.json)。
 
 项目配置或开局场景缺失时，菜单会将该项目标为「不可用」，悬停可查看原因。修复后重新构建并启动编辑器。项目专属文件在 `private_assets` 中登记，发布时写回对应项目目录，不会因源文件缺失而改写共享目录。
 
@@ -84,7 +86,7 @@
 
 **物品配置**：`shared/asset/items.json` 的工具 `action` 指定翻土、伐木、采石或浇水，围裙和汤的 `recipe` 按物品 ID 列出每次消耗的材料。发布后重新进入试玩生效。
 
-**保存与试玩**：独立版在切图和正常退出时保存北山进度，macOS 文件为 `~/Library/Application Support/Narusaka/Saves/kitayama-v2.json`。编辑器试玩只在本次 Play 中保留进度。通过 `PiccoloEditor --items` 打开 Item Studio，编辑 [物品配置](shared/asset/items.json)，发布后重新开始试玩。工具的 `action` 指定翻土、伐木、采石或浇水，围裙和汤的 `recipe` 按物品 ID 列出每次需要的材料。试玩赠品不会进入正式存档。
+**保存与试玩**：独立版在切图和正常退出时保存北山进度，macOS 文件为 `~/Library/Application Support/Narusaka/Saves/kitayama-v2.json`。编辑器试玩只在本次 Play 中保留进度。通过 `PiccoloEditor --items` 打开 Item Studio，编辑 [物品配置](../archive/piccolo/game/shared/asset/items.json)，发布后重新开始试玩。工具的 `action` 指定翻土、伐木、采石或浇水，围裙和汤的 `recipe` 按物品 ID 列出每次需要的材料。试玩赠品不会进入正式存档。
 
 参道和旧路有猫、狗、狐狸巡游，西侧有两只白兔。靠近旧值日牌、修缮簿、借伞架按 **E**，可按任意顺序调查「雨天的值日生」。调查进度随北山存档保留。开篇只开放三件物品的调查，未开放修缮经营。
 尚未开放旧住宅区、修复或战斗。编辑器可分别打开 `kitayama.level.json` 和 `kitayama_inner.level.json`。运行 `python3 game/shared/tools/kitayama.py` 重建两张地图。
@@ -138,7 +140,7 @@ cmake --build build-metal --target Narusaka PiccoloEditor
 
 商店街从 16:50 开始，`--night` 新游戏从 20:00 开始，读档按存档时刻恢复。早晨低处有薄雾，午后太阳转向西侧，傍晚街灯逐渐亮起。
 
-[鸣坂环境曲线](shared/asset/global/narusaka.environment.json) 控制日照、雾、风、街灯和环境遮蔽；[引擎环境参数](../engine/README.md#环境与时段)说明各字段与单位。改变树木、旗帜或门帘的受风范围后，使用街景建模命令重建。
+[鸣坂环境曲线](../archive/piccolo/game/shared/asset/global/narusaka.environment.json) 控制日照、雾、风、街灯和环境遮蔽；[引擎环境参数](../engine/README.md#环境与时段)说明各字段与单位。改变树木、旗帜或门帘的受风范围后，使用街景建模命令重建。
 
 编辑器 **Debug → Navigation areas** 显示小镇主街、室内、坡道、山上步道和海边栈道的通行情况。绿色为可站立区域，红色为当前碰撞阻挡（包括关闭的滑门），金框为居民漫步范围。选中居民可单独查看，取消选择恢复全街区。跨区行程使用 `street/locations.json` 中的地点与双向连接，居民靠近门时会请求开门。
 
@@ -173,7 +175,7 @@ cmake --build build-metal --target Narusaka PiccoloEditor
 
 **资源管理**：街区入口的 `sections` 按根字段引用 `asset/scripts/street/` 下的 JSON，不要在入口重复定义同一字段。角色档案 `profiles` 用场景实例名作 ID，`appearance` 对应独立人物配方。`schema` 控制属性面板与字段验证；「Data & UI」可设面板颜色、宽度、文案和手册顺序。「References」可用 `locations/shop_inside` 等 ID 查找使用位置。保存发布后，运行中的会话在非对话、非演出、非菜单时检测配置变动；无法恢复进度的配置不会替换当前世界。
 
-**游戏界面**：[asset/ui](shared/asset/ui) 下的 `.ui.json` 定义画面布局、字体、色彩和事件。在编辑器的 **Window → UI Studio** 打开资源，调整后点「保存并发布」即可在游戏里查看。运行时读取 `bin/asset/ui`；直接修改部署目录可临时调试，保留修改请编辑源资源。控件、模板和绑定见[引擎界面说明](../engine/README.md#游戏界面)。手柄方向键上下选择、左右翻页，南键交谈或确认，西键打开背包，北键查看目标操作。按 Start 进入快捷菜单，在探索页查看手册、地图或导航。
+**游戏界面**：[asset/ui](../archive/piccolo/game/shared/asset/ui) 下的 `.ui.json` 定义画面布局、字体、色彩和事件。在编辑器的 **Window → UI Studio** 打开资源，调整后点「保存并发布」即可在游戏里查看。运行时读取 `bin/asset/ui`；直接修改部署目录可临时调试，保留修改请编辑源资源。控件、模板和绑定见[引擎界面说明](../engine/README.md#游戏界面)。手柄方向键上下选择、左右翻页，南键交谈或确认，西键打开背包，北键查看目标操作。按 Start 进入快捷菜单，在探索页查看手册、地图或导航。
 
 在 **Calendar** 选择源叔（`Gen`），点 17:00–17:05 的「听报时」，选「从开局试演到此刻」。还处于开局状态且听到报时的玩家与他交谈，确认后可获得「报时后的琴声」线索，再找奈绪仍能接取主线。过了 17:05 或已离开开局状态就不会触发这段特殊剧情。
 
@@ -181,9 +183,9 @@ cmake --build build-metal --target Narusaka PiccoloEditor
 
 存档是带中文 `_help` 的 UTF-8 JSON，按关卡相对路径分目录，`slot1.json` 至 `slot3.json` 为手动档，`autosave.json` 为自动档。退出游戏后备份手动档再编辑，重进后在手册选对应位置，按 Q 选择读取。例如改 `actors.Nao.position.x` 调整位置，`rotation.yaw_degrees` 改朝向，`story.time` 改日期时间。`story.routines` 记录时段 ID、下一路点（从 0 计）和剩余等待秒数；删除该字段可重新排班。`story.timeline` 只在演出中出现，保存播放时间、暂停的台词及走位起点。改剧情状态时应同步处理 `speaker`、演出和相关任务，不会自动执行新状态的进入效果。旧版存档可继续读取，保存时写为版本 2。
 
-[夜景对话实机帧](shared/demo/dialogue.png) · [剧情与行动配置](shared/asset/scripts/street_story.json) · [昼夜回归测试](shared/tests/resident_smoke.cpp)
+[夜景对话实机帧](shared/demo/dialogue.png) · [剧情与行动配置](../archive/piccolo/game/shared/asset/scripts/street_story.json) · [昼夜回归测试](../archive/piccolo/game/shared/tests/resident_smoke.cpp)
 
-关卡的 `story_url` 指向剧情配置，例如 `asset/scripts/street_story.json`；`time_of_day` 取 `day` 或 `night`，后者允许用 L 切换灯光。复制或重命名关卡时保留这两个字段即可继续试玩。编辑器与独立程序均随资源部署 [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc) 常规字重及 [SIL OFL 1.1 许可](../engine/source/editor/resource/NotoSansSC-OFL.txt)，保留原字体在 Unicode 基本多文种平面内的全部字符，无需安装系统中文字体。
+关卡的 `story_url` 指向剧情配置，例如 `asset/scripts/street_story.json`；`time_of_day` 取 `day` 或 `night`，后者允许用 L 切换灯光。复制或重命名关卡时保留这两个字段即可继续试玩。编辑器与独立程序均随资源部署 [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc) 常规字重及 [SIL OFL 1.1 许可](../archive/piccolo/engine/source/editor/resource/NotoSansSC-OFL.txt)，保留原字体在 Unicode 基本多文种平面内的全部字符，无需安装系统中文字体。
 
 配置中 residents 的键对应场景实例名，speed 是米每秒，range 是出生点沿街方向的活动半径，wait 是开始游荡前的秒数。states 按当前状态选择人物台词，缺省台词沿用初始状态。choices 和 next 指定下一状态，events 将调查点 ID 映射到下一状态。target 指定距离提示的人物，wait_nearby 让目标靠近玩家时停步。工作台保存直接发布，手改源文件后可构建 PiccoloAssets 同步。
 
@@ -247,7 +249,7 @@ cmake --build build-metal --target Narusaka PiccoloEditor
 
 两个时段的钢琴都在出生点右前方、刨冰店前。按 W+D 靠近琴键，出现 **[E] Play / Street piano** 后每按一次 E 弹一个音。录音以 MIDI 编号 21–108 命名，覆盖 A0 至 C8。换音会停止上一音，连续两次不会选中同一个琴键。[采样来源与授权](shared/asset/license/piano.md) 随游戏发布。
 
-[钢琴脚本](shared/asset/scripts/piano.lua) 负责选音，[滑门脚本](shared/asset/scripts/sliding_door.lua) 返回按键后希望门处于的开关状态。开门、手动关门和自动关门开始时播放同一段滑门声，防夹阻止关门时不播放。引擎处理距离判定、输入、门运动、防夹、自动关闭和空间音频。修改脚本后构建 `PiccoloAssets` 并重新加载关卡。游戏构建只发布项目关卡和世界，引擎示例仍可独立构建。
+[钢琴脚本](../archive/piccolo/game/shared/asset/scripts/piano.lua) 负责选音，[滑门脚本](../archive/piccolo/game/shared/asset/scripts/sliding_door.lua) 返回按键后希望门处于的开关状态。开门、手动关门和自动关门开始时播放同一段滑门声，防夹阻止关门时不播放。引擎处理距离判定、输入、门运动、防夹、自动关闭和空间音频。修改脚本后构建 `PiccoloAssets` 并重新加载关卡。游戏构建只发布项目关卡和世界，引擎示例仍可独立构建。
 
 ## 交互配置与测试
 

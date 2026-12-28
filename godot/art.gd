@@ -1,0 +1,116 @@
+extends Node3D
+
+# Static details share a single instanced cube surface per editable layer.
+var transforms: Array[Transform3D] = []
+var colors: Array[Color] = []
+var cube: BoxMesh
+var sight: ShaderMaterial
+static var halo: Texture2D
+var signs: Array[Label3D] = []
+var halos: Array[Sprite3D] = []
+
+func box(x: float, y: float, z: float, w: float, h: float, d: float, color: String):
+	transforms.append(Transform3D(Basis.from_scale(Vector3(w,h,d)), Vector3(x,y,z)))
+	colors.append(Color(color))
+
+func finish():
+	if transforms.is_empty(): return
+	if not cube:
+		cube = BoxMesh.new()
+		sight = ShaderMaterial.new()
+		sight.shader = preload('res://sightline.gdshader')
+		cube.material = sight
+	var batch = MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.use_colors = true
+	batch.mesh = cube
+	batch.instance_count = transforms.size()
+	for i in transforms.size():
+		batch.set_instance_transform(i, transforms[i])
+		batch.set_instance_color(i, colors[i])
+	var instance = MultiMeshInstance3D.new()
+	instance.multimesh = batch
+	if cube.material is StandardMaterial3D:
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(instance)
+	transforms.clear()
+	colors.clear()
+
+func begin_volume():
+	finish()
+	cube = BoxMesh.new()
+	var mat = StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color.a = .36
+	cube.material = mat
+
+func sprite(texture: Texture2D, pos: Vector3, scale_px: float) -> Sprite3D:
+	var s = Sprite3D.new()
+	s.texture = texture
+	s.position = pos
+	s.pixel_size = scale_px
+	s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	s.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	s.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(s)
+	return s
+
+func portrait(texture: Texture2D,scale_px: float) -> Sprite3D:
+	var actor = sprite(texture,Vector3.ZERO,scale_px)
+	var material = ShaderMaterial.new()
+	material.shader = preload('res://portrait.gdshader')
+	material.set_shader_parameter('pigment',texture)
+	actor.material_override = material
+	actor.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	actor.offset.y = texture.get_height()*.5
+	return actor
+
+# Only the visible sprite turns towards the camera. The cutout faces the sun.
+func caster(source: Sprite3D, yaw: float) -> MeshInstance3D:
+	var shadow = MeshInstance3D.new()
+	var plane = QuadMesh.new()
+	plane.size = source.texture.get_size()*source.pixel_size
+	plane.center_offset.y = plane.size.y*.5
+	var mat = ShaderMaterial.new()
+	mat.shader = preload('res://silhouette.gdshader')
+	mat.set_shader_parameter('mask',source.texture)
+	mat.set_shader_parameter('mirror',source.flip_h)
+	plane.material = mat
+	shadow.mesh = plane
+	shadow.rotation.y = yaw
+	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	add_child(shadow)
+	return shadow
+
+func glow(x: float, y: float, z: float, color: String, radius: float):
+	if not halo:
+		var img = Image.create(64,64,false,Image.FORMAT_RGBA8)
+		for i in 64:
+			for j in 64:
+				var a = maxf(0,1.0-Vector2(i-31.5,j-31.5).length()/32)
+				img.set_pixel(i,j,Color(1,1,1,a*a*0.62))
+		halo = ImageTexture.create_from_image(img)
+	var s = sprite(halo, Vector3(x,y,z),radius/32)
+	s.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+	s.modulate = Color(color)
+	halos.append(s)
+	var light = OmniLight3D.new()
+	light.position = s.position
+	light.light_color = Color(color)
+	light.omni_range = radius*1.8
+	light.light_energy = 1.8
+	add_child(light)
+
+func sign_text(text: String, pos: Vector3, size: float):
+	var sign = Label3D.new()
+	sign.text = text
+	sign.font_size = 40
+	sign.pixel_size = size/40
+	sign.outline_size = 0
+	sign.modulate = Color('fff1bb')
+	sign.position = pos
+	add_child(sign)
+	signs.append(sign)

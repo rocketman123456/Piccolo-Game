@@ -1,5 +1,7 @@
 ## Reflection generation
 
+> 原版工具资料。下文路径相对[归档工程根目录](../../../archive/piccolo/)。
+
 `PiccoloPreCompile` runs the host `clang++` in C++17 syntax-only mode on headers
 containing `CLASS` or `STRUCT`. The compiler writes a filtered JSON AST to the
 build directory. `PiccoloParser` reads that file with the project's static

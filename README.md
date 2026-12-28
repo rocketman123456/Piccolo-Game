@@ -1,57 +1,38 @@
-# Piccolo 游戏引擎与编辑器
+# 鸣坂 1996 · 游戏设计与重制资料
 
-本仓库基于 [BoomingTech/Piccolo](https://github.com/BoomingTech/Piccolo)（[GAMES104](https://games104.boomingtech.com) 课程引擎）开发。使用 C++17 和 Vulkan，提供可独立构建的运行时、场景编辑器、示例资源和自动化测试。构建编辑器不需要额外的游戏项目。
+用 Godot 4.8 导入 [godot/project.godot](godot/project.godot)，按 F5 从北山开始。两个 HD-2D 试玩发生在 1996 年春天的内陆鸣坂，北山参道和商店街北山站牌属于同一座小镇。Tab 切换，分别保留本次运行的进度，退出后重置。下方设计资料中的原版玩法不等于本次试玩范围。
 
-[引擎开发指南](engine/README.md) · [反射与代码生成](engine/source/meta_parser/README.md) · [许可证](LICENSE)
+- **共通**：WASD 行走，按住 Shift 跑步，松开恢复行走。P 可预览走跑和工作动作。靠近目标时右下角显示当前可用的交互键，离开后隐藏。F 互动。
+- **手柄**（按 Xbox 布局）：左摇杆移动，按住 B 跑，右摇杆左右转镜头。A 互动、B 取消、X 建造、Y 背包，LB/RB 换物品，方向键上选种子。Start 打开当前操作菜单，方向键选择，A 确认，B 返回。Back 切换试玩。人物造型也从菜单进入。
+- **手柄建造与箱子**：施工用方向键或左摇杆移动，A 放置、X 旋转、Y 构件、LB/RB 切换，Start 调尺寸、换层、拆除、撤销或完工。背包用 Y 切栏，LB/RB 调数量，A 存取，X 整组，Start 选手持、换位、整理、修理、补种或确认出售。剧情中 Y 日历、X 等待，分支选 A 或 X。
+- **北山经营**：靠近目标按 F、空格或点场景左键，翻地、浇水、收获和采集自动选工具。V 打开当前场景的操作菜单。锄头翻地 → 按上次选种播种（C 可切换）→ 水壶浇水，出苗后再浇一次 → 采收篮收获。田北左边青扣木箱储物，右边金扣木箱卖菜、补种。东南路边用手斧采木材、铁镐采石材、采收篮拾玻璃。农活与采集在动作结束时结算，Esc 中断。测试版建材无限，施工不扣库存，拆除也不刷材料。
+- **底部物品栏**：经营时默认显示背包首行八格，点击或按 1–8 切换，工具下方显示耐久，其他物品显示数量。拖动背包换位即可自定义快捷栏。
+- **人物造型**：点击顶部按钮或按 P，分别调整律、奈绪、源叔和秋的脸型、发型、服饰、配色和体型，旋转查看动作。「确认全部」将四人造型保存在本机，取消或 Esc 放弃本次编辑。
+- **场景动物**：北山参道和田边有猫、狗、兔子、狐狸、猪和羊，商店街也能遇到猫和狗。它们沿各自的路线走走停停、跑回起点。停下来时能看到猫转头、狗摇尾、兔子动耳、狐狸警觉张望、猪低头嗅闻、羊吃草。
+- **动物造型**：点击顶部按钮或按 O，分别调整六种动物的毛色、花纹、耳尾、瞳色、体型、身高、动作节奏与配饰。可旋转查看站立、行走、跑步，暂停后逐帧查看。切换动物保留草稿，「确认全部」保存到本机并更新两处场景的对应动物；取消或 Esc 放弃本次编辑。手柄从 Start 菜单进入。
+- **镜头**：行走、进屋和建造保持同一俯角和倍率，切层平滑移动，Q/E 旋转。正常行走时只有挡在镜头与主角之间的墙面局部淡化。
+- **背包和木箱**：靠近箱子按 F 打开，左栏是背包，右栏是该箱独立的 24 格。I 也能直接打开背包和普通储物箱。跨栏拖动整组，或用滑条按数量存取；双击背包手持、双击箱内取回。随身工具不可寄存，施工时不可转移。方向键选格，T 切换栏，X 整组、Z 单个，M 换位，R 修理。1–8 对应背包首行，空格使用手持物品。
+- **卖货**：先把作物放进金扣箱，核对数量和金额，再点「确认出售」。只卖箱内白萝卜和胡萝卜，种子和材料留在箱内。关箱不卖，下次打开仍能取回。点「免费补种」单独补足种子，两个箱内已有的种子也计入总量。
+- **施工预览**：进入建造后，鼠标指向起始格，左键放置、右键旋转。半透明轮廓表示构件体积，墙脚逐格显示支撑和占用；红格受阻，左上角显示原因。墙可跨地板接缝，但每格都要有同层地板。
+- **楼梯与楼层**：最多 8 层，每层高 8 格（2 米）。楼梯为 45°，长、高各 8 格，默认宽 8 格；逗号或按下右摇杆（R3）循环调宽，步长为默认地板宽度 4 格，按减号或在施工菜单选「减小宽度」缩窄。先在铺好的地面放楼梯，梯顶出口外也要有下层地板支撑。确认后走到楼梯上半段，按 B 自动选中上一层地板并对准出口，按 F 铺平台，B 确认后走上去。人在平台上按 B 继续建本层。第 8 层不能再放向上的楼梯。
+- **墙与窗**：施工时墙面显示完整 8 格高度。选中格窗后，逗号循环调宽（2–8 格），句号循环调高（2–6 格），`[` 降低窗台、`]` 抬高窗台，每次 1 格。上下各留至少 1 格，增高时若碰到上梁，窗台会自动下移。
+- **空地建房**：B 开工，背包切到构件页。点击快捷栏或按 1–8 选格，I 打开全部十种构件，可双击选用或拖到首行。方向键微调，左键、F 或空格放置，G 切换方向键连铺。R 旋转，逗号和句号调整尺寸。先铺地再立墙，窗嵌入连续实墙，门需留出两米缺口。PgUp/PgDn 只切施工层，上层平台要自己铺，从楼梯步行上去。X 拆、Z 撤销、Y 重做、B 确认，Esc 或切换游戏放弃本轮草稿。退出施工恢复日常快捷栏和手持物品。
+- **鸣坂异闻**：J 查看奈绪日历和线索；只有 T 等待才推进到下一时段。找奈绪，调查刨冰店前的琴，选一名证人后回报。F 关闭对白，数字 1/2 选择。
 
-## 快速开始
+## 从要做的体验开始读
 
-需要 Git、CMake 3.19+、C/C++17 编译器和支持 JSON AST 导出的 `clang++`。即使用其他编译器构建引擎，反射生成器也需要 `clang++`。未自动找到时，在配置命令中添加 `-DPICCOLO_CLANGXX=/path/to/clang++`。
+| 要做什么 | 交接文档 | 进一步查阅 |
+| --- | --- | --- |
+| 从废神社开荒、卖菜、过鸟居、调查旧物 | [01 北山经营](game/design/01-北山经营.md) | [经营设定](game/management/docs/当前设定.md) · [开局草图](game/management/docs/maps/Kitayama-A.png) · [表里世界](game/management/docs/maps/Narusaka-01.png) |
+| 做完「失约」两条证词线，理解四月后续神隐 | [02 鸣坂异闻](game/design/02-鸣坂异闻.md) | [故事、人物与悬疑分册](game/mystery/docs/README.md) · [内陆鸣坂地图](game/mystery/docs/art/记忆零点·鸣坂全域-v04.svg) |
+| 走街、找人、对话、日程、购物、存读档 | [03 探索与居民](game/design/03-探索与居民.md) | [旧港口与集市试玩说明](game/README.md) · [画面参考](game/shared/demo/dialogue.png) |
+| 搭宅地、改房间、摆家具、跨楼层行走 | [04 房屋与建造](game/design/04-房屋与建造.md) | [原版房间与家具操作](game/README.md#房间和家具) |
+| 给 agent 拆任务，改规则、换引擎、设计验收 | [05 迁移与改版](game/design/05-迁移与改版.md) | 包含资料索引、Godot 示例、改版记录格式与可直接使用的任务指令 |
 
-推荐安装 [LunarG Vulkan SDK 1.4.370.0](https://vulkan.lunarg.com/sdk/home)，与 GitHub Actions 一致。配置 CMake 前将 `VULKAN_SDK` 指向含 `include`、`lib` 和 `bin` 的目录（macOS 为 `macOS/`，Linux 为 `x86_64/`，Windows 为 SDK 安装目录）。显式路径不完整时配置会失败。运行时按头文件、加载器和设备支持的版本选择 Vulkan API，最高 1.4；着色器保持 Vulkan 1.0 兼容。
+**交给 agent 时**，先指定作品和要改变的体验，再给对应篇章和 05。只带文档也能讨论设计；精确数值、完整对白和旧测试可按链接回查归档。原版可玩内容、作者已写的设定、尚未选定的提案要分开。比如港口试玩的琴用来听磁带，异闻的琴用来找钥匙；不要因为两处用了同一个调查点就串起两条任务。
 
-- **macOS**：安装 Xcode。使用 SDK 时可选装 MoltenVK，或使用 KosmicKrisp。Apple Silicon 也可运行 `brew install vulkan-headers vulkan-loader vulkan-validationlayers molten-vk glslang spirv-tools`。
-- **Windows**：安装 Visual Studio 的 C++ 桌面开发工具和 LLVM 工具，或另装 LLVM。运行编辑器需要支持 Vulkan 的显卡驱动。
-- **Linux**：准备 Clang、Vulkan 开发库和驱动，以及 GLFW 所需的 X11 开发包。Ubuntu 示例：
+## 旧工程与原始资料
 
-```sh
-sudo apt install build-essential cmake clang libvulkan-dev glslang-tools vulkan-validationlayers libxrandr-dev libxrender-dev libxinerama-dev libxcursor-dev libxi-dev libglvnd-dev libglfw3-dev libglew-dev
-```
+[archive/piccolo/](archive/piccolo/) 保留原工程（基线 `5b5c2a32b078d66f283073c274b87f9ad7b47fc0`），包括引擎、游戏、资源、工具、测试、依赖和构建配置。原 CI 配置随工程归档，不作为新项目工作流。查旧版时**把该目录当作旧仓库根**；要重建或试改，复制该目录到独立位置，在副本里按原说明操作。新工程另开目录，不向归档发布资源。
 
-未指定 SDK 时，macOS 查找 Homebrew 和 `/usr/local`，Linux 查找系统 Vulkan 和 glslang；未找到完整工具链时使用仓库内置版本。Windows 未指定 SDK 时直接使用内置版本。Debug 构建找不到验证层时会警告并继续。可用 `VK_LAYER_PATH` 和 `VK_DRIVER_FILES` 指定验证层和驱动。
-
-macOS 上如果 `VK_ICD_FILENAMES` 只指向 Vulkan Tools 的 `VkICD_mock_icd.json`，引擎会改用构建时找到的真实驱动。显式设置的 `VK_DRIVER_FILES` 优先。启动日志会显示实际选中的 GPU 名称。
-
-在仓库根目录执行以下命令，只构建引擎、编辑器和测试。默认不启动窗口。
-
-```sh
-cmake -S . -B build-engine -DCMAKE_BUILD_TYPE=Debug -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DPICCOLO_GAME_DIR= -DPICCOLO_BUILD_TESTS=ON -DPICCOLO_EDITOR_GPU_TESTS=OFF
-cmake --build build-engine --config Debug --parallel 4
-cmake -E chdir build-engine ctest -C Debug --output-on-failure
-```
-
-手动启动 `bin/PiccoloEditor`（Windows 为 `bin\PiccoloEditor.exe`）。编辑器读取同目录的 `PiccoloEditor.ini`，从 `DefaultWorld` 加载默认场景。需要窗口和 Vulkan 设备的测试需另行启用 `-DPICCOLO_EDITOR_GPU_TESTS=ON`。
-
-> **重新构建前请备份或发布关卡修改。** 默认共用仓库下的 `bin/` 和生成代码。只保存在运行目录的资源可能被下次部署覆盖。并行维护多个项目或验证构建时，可为各构建目录指定不同的 `-DPICCOLO_OUTPUT_DIR=/absolute/path/to/output`，隔离运行资源和可执行文件。
-
-## 第一次编辑场景
-
-1. 在 **Hierarchy** 选择对象，在 **Scene** 拖动变换工具，或在 **Inspector** 修改属性。
-2. 用 `Ctrl+Z` 撤销、`Ctrl+Shift+Z` 重做，macOS 用 `Cmd` 替代 `Ctrl`。打开 **Window → Scene History** 可查看保存点并跳转到某次操作。移动、属性修改、动画实例设置、创建和删除对象共用最近 128 步场景历史。
-3. 用 `Ctrl+S`（macOS 为 `Cmd+S`）保存到运行目录。要保留到项目源目录，请按[编辑器指南](engine/README.md)中的发布流程操作。
-
-## 引擎模块
-
-| 模块 | 能力与代码入口 |
-| --- | --- |
-| [编辑器](engine/source/editor/) | 场景视口、[资产浏览器、Prefab 与材质编辑](engine/README.md#资产与属性编辑)、[行为图](engine/README.md#事件规则)、[渲染图查看器](engine/README.md#查看与导出渲染图)、试玩与编辑历史 |
-| [运行时](engine/source/runtime/function/framework/) | EnTT 实体组件、关卡加载与保存、世界层切换、Lua 组件 |
-| [渲染](engine/source/runtime/function/render/) | 帧图与 Vulkan 子通道、前向和延迟 PBR、分簇点光源、阴影图集、调色和 FXAA |
-| [动画](engine/source/runtime/function/animation/) | 骨骼动画、[状态机与过渡](engine/README.md#动画状态机)、姿态混合、遮罩和动画资源缓存 |
-| [回归测试](engine/source/test/) | 场景与编辑历史、反射、渲染图、物理、音频和动画测试 |
-
-## 接入自己的项目
-
-将 `-DPICCOLO_GAME_DIR=` 改为 `-DPICCOLO_GAME_DIR=/path/to/project`，指定包含 `asset/` 和 `configs/` 的项目目录。首次配置时若省略该参数，CMake 会自动检测仓库内的 `game/shared/asset/` 和 `game/shared/configs/`。切回引擎自带示例时，请显式传空值，避免沿用 CMake 缓存中的项目路径。
-
-使用 Ninja 或 Unix Makefiles 时，可添加 `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`，让 clangd 使用构建目录中的 `compile_commands.json`。
+原文档仍可直接阅读：[游戏与创作手册](game/README.md) · [Piccolo 快速开始](Piccolo.md) · [引擎指南](engine/README.md) · [反射工具](engine/source/meta_parser/README.md) · [历史发布记录](ReleaseNotes.md) · [许可证](LICENSE)。归档内随工程保存的文档是当时的副本，后续设计只更新归档外的资料。
