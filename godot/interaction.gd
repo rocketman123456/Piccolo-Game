@@ -219,7 +219,7 @@ func construction(c):
 		if c.kind == Cabin.WINDOW:
 			buttons[RT] = KEY_BRACKETRIGHT
 			buttons[LT] = KEY_BRACKETLEFT
-			support += '\nLT / RT 窗台升降' if gamepad else '\nPgDn / PgUp 窗台升降'
+			support += '\nLT / RT 窗台升降' if gamepad else '\n, 降低窗台   . 抬高窗台'
 	add(KEY_G,'关闭连铺' if c.repeat else '开启连铺')
 	for code in [KEY_0,KEY_N]: add(code,Cabin.TOOLS[code])
 	if c.tool == KEY_T: add(KEY_T,'切换户型')
