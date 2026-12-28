@@ -427,11 +427,11 @@ const MOTION = {
 	'sow':     [Vector2i(39,32),Vector2i(44,29),Vector2i(49,32),Vector2i(46,34)],
 	'harvest': [Vector2i(43,33),Vector2i(46,40),Vector2i(48,34),Vector2i(45,28)],
 	'gather':  [Vector2i(43,32),Vector2i(47,40),Vector2i(46,35),Vector2i(44,30)],
-	'interact':[Vector2i(43,31),Vector2i(46,24),Vector2i(48,22),Vector2i(46,27)]
+	'reach':[Vector2i(38,34),Vector2i(42,31),Vector2i(44,29),Vector2i(39,33)]
 }
 const BEND = {
 	'hoe':[0,-1,4,2], 'hammer':[0,-1,3,1], 'water':[0,1,2,1],
-	'sow':[1,0,2,1], 'harvest':[1,5,3,0], 'gather':[1,5,3,0], 'interact':[0,-1,0,1]
+	'sow':[1,0,2,1], 'harvest':[1,5,3,0], 'gather':[1,5,3,0], 'reach':[0,-1,0,1]
 }
 
 func paint(direction: int, step: int, action: String) -> Image:
@@ -446,6 +446,10 @@ func paint(direction: int, step: int, action: String) -> Image:
 	var height: int = 2*(1-look.height)
 	var coat := Vector2i(32+lean,22+bend+height)
 	var head := coat+Vector2i(lean,-18+maxi(0,bend>>1))
+	if action == 'inspect':
+		# Tilt only the upper body. The stance and hands stay relaxed.
+		coat += Vector2i(1 if profile else 0,1)
+		head += Vector2i(step if profile else 0,step)
 	var swing := 0
 	var sway := 0
 	var near_leg := Vector3i.ZERO
@@ -497,17 +501,13 @@ func paint(direction: int, step: int, action: String) -> Image:
 	if profile:
 		_stamp(coat.x-3,coat.y-2,['#ssssf#','#ssssf#','#vvvvww#'])
 		if look.outfit == 0: _stamp(coat.x-2,coat.y+1,['#wvvvR#',' #ccr#'])
-	_head(head,direction,bend >= 3,sway)
+	_head(head,direction,bend >= 3 or (action == 'inspect' and step == 2),sway)
 	if working:
 		match action:
 			'hoe','hammer': _swing(action,step,near_hand)
 			'water': _water(step,near_hand)
 			'sow': _sow(step,near_hand)
 			'harvest','gather': _pickup(action,step,near_hand)
-			'interact':
-				if step in [1,2]:
-					_stamp(near_hand.x-2,near_hand.y-5,[' # # ','#F#F##','#FFFFF#','#FFFFf#','#fFFfs#',' #ss# ','  ##'])
-					_stamp(near_hand.x+5,near_hand.y-7,['  g','  w','gwwwg','  w','  g'])
 
 	return _sheet
 

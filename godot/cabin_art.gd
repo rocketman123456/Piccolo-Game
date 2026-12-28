@@ -85,7 +85,7 @@ func window(item):
 	for j in range(1,item.panes,2): box(0,sill+j*.25,0,width,.026,.10,'b76b3f')
 	box(0,sill-.06,0,width+.06,.07,.36,'ca8853')
 
-func entrance(item,home):
+func entrance(item,home,preview = false):
 	var rise = home.RISE
 	var gate = item.finish == home.GATE
 	if gate:
@@ -108,16 +108,17 @@ func entrance(item,home):
 			box(x,y-.185,.607,.363,.03,.015,'efcf89')
 			box(x,y+.026,.608,.088,.088,.019,'ffdda0')
 			box(x,y+.026,.62,.046,.046,.012,dye)
-	if item.inscription:
+	if item.inscription and not preview:
 		var height = 2.24 if gate else 2.16
 		var span = 1.63 if gate else 2.57
 		var z = .18 if gate else .82
-		box(0,height,z,span,.51,.108,'c48c46')
-		box(0,height,z+.06,span-.064,.45,.027,'482830')
-		for s in [-1,1]: box(s*(span*.5-.085),height,z+.08,.052,.054,.018,'f8c66d')
-		var p = center+offset+front*(z+.083)
-		art.sign_text(item.inscription,Vector3(p.x,base+height,p.y),.31)
-		art.signs.back().rotation.y = -item.turn*PI*.5
+		for side in [1,-1] if gate else [1]:
+			box(0,height,side*z,span,.51,.108,'c48c46')
+			box(0,height,side*(z+.06),span-.064,.45,.027,'482830')
+			for s in [-1,1]: box(s*(span*.5-.085),height,side*(z+.08),.052,.054,.018,'f8c66d')
+			var p = center+offset+front*(side*(z+.083))
+			var yaw = -item.turn*PI*.5 + (PI if side < 0 else 0.0)
+			art.sign_text(item.inscription,Vector3(p.x,base+height,p.y),.31,yaw)
 	if gate and item.opened: return
 	var h = rise-.14
 	for s in [-1,1]: box(s*.95,h*.5,0,.10,h,.25,'603632')
@@ -133,17 +134,6 @@ func entrance(item,home):
 		for y in [.16,.67,1.15,1.63]: box(s*.45,y,0,.9,.06,.19,'774131')
 		box(s*.12,.8,0,.056,.26,.225,'ecc36a')
 
-# Join adjacent tiles along the local slope so a roof is pitched across
-# the entire building, not separately over every construction piece.
-func roof_cells(home):
-	var cells = {}
-	for piece in home.parts:
-		if piece.kind != home.ROOF: continue
-		for x in piece.rect.size.x:
-			for z in piece.rect.size.y:
-				var p = piece.rect.position+Vector2i(x,z)
-				cells[Vector3i(p.x,p.y,piece.level)] = piece.turn%2
-	return cells
 
 func tiles(low,rise,item,cells):
 	var finish = item.finish
@@ -197,7 +187,7 @@ func stairs(home,tint=''):
 			box(x,h+.34,z,.07,.68,.064,'673936')
 			box(x,h+.69,z,.092,.102,home.CELL,'a76241')
 
-func furniture(home,kind,finish = 0,preview = false):
+func furniture(home,kind,finish = 0,preview = false,off = false):
 	if kind in [home.TABLE,home.CHAIR]:
 		var chair = kind == home.CHAIR
 		var y = .39 if chair else .53
@@ -296,7 +286,7 @@ func furniture(home,kind,finish = 0,preview = false):
 	elif kind == home.LAMP:
 		box(0,.04,0,.38,.08,.38,'633f38')
 		box(0,.58,0,.065,1,.065,'815337')
-		box(0,1.26,0,.39,.42,.39,'ffdb8930')
+		box(0,1.26,0,.39,.42,.39,'938779' if off else 'ffdb8930')
 		for y in [1.04,1.48]: box(0,y,0,.43,.04,.43,'734535')
 	elif kind == home.SCREEN:
 		for s in [-1,1]: box(s*.53,.04,0,.13,.08,.25,'673b30')
@@ -316,27 +306,27 @@ func furniture(home,kind,finish = 0,preview = false):
 			box(x,.45,z,.15,.18,.17,'5f9048')
 			box(x,.59,z,.14,.12,.14,'ef8b94' if i%2 else 'fff1cd')
 	elif kind == home.FENCE:
-		for i in 4: box((i-1.5)*.25,.41,0,.14,.82,.12,'cd9351')
-		for y in [.21,.63]: box(0,y,-.08,1,.09,.07,'845033')
+		for i in roundi(width*4): box((i+.5)*.25-width*.5,.41,0,.14,.82,.12,'cd9351')
+		for y in [.21,.63]: box(0,y,-.08,width,.09,.07,'845033')
 	elif kind == home.LANTERN and finish:
 		box(0,.09,0,.4,.18,.4,'484052')
 		box(0,.45,0,.13,.66,.13,'753733')
 		for i in 7:
 			var w = .31 if i in [0,6] else .4
-			box(0,.64+i*.06,0,w,.058,w,'ffaf4600' if i%2 else 'f0552900')
+			box(0,.64+i*.06,0,w,.058,w,'864a3b' if off else ('ffaf4600' if i%2 else 'f0552900'))
 		box(0,1.065,0,.44,.07,.44,'412934')
-		if not preview:
-			var p = center+offset+front*.22
-			art.glow(p.x,base+.84,p.y,'ffac42',1.05)
 	elif kind == home.LANTERN:
 		box(0,.06,0,.44,.12,.44,'606778')
 		box(0,.35,0,.19,.46,.19,'858d90')
 		box(0,.62,0,.4,.08,.4,'656e77')
-		box(0,.78,0,.27,.24,.27,'ffca6933')
+		box(0,.78,0,.27,.24,.27,'625954' if off else 'ffca6933')
 		for x in [-.14,.14]:
 			for z in [-.14,.14]: box(x,.78,z,.05,.24,.05,'545e65')
 		box(0,.95,0,.5,.1,.5,'646d77')
 		box(0,1.05,0,.23,.1,.23,'8f9794')
+	if not preview and not off and kind in [home.LAMP,home.LANTERN]:
+		var p = center+offset+front*.22
+		art.glow(p.x,base+(1.26 if kind == home.LAMP else .84),p.y,'ffac42',1.05)
 
 func grid(home):
 	var cells = Vector2(home.SITE.size)
@@ -353,14 +343,26 @@ func grid(home):
 	lines.shader = preload('res://construction_grid.gdshader')
 	lines.set_shader_parameter('cells',cells)
 	surface.material = lines
-	var grid_plane = MeshInstance3D.new()
+	grid_plane = MeshInstance3D.new()
 	grid_plane.mesh = surface
 	grid_plane.position = Vector3(middle.x,home.level*home.RISE+home.DECK+.013,middle.y)
 	grid_plane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	art.add_child(grid_plane)
 
+func exit_guides(home,item):
+	for upper in [false,true]:
+		var strip = item.exit_strip(upper)
+		var mid = home.ORIGIN+(Vector2(strip.position)+Vector2(strip.size)*.5)*home.CELL
+		var size = Vector2(strip.size)*home.CELL
+		var y = item.elevation()+.04+(home.RISE if upper else 0.0)
+		var color = 'ff594d' if home.exit_error(item,upper) else 'ffe286'
+		art.box(mid.x,y,mid.y,size.x-.02,.02,size.y-.02,color)
+
 func ghost(home,layer,player):
 	art = layer
+	if home.tool:
+		group_ghost(home)
+		return
 	if home.demolishing and not home.removal:
 		var cell = home.focus_bounds().get_center()
 		art.box(cell.x,home.DECK+home.level*home.RISE+.02,cell.y,.23,.04,.23,'ffc063')
@@ -370,8 +372,9 @@ func ghost(home,layer,player):
 	var good = 'ff9638' if home.demolishing else '52f6bc'
 	var bad = 'ff594d'
 	var color = bad if home.reason else good
+	if item.kind == home.STAIRS and not home.demolishing: exit_guides(home,item)
 	var corner = item.bounds().position
-	var material_ok = not home.demolishing and home.material_error(item.kind).is_empty()
+	var material_ok = not home.demolishing and item.kind == home.WALL and home.material_error(home.price(item)).is_empty()
 	for z in item.rect.size.y:
 		for x in item.rect.size.x:
 			var tint = color
@@ -403,12 +406,12 @@ func ghost(home,layer,player):
 		else: box(0,(item.sill+item.panes*.5)*home.CELL,0,width,item.panes*home.CELL,.26,color)
 	elif item.kind == home.ROOF:
 		if home.demolishing: box(0,home.RISE+.112,0,width,.224,depth,color)
-		else: tiles(false,home.RISE,item,roof_cells(home))
+		else: tiles(false,home.RISE,item,home.index.roofs)
 	elif item.kind == home.STAIRS: stairs(home,color)
 	elif item.kind in home.FURNITURE_HEIGHT and not home.demolishing:
 		furniture(home,item.kind,item.finish,true)
 	elif item.kind == home.DOOR and not home.demolishing:
-		entrance(item,home)
+		entrance(item,home,true)
 	elif item.kind == home.WALL and item.finish and not home.demolishing:
 		wall(item,[],home.RISE)
 	else:
@@ -419,25 +422,154 @@ func draw(home,layer):
 	structure(home,layer)
 	grid(home)
 
-func structure(home,layer):
-	var cells = roof_cells(home)
-	art = layer
-	var windows = []
-	for item in home.parts:
-		if item.kind == home.WINDOW: windows.append(item)
-	for item in home.parts:
-		if home.editing:
-			if item.level > home.level: continue
-			if item.level < home.level and item.kind not in [home.ROOF,home.STAIRS,home.BOARD]: continue
-			if item.level < home.level-1: continue
-		if not home.editing and home.inside and item.level > home.visible_level: continue
+func group_ghost(home):
+	var draft = home.draft
+	var good = 'ff9638' if home.tool == KEY_K else '52f6bc'
+	var color = 'ff594d' if home.reason else good
+	var rect = home.focus_bounds()
+	var mid = rect.get_center()
+	var y = home.DECK+home.level*home.RISE
+	for s in [-.5,.5]:
+		art.box(mid.x,y+.04,mid.y+s*rect.size.y,rect.size.x,.03,.027,color)
+		art.box(mid.x+s*rect.size.x,y+.04,mid.y,.027,.03,rect.size.y,color)
+	var pos = home.ORIGIN+(Vector2(home.cursor)+Vector2.ONE*.5)*home.CELL
+	art.box(pos.x,y+.06,pos.y,.18,.032,.18,'fff5bd')
+	for item in draft.added:
+		if item.kind == home.STAIRS: exit_guides(home,item)
+	art.begin_volume()
+	for item in (draft.added if draft.added else draft.removed):
 		align_piece(item)
-		var cut = home.inside and item.level == home.visible_level
-		if item.kind == home.BOARD: floorboards(item.finish)
-		elif item.kind == home.ROOF:
-			if not cut or home.editing: tiles(home.editing and item.level == home.level,home.RISE,item,cells)
-		elif item.kind == home.STAIRS: stairs(home)
-		elif item.kind == home.WALL: wall(item,windows,home.RISE)
-		elif item.kind == home.WINDOW: window(item)
-		elif item.kind == home.DOOR: entrance(item,home)
-		else: furniture(home,item.kind,item.finish)
+		var tint = ('ff594d' if item == draft.conflict else good) if draft.conflict else color
+		if home.tool in [KEY_P,KEY_EQUAL]:
+			if item.kind == home.LANTERN: furniture(home,item.kind,item.finish,true,item.opened)
+			elif item.kind == home.ROOF: tiles(false,home.RISE,item,home.index.roofs)
+			elif item.kind == home.DOOR: entrance(item,home,true)
+			else: draw_item(home,item)
+		elif item.kind == home.ROOF: box(0,home.RISE+.075,0,width,.15,depth,tint)
+		elif item.kind == home.BOARD: box(0,.014,0,width-.005,.03,depth-.005,tint)
+		elif item.kind == home.WINDOW: box(0,(item.sill+item.panes*.5)*home.CELL,0,width,item.panes*home.CELL,.26,tint)
+		elif item.kind == home.STAIRS: stairs(home,tint)
+		elif home.tool != KEY_K and item.kind in home.FURNITURE_HEIGHT: furniture(home,item.kind,item.finish,true,item.opened)
+		elif home.tool != KEY_K and item.kind == home.DOOR: entrance(item,home,true)
+		else:
+			var h = home.FURNITURE_HEIGHT.get(item.kind,home.RISE)
+			box(0,h*.5,0,width,h,depth,tint)
+
+func windows_at(home,item):
+	var windows = []
+	for other in home.index.query(item.rect,item.level):
+		if other.kind == home.WINDOW: windows.append(other)
+	return windows
+
+func structure(home,layer):
+	art = layer
+	for item in home.parts:
+		if view_mode(home,item.level) & category(home,item): draw_item(home,item)
+
+func draw_item(home,item):
+	align_piece(item)
+	if item.kind == home.BOARD: floorboards(item.finish)
+	elif item.kind == home.ROOF:
+		tiles(home.editing and item.level == home.level,home.RISE,item,home.index.roofs)
+	elif item.kind == home.STAIRS: stairs(home)
+	elif item.kind == home.WALL: wall(item,windows_at(home,item),home.RISE)
+	elif item.kind == home.WINDOW: window(item)
+	elif item.kind == home.DOOR: entrance(item,home)
+	else: furniture(home,item.kind,item.finish,false,item.opened)
+
+const Art = preload('res://art.gd')
+# Independent batches let a stair landing stay visible when the rest of its
+# storey is hidden. A roof has a solid and an editing-outline representation.
+const SUPPORT = 1
+const CONTENT = 2
+const SOLID = 4
+const OUTLINE = 8
+const FULL = SUPPORT | CONTENT | SOLID
+var chunks = {}
+var editing = false
+var grid_plane: MeshInstance3D
+
+func view_mode(home,level: int) -> int:
+	if not home.editing:
+		if not home.inside or level < home.visible_level: return FULL
+		return SUPPORT | CONTENT if level == home.visible_level else 0
+	if level == home.level: return SUPPORT | CONTENT | OUTLINE
+	if home.visibility == home.ALL_LEVELS or (home.visibility == home.BELOW and level < home.level): return FULL
+	if home.visibility == home.ADJACENT and level == home.level-1: return SUPPORT | SOLID
+	return 0
+
+func category(home,item) -> int:
+	if item.kind == home.BOARD or item.kind == home.STAIRS: return SUPPORT
+	if item.kind == home.ROOF: return SOLID | OUTLINE
+	return CONTENT
+
+class Chunk:
+	var built = 0
+	var batches = {}
+
+func update_chunk(home,layer,key,chunk,mode):
+	var missing = mode & ~chunk.built
+	if missing:
+		var region = Rect2i(key.x*8,key.y*8,8,8)
+		for item in home.index.query(region,key.z):
+			if not region.has_point(item.rect.position): continue
+			var part = category(home,item) & missing
+			if not part: continue
+			if not chunk.batches.has(part):
+				art = Art.new()
+				art.cube = layer.cube
+				art.sight = layer.sight
+				chunk.batches[part] = art
+				layer.add_child(art)
+			else: art = chunk.batches[part]
+			draw_item(home,item)
+		chunk.built |= missing
+	for part in chunk.batches:
+		var batch = chunk.batches[part]
+		if part & missing: batch.finish()
+		batch.visible = bool(part & mode)
+		if batch.visible and batch.lamps:
+			layer.halos.append_array(batch.halos)
+			layer.lamps.append_array(batch.lamps)
+
+func redraw(home,world,layer):
+	if not layer or editing != home.editing:
+		if layer: layer.free()
+		editing = home.editing
+		chunks.clear()
+		layer = Art.new()
+		world.add_child(layer)
+		if editing:
+			layer.cube = BoxMesh.new()
+			layer.sight = ShaderMaterial.new()
+			layer.sight.shader = preload('res://sightline.gdshader')
+			layer.cube.material = layer.sight
+		else:
+			layer.cube = world.cube
+			layer.sight = world.sight
+		art = layer
+		grid(home)
+		layer.finish()
+		for item in home.parts: home.dirty[home.chunk(item)] = true
+	if editing: grid_plane.position.y = home.level*home.RISE+home.DECK+.013
+	layer.halos.clear()
+	layer.lamps.clear()
+	for key in home.dirty:
+		if chunks.has(key):
+			for batch in chunks[key].batches.values(): batch.free()
+		chunks[key] = Chunk.new()
+	home.dirty.clear()
+	for key in chunks: update_chunk(home,layer,key,chunks[key],view_mode(home,key.z))
+	return layer
+
+func redraw_ghost(home,world,layer,player):
+	if not home.editing:
+		if layer: layer.free()
+		return null
+	if not layer:
+		layer = preload('res://cabin_ghost.gd').new()
+		world.add_child(layer)
+	layer.reset()
+	ghost(home,layer,player)
+	layer.finish()
+	return layer

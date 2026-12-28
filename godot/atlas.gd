@@ -1,5 +1,6 @@
 extends Control
 
+const Supplies = preload('res://supplies.gd')
 const GOLD = Color('ffda82')
 const MINT = Color('75ffdf')
 const INK = Color('222432')
@@ -9,6 +10,7 @@ var town
 var world_view = false
 var selected = 0
 var choices: Array[Button] = []
+var labels: Array = []
 var switcher = Button.new()
 var close_button = Button.new()
 var cancel = Button.new()
@@ -25,7 +27,7 @@ func _ready():
 	size = Vector2(1280,720)
 	button(switcher,Vector2(706,76),Vector2(226,44),flip)
 	button(close_button,Vector2(948,76),Vector2(160,44),close)
-	button(cancel,Vector2(820,547),Vector2(280,42),stop_route)
+	button(cancel,Vector2(820,563),Vector2(280,42),stop_route)
 	cancel.text = '停止导航'
 	hide()
 
@@ -64,16 +66,29 @@ func rebuild():
 		remove_child(node)
 		node.queue_free()
 	choices.clear()
-	var labels = REGIONS if world_view else town.minimap.points.keys()
+	var hill = not world_view and not town.mystery
+	if hill:
+		town.minimap.update_resources()
+		labels = ['储物','卖货','农田',town.minimap.home_label]
+		labels.append_array(Supplies.LABELS)
+	else: labels = REGIONS if world_view else town.minimap.points.keys()
 	for i in labels.size():
 		var node = Button.new()
-		var at = Vector2(820,172+i*52)
+		var at = Vector2(820,164+i*46)
 		if world_view:
 			at = STOPS[i]+Vector2(28,-23)
 			node.text = labels[i]+('  ·  所在地' if i == int(town.mystery) else '  ·  前往')
 		else:
-			node.text = labels[i]+('  ·  推荐' if labels[i] == town.minimap.objective else '')
-		button(node,at,Vector2(220 if world_view else 280,44),choose.bind(i))
+			node.text = labels[i]
+			var kind = Supplies.LABELS.find(labels[i])
+			if kind >= 0:
+				at.y += 30
+				var count = town.supplies.remaining(kind)
+				node.disabled = count == 0
+				node.text += '    %d / %d' % [count,Supplies.KINDS.count(kind)]
+				if node.disabled: node.text += '  ·  采尽'
+			if labels[i] == town.minimap.objective: node.text += '  ·  推荐'
+		button(node,at,Vector2(220 if world_view else 280,44 if world_view else 40),choose.bind(i))
 		choices.append(node)
 	selected = 1-int(town.mystery) if world_view else labels.find(town.minimap.objective)
 	select(0)
@@ -81,7 +96,9 @@ func rebuild():
 func select(step: int):
 	if step: town.sounds.play('tick')
 	choices[selected].self_modulate = Color.WHITE
-	selected = posmod(selected+step,choices.size())
+	if step:
+		selected = posmod(selected+step,choices.size())
+		while choices[selected].disabled: selected = posmod(selected+step,choices.size())
 	choices[selected].self_modulate = GOLD
 	queue_redraw()
 
@@ -93,7 +110,8 @@ func choose(index: int):
 		_dismiss()
 		town.key(KEY_TAB)
 	else:
-		var label = town.minimap.points.keys()[index]
+		if choices[index].disabled: return
+		var label = labels[index]
 		town.minimap.guide(label,town.minimap.points[label])
 
 func stop_route():
@@ -104,7 +122,7 @@ func key(code: int):
 	match code:
 		KEY_M: close()
 		KEY_ESCAPE:
-			if world_view: flip()
+			if world_view and town.pad.active: flip()
 			else: close()
 		KEY_TAB: flip()
 		KEY_LEFT,KEY_UP: select(-1)
@@ -126,16 +144,17 @@ func text(at: Vector2,value: String,px: int,color = GOLD):
 func _draw():
 	var pad = town.pad.active
 	switcher.text = ('Y' if pad else 'Tab')+('   返回区域地图' if world_view else '   全局大地图')
-	close_button.text = ('L3' if pad else 'M')+'   关闭'
+	close_button.text = ('L3' if pad else 'Esc')+'   关闭'
 	draw_rect(Rect2(Vector2.ZERO,size),Color('101323bd'))
 	draw_rect(Rect2(142,54,996,612),INK)
 	draw_rect(Rect2(142,54,996,612),Color('cfa469'),false,2)
 	text(Vector2(174,108),'鸣坂  /  '+('全局大地图' if world_view else REGIONS[int(town.mystery)]+'区域地图'),26)
 	if world_view: draw_regions()
 	else:
-		text(Vector2(820,158),'选择导航地点',18)
-		if cancel.visible: cancel.text = 'X   停止导航至'+town.minimap.target
-	var hint = '方向键选择     '+('A 确认     B 返回' if pad else 'Enter 确认     Esc 返回')
+		text(Vector2(820,154),'选择导航地点',18)
+		if not town.mystery: text(Vector2(820,368),'资源  ·  剩余点数  /  每日恢复',17)
+		if cancel.visible: cancel.text = ('X' if pad else 'Delete')+'   停止导航至'+town.minimap.target
+	var hint = '方向键选目标     '+('A 选择     B 返回' if pad else '空格 / Enter 选择     Tab 切地图     Esc 关闭')
 	text(Vector2(174,640),hint,17,Color.WHITE)
 	text(Vector2(790,640),'跨区保留各地进度与位置' if world_view else '点击地图任意空地即可寻路',17)
 

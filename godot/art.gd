@@ -6,7 +6,6 @@ var colors: Array[Color] = []
 var cube: BoxMesh
 var sight: ShaderMaterial
 static var halo: Texture2D
-var signs: Array[Label3D] = []
 var halos: Array[Sprite3D] = []
 var lamps: Array[OmniLight3D] = []
 
@@ -14,26 +13,34 @@ func box(x: float, y: float, z: float, w: float, h: float, d: float, color: Stri
 	transforms.append(Transform3D(Basis.from_scale(Vector3(w,h,d)), Vector3(x,y,z)))
 	colors.append(Color(color))
 
+func _surface() -> ShaderMaterial:
+	if not sight:
+		sight = ShaderMaterial.new()
+		sight.shader = preload('res://sightline.gdshader')
+	return sight
+
+func _batch(mesh: PrimitiveMesh, count: int) -> MultiMesh:
+	var batch = MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.use_colors = true
+	batch.mesh = mesh
+	batch.instance_count = count
+	var instance = MultiMeshInstance3D.new()
+	instance.multimesh = batch
+	if mesh.material is StandardMaterial3D or mesh is TextMesh:
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(instance)
+	return batch
+
 func finish():
 	if transforms.is_empty(): return
 	if not cube:
 		cube = BoxMesh.new()
-		sight = ShaderMaterial.new()
-		sight.shader = preload('res://sightline.gdshader')
-		cube.material = sight
-	var batch = MultiMesh.new()
-	batch.transform_format = MultiMesh.TRANSFORM_3D
-	batch.use_colors = true
-	batch.mesh = cube
-	batch.instance_count = transforms.size()
+		cube.material = _surface()
+	var batch = _batch(cube,transforms.size())
 	for i in transforms.size():
 		batch.set_instance_transform(i, transforms[i])
 		batch.set_instance_color(i, colors[i])
-	var instance = MultiMeshInstance3D.new()
-	instance.multimesh = batch
-	if cube.material is StandardMaterial3D:
-		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(instance)
 	transforms.clear()
 	colors.clear()
 
@@ -106,13 +113,14 @@ func glow(x: float, y: float, z: float, color: String, radius: float):
 	add_child(light)
 	lamps.append(light)
 
-func sign_text(text: String, pos: Vector3, size: float):
-	var sign = Label3D.new()
+func sign_text(text: String, pos: Vector3, size: float, yaw := 0.0):
+	# Flat lettering uses the board's material, including its per-pixel sightline cutout.
+	var sign = TextMesh.new()
 	sign.text = text
 	sign.font_size = 40
 	sign.pixel_size = size/40
-	sign.outline_size = 0
-	sign.modulate = Color('fff1bb')
-	sign.position = pos
-	add_child(sign)
-	signs.append(sign)
+	sign.depth = 0.0
+	sign.material = _surface()
+	var batch = _batch(sign,1)
+	batch.set_instance_transform(0,Transform3D(Basis(Vector3.UP,yaw),pos))
+	batch.set_instance_color(0,Color('fff1bb'))

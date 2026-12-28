@@ -128,11 +128,38 @@ static func paint(id: int) -> Image:
 			for x in [3,7,11,15]: pieces += [[x,4,3,14,WOOD],[x,4,1,13,GOLD],[x+1,7,1,1,DARK]]
 		Bag.LANTERN:
 			pieces = [[5,17,11,2,STEEL],[9,11,3,6,STEEL],[5,11,11,2,'697284'],[6,6,9,5,'525569'],[8,6,5,5,GOLD],[9,7,3,3,LIGHT],[4,5,13,2,STEEL],[8,2,5,3,'697284']]
+		Bag.EGG:
+			pieces = [[8,3,5,15,'edb581'],[6,6,9,11,'edb581'],[5,9,11,6,'edb581'],[7,8,2,5,LIGHT]]
+		Bag.MILK:
+			pieces = [[7,4,7,13,LIGHT],[5,8,11,10,LIGHT],[6,2,9,3,'659ecd'],[5,11,11,4,'659ecd'],[8,10,3,5,LIGHT]]
+		Bag.FERTILIZER,Bag.FEED:
+			pieces = [[6,3,9,15,WOOD],[4,8,13,10,WOOD],[6,5,9,2,DARK],[6,10,9,6,LIGHT],[8,11,5,4,JADE if id == Bag.FERTILIZER else GOLD]]
+		Bag.MEAL:
+			pieces = [[2,6,17,11,'b54838'],[3,5,15,10,DARK],[4,6,8,8,LIGHT],[7,9,2,2,'b54838'],[13,6,4,4,GOLD],[13,11,4,3,JADE]]
+		Bag.PICKLES,Bag.HONEY:
+			pieces = [[5,5,11,13,LIGHT],[4,7,13,9,JADE if id == Bag.PICKLES else 'dc8533'],[5,3,11,3,GOLD],[7,10,7,4,LIGHT]]
+		Bag.DRIED:
+			pieces = [[3,5,15,2,DARK],[5,7,3,11,WOOD],[10,7,3,9,GOLD],[15,7,2,12,WOOD]]
+		Bag.COAT:
+			pieces = [[3,5,15,9,STEEL],[6,4,9,14,STEEL],[9,4,3,4,DARK],[10,8,1,10,LIGHT],[12,10,2,3,LIGHT]]
 		_:
-			if id in [Bag.RADISH_SEED,Bag.CARROT_SEED]: pieces += [[3,2,15,17,WOOD],[4,5,13,11,GOLD],[3,2,15,2,LIGHT]]
-			pieces += [[6,5,3,3,'4f9048'],[9,7,3,3,'4f9048'],[11,4,4,4,'85bf50'],[10,9,2,9,DARK]]
-			var root = 'f47c38' if id in [Bag.CARROT,Bag.CARROT_SEED] else LIGHT
-			for i in 4: pieces += [[6+i,9+i*2,9-2*i,2,root],[7+i,9+i*2,1,1,'fffad8']]
+			var crop = id
+			if id in Bag.SEEDS:
+				pieces += [[3,2,15,17,WOOD],[4,5,13,11,GOLD],[3,2,15,2,LIGHT]]
+				crop = Bag.CROPS[Bag.SEEDS.find(id)]
+			match crop:
+				Bag.POTATO: pieces += [[6,7,9,10,WOOD],[4,9,13,6,WOOD],[7,8,5,2,GOLD],[8,12,1,1,DARK],[13,11,1,1,DARK]]
+				Bag.CABBAGE: pieces += [[5,7,11,10,'578e46'],[4,9,13,6,'96ca62'],[7,6,7,7,'b6df72'],[9,11,3,4,'578e46']]
+				Bag.CUCUMBER:
+					for i in 10: pieces += [[4+i,13-i,4,4,'3b8858'],[5+i,13-i,1,2,'8abc60']]
+				Bag.PUMPKIN: pieces += [[9,5,3,5,'549049'],[4,9,13,7,'c15c31'],[6,8,9,9,'ed8835'],[9,8,3,9,GOLD]]
+				Bag.TOMATO,Bag.STRAWBERRY:
+					pieces += [[5,8,11,6,'ce3b43'],[7,7,7,9,'ec5353'],[8,5,5,4,'568946'],[7,9,2,2,LIGHT]]
+					if crop == Bag.STRAWBERRY: pieces += [[9,16,3,2,'ce3b43'],[11,10,1,2,GOLD],[9,13,1,2,GOLD],[13,12,1,1,GOLD]]
+				_:
+					pieces += [[6,5,3,3,'4f9048'],[9,7,3,3,'4f9048'],[11,4,4,4,'85bf50'],[10,9,2,9,DARK]]
+					var root = 'f47c38' if crop == Bag.CARROT else LIGHT
+					for i in 4: pieces += [[6+i,9+i*2,9-2*i,2,root],[7+i,9+i*2,1,1,'fffad8']]
 	for r in pieces: im.fill_rect(Rect2i(r[0]-1,r[1]-1,r[2]+2,r[3]+2),Color('352739'))
 	for r in pieces: im.fill_rect(Rect2i(r[0],r[1],r[2],r[3]),Color(r[4]))
 	return im

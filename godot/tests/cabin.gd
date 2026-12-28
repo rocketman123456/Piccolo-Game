@@ -16,12 +16,19 @@ func catalogue():
 	assert(c.kind == c.LANTERN and c.key(KEY_F,OUTSIDE,0) == '需要地板')
 	for x in [0,4]:
 		for z in [0,4]: assert(build(c,c.BOARD,x,z) == '')
+	c.finishes[c.LANTERN] = 1
+	assert(build(c,c.LANTERN,0,0).contains('尚未解锁'))
+	c.bag.unlocked.append('lantern')
+	assert(build(c,c.LANTERN,0,0) == '')
+	c.key(KEY_Z,OUTSIDE,0)
+	c.finishes[c.LANTERN] = 0
 	var stock = c.bag.stock
 	var painter = preload('res://cabin_art.gd').new()
 	var art = preload('res://art.gd').new()
 	painter.art = art
 	var icons = []
 	for kind in range(c.BOOKCASE,c.NAMES.size()):
+		c.bag.repair(c.bag.HAMMER)
 		var pixels = preload('res://item_icons.gd').paint(c.bag.BOARD+kind).get_data()
 		assert(pixels not in icons)
 		icons.append(pixels)
@@ -32,7 +39,9 @@ func catalogue():
 			assert(c.blocked(b.get_center()) and c.bag.stock == stock-c.COST[kind])
 			var p = b.end+Vector2(.22,0)
 			c.update_view(p)
-			assert(c.hint(p) == '查看'+c.NAMES[kind] and not c.interact(p).is_empty())
+			var light = kind in [c.LAMP,c.LANTERN]
+			assert(c.hint(p) == ('熄灭' if light else '查看')+c.NAMES[kind] and not c.interact(p).is_empty())
+			if light: assert(item.opened and c.blocked(b.get_center()))
 			painter.align_piece(item)
 			painter.furniture(c,kind)
 			var top = 0.0
@@ -68,33 +77,31 @@ func finishes():
 func inventory():
 	var c = Cabin.new()
 	assert(c.parts.is_empty() and not c.blocked(Vector2(-4,.9)))
-	c.bag.unlimited = true
 	var initial = c.bag.stock
 	c.key(KEY_B,OUTSIDE,0)
 	assert(build(c,c.BOARD,20,36) == '')
-	assert(c.bag.stock == initial and c.status.contains('∞'))
+	assert(c.bag.stock == initial-c.COST[c.BOARD])
 	assert(build(c,c.BOARD,21,36) == '越过宅地边界')
 	c.key(KEY_ESCAPE,OUTSIDE,0)
 	assert(c.parts.is_empty() and c.bag.stock == initial)
-	c.bag.unlimited = false
-	c.bag.stock = Vector3i(2,0,0)
+	c.bag.stock = Vector3i(8,0,0)
 	c.key(KEY_B,OUTSIDE,0)
 	assert(build(c,c.BOARD,0,0) == '')
 	assert(build(c,c.WALL,0,0) == '石材不足')
-	assert(c.bag.stock == Vector3i(1,0,0))
+	assert(c.bag.stock == Vector3i(4,0,0))
 	c.bag.equip(0)
 	c.key(KEY_G,OUTSIDE,0)
 	assert(c.key(KEY_RIGHT,OUTSIDE,0) == '' and c.cursor == Vector2i(4,0))
 	assert(c.key(KEY_RIGHT,OUTSIDE,0) == '木材不足' and c.cursor == Vector2i(4,0))
 	assert(c.bag.stock == Vector3i.ZERO)
 	c.key(KEY_Z,OUTSIDE,0)
-	assert(c.parts.size() == 1 and c.bag.stock.x == 1)
+	assert(c.parts.size() == 1 and c.bag.stock.x == 4)
 	c.key(KEY_Y,OUTSIDE,0)
 	assert(c.parts.size() == 2 and c.bag.stock.x == 0)
 	c.key(KEY_B,OUTSIDE,0)
 	c.key(KEY_B,OUTSIDE,0)
 	c.key(KEY_X,OUTSIDE,0)
-	assert(c.bag.stock.x == 1)
+	assert(c.bag.stock.x == 4)
 	c.key(KEY_ESCAPE,OUTSIDE,0)
 	assert(c.parts.size() == 2 and c.bag.stock.x == 0)
 
@@ -227,6 +234,10 @@ func stair_width():
 	c.key(KEY_MINUS,OUTSIDE,0)
 	assert(c.preview().rect.size == Vector2i(4,8))
 	c.key(KEY_R,OUTSIDE,0)
+	c.point(Vector2i(7,3))
+	assert(c.preview().rect.position == Vector2i(4,0))
+	c.key(KEY_RIGHT,OUTSIDE,0)
+	assert(c.preview().rect.position == Vector2i(8,0))
 	for width in range(8,41,4):
 		c.key(KEY_COMMA,OUTSIDE,0)
 		assert(c.preview().rect.size == Vector2i(8,width) and c.reason == '需要地板')
@@ -270,6 +281,101 @@ func wide_stair_landing():
 	c.step_to(landing)
 	assert(c.storey == 1 and c.ground == 2.25)
 
+func stair_exits():
+	for snap in [false,true]:
+		var c = Cabin.new()
+		c.key(KEY_B,OUTSIDE,0)
+		assert(gesture(c,KEY_U,Vector2i(4,4),Vector2i(11,19)) == '')
+		c.key(KEY_BACKSPACE,OUTSIDE,0)
+		if snap: c.key(KEY_N,OUTSIDE,0)
+		assert(build(c,c.WALL,4,16) == '')
+		assert(build(c,c.STAIRS,4,8) == '楼梯出口被挡住了')
+		c.key(KEY_Z,OUTSIDE,0)
+		c.key(KEY_PAGEUP,OUTSIDE,0)
+		assert(build(c,c.BOARD,4,4) == '')
+		assert(build(c,c.CHAIR,6,6) == '')
+		c.key(KEY_PAGEDOWN,OUTSIDE,0)
+		assert(build(c,c.STAIRS,4,8) == '楼梯出口被挡住了')
+		c.key(KEY_Z,OUTSIDE,0)
+		assert(build(c,c.STAIRS,4,8) == '')
+		var paid = c.bag.stock_snapshot()
+		assert(build(c,c.CHAIR,6,16) == '请留出楼梯出口')
+		c.key(KEY_PAGEUP,OUTSIDE,0)
+		assert(build(c,c.WALL,4,7) == '请留出楼梯出口')
+		assert(c.reason == '请留出楼梯出口')
+		assert(gesture(c,KEY_L,Vector2i(4,7),Vector2i(7,7)) == '请留出楼梯出口')
+		assert(c.bag.stock_snapshot() == paid)
+		c.key(KEY_B,OUTSIDE,0)
+		var foot = Vector2(-5.5,-.875)
+		c.update_view(foot)
+		for step in range(1,10):
+			var p = foot+Vector2.UP*step*c.CELL
+			assert(not c.blocked(p))
+			c.step_to(p)
+		assert(c.storey == 1 and not c.ramp)
+		for step in range(8,-1,-1):
+			var p = foot+Vector2.UP*step*c.CELL
+			assert(not c.blocked(p))
+			c.step_to(p)
+		assert(c.storey == 0 and not c.ramp)
+
+func old_stair_gap():
+	var c = Cabin.new()
+	c.key(KEY_B,OUTSIDE,0)
+	assert(gesture(c,KEY_U,Vector2i(8,8),Vector2i(11,23)) == '')
+	c.key(KEY_BACKSPACE,OUTSIDE,0)
+	c.sizes[c.STAIRS] = Vector2i(4,8)
+	assert(build(c,c.STAIRS,8,12) == '')
+	c.key(KEY_PAGEUP,OUTSIDE,0)
+	assert(build(c,c.BOARD,8,8) == '')
+	c.key(KEY_B,OUTSIDE,0)
+	var p = Vector2(-4.25,-.72)
+	c.update_view(p)
+	var old = c.snapshot()
+	old.erase('stair_grid')
+	old.pieces[old.ramp].rect.position.y += 3
+	c.restore(old)
+	assert(c.ramp.rect == Rect2i(8,12,4,8) and c.last_position == p)
+	for i in range(1,15):
+		var next = p+Vector2.UP*i*.1
+		assert(not c.blocked(next))
+		c.step_to(next)
+	assert(c.storey == 1 and not c.ramp)
+	var repaired = c.snapshot()
+	c.restore(repaired)
+	assert(c.snapshot() == repaired)
+	old.pieces.back().rect.position.y = 11
+	c.restore(old)
+	assert(c.ramp.rect.position.y == 15)
+
+func stair_edges():
+	var c = Cabin.new()
+	c.key(KEY_B,OUTSIDE,0)
+	for rotation in 4:
+		var axis = 1-rotation%2
+		var cell = Vector2i(4,4)
+		for edge in [0,c.SITE.size[axis]-c.HEIGHT]:
+			cell[axis] = edge
+			assert(build(c,c.STAIRS,cell.x,cell.y,rotation) == '请给楼梯出口留一格')
+	assert(gesture(c,KEY_U,Vector2i(4,0),Vector2i(11,9)) == '')
+	c.key(KEY_BACKSPACE,OUTSIDE,0)
+	assert(build(c,c.STAIRS,4,1) == '')
+	c.key(KEY_B,OUTSIDE,0)
+	var top = Vector2(-5.5,-4.625)
+	var landing = top+Vector2.UP*c.CELL
+	c.update_view(top)
+	for invalid in [landing,Vector2(-6.01,top.y),Vector2(top.x,-5.01)]:
+		assert(c.blocked(invalid))
+		c.step_to(invalid)
+		assert(c.ramp and c.storey == 0 and c.last_position == top)
+	c.key(KEY_B,top,0)
+	assert(c.preview().rect == Rect2i(4,0,4,1))
+	assert(c.key(KEY_F,top,0) == '')
+	c.key(KEY_B,top,0)
+	assert(not c.blocked(landing))
+	c.step_to(landing)
+	assert(c.storey == 1 and c.blocked(Vector2(top.x,-5.01)))
+
 func height_limits():
 	var c = Cabin.new()
 	c.key(KEY_B,OUTSIDE,0)
@@ -309,6 +415,147 @@ func height_limits():
 	art.free()
 	assert(beam and frame)
 
+func gesture(c,code,first,last):
+	c.key(code,OUTSIDE,0)
+	c.cursor = first
+	assert(c.key(KEY_F,OUTSIDE,0) == '')
+	c.cursor = last
+	c.refresh(OUTSIDE)
+	return c.key(KEY_F,OUTSIDE,0)
+
+func room_transactions():
+	var c = Cabin.new()
+	c.bag.stock = Vector3i(8,20,0)
+	c.bag.storage.add(c.bag.WOOD,50)
+	var old = c.bag.stock_snapshot()
+	var hammer = c.bag.items[c.bag.HAMMER]
+	c.key(KEY_B,OUTSIDE,0)
+	assert(gesture(c,KEY_O,Vector2i(7,7),Vector2i.ZERO) == '')
+	assert(c.history.size() == 1 and c.bag.items[c.bag.HAMMER] == hammer-1)
+	assert(c.bag.available_stock().x == 14 and c.blocked(Vector2(-6.9,-4.9)))
+	var paid = c.bag.stock_snapshot()
+	c.key(KEY_Z,OUTSIDE,0)
+	assert(c.parts.is_empty() and c.bag.stock_snapshot() == old)
+	c.key(KEY_Y,OUTSIDE,0)
+	assert(c.bag.stock_snapshot() == paid)
+	assert(gesture(c,KEY_O,Vector2i(8,8),Vector2i(15,15)) == '木材不足')
+	assert(c.bag.stock_snapshot() == paid and not c.floor_at(Vector2(-4,-2),0))
+	assert(gesture(c,KEY_K,Vector2i.ZERO,Vector2i(7,7)) == '')
+	assert(c.parts.is_empty() and c.bag.available_stock() == Vector3i(58,20,0))
+	c.key(KEY_ESCAPE,OUTSIDE,0)
+	assert(c.parts.is_empty() and c.bag.stock_snapshot() == old)
+	assert(c.bag.wear(c.bag.HAMMER,hammer))
+	c.key(KEY_B,OUTSIDE,0)
+	assert(build(c,c.BOARD,0,0).contains('木槌'))
+	assert(c.bag.available_stock() == Vector3i(58,20,0) and c.parts.is_empty())
+
+func fill_slots(bag,free_storage):
+	for box in [bag.carried,bag.storage]:
+		var empty = box.stacks.count(null)
+		if box == bag.storage: empty -= free_storage
+		assert(box.add(bag.FEED,empty*99))
+	bag.sync()
+
+func refund_capacity():
+	var c = Cabin.new()
+	c.bag.stock = Vector3i(8,1,0)
+	c.key(KEY_B,OUTSIDE,0)
+	assert(build(c,c.BOARD,0,0) == '' and build(c,c.WALL,0,0) == '')
+	c.key(KEY_B,OUTSIDE,0)
+	# Wood and stone cannot both use the same last slot.
+	fill_slots(c.bag,1)
+	var before = c.bag.stock_snapshot()
+	c.key(KEY_B,OUTSIDE,0)
+	c.key(KEY_DELETE,OUTSIDE,0)
+	assert(c.reason.contains('空间') and c.key(KEY_F,OUTSIDE,0) == c.reason)
+	c.key(KEY_DELETE,OUTSIDE,0)
+	assert(c.key(KEY_X,OUTSIDE,0).contains('空间'))
+	var denied = gesture(c,KEY_K,Vector2i.ZERO,Vector2i(3,3))
+	assert(denied.contains('空间') and denied == c.reason)
+	assert(c.status.contains('木返8') and c.status.contains('石返1'))
+	assert(c.parts.size() == 2 and c.history.is_empty() and c.bag.stock_snapshot() == before)
+	assert(c.bag.storage.remove(c.bag.FEED,99) == 0)
+	c.refresh(OUTSIDE)
+	assert(not c.reason and c.bag.stock_snapshot() == before)
+	assert(c.key(KEY_F,OUTSIDE,0) == '' and c.parts.is_empty())
+	assert(c.bag.available_stock() == Vector3i(8,1,0))
+	var after = c.bag.stock_snapshot()
+	c.key(KEY_Z,OUTSIDE,0)
+	assert(c.parts.size() == 2 and c.bag.stock_snapshot() == before)
+	c.key(KEY_Y,OUTSIDE,0)
+	assert(c.parts.is_empty() and c.bag.stock_snapshot() == after)
+	c.key(KEY_ESCAPE,OUTSIDE,0)
+	assert(c.parts.size() == 2 and c.bag.stock_snapshot() == before)
+
+func paint_refund():
+	var c = Cabin.new()
+	c.bag.stock = Vector3i(4,4,0)
+	c.key(KEY_B,OUTSIDE,0)
+	assert(build(c,c.BOARD,0,0) == '')
+	c.key(KEY_B,OUTSIDE,0)
+	fill_slots(c.bag,0)
+	var before = c.bag.stock_snapshot()
+	c.key(KEY_B,OUTSIDE,0)
+	c.finishes[c.BOARD] = 2
+	# Paying for stone frees the only slot that can receive the old boards.
+	assert(gesture(c,KEY_P,Vector2i.ZERO,Vector2i(3,3)) == '')
+	assert(c.parts[0].finish == 2 and c.bag.stock == Vector3i(4,0,0))
+	c.key(KEY_Z,OUTSIDE,0)
+	assert(c.parts[0].finish == 0 and c.bag.stock_snapshot() == before)
+
+func finishing_tools():
+	var c = Cabin.new()
+	c.key(KEY_B,OUTSIDE,0)
+	assert(gesture(c,KEY_U,Vector2i.ZERO,Vector2i(7,7)) == '')
+	c.key(KEY_H,OUTSIDE,0)
+	assert(gesture(c,KEY_P,Vector2i.ZERO,Vector2i(7,3)) == '')
+	assert(c.index.find_kind(Vector2i.ZERO,0,c.BOARD).finish == 1)
+	assert(c.index.find_kind(Vector2i(7,7),0,c.BOARD).finish == 0)
+	assert(gesture(c,KEY_L,Vector2i(7,0),Vector2i.ZERO) == '')
+	c.key(KEY_C,OUTSIDE,0)
+	assert(c.key(KEY_F,OUTSIDE,0) == '' and c.kind == c.WALL)
+	assert(build(c,c.LAMP,0,2) == '')
+	var stock = c.bag.stock
+	assert(gesture(c,KEY_M,Vector2i(1,2),Vector2i(4,4)) == '')
+	assert(c.bag.stock == stock and c.index.find_kind(Vector2i(1,2),0,c.LAMP) == null)
+	c.key(KEY_J,OUTSIDE,0)
+	assert(c.key(KEY_F,OUTSIDE,0) == '')
+	assert(c.index.find_kind(Vector2i(7,7),0,c.ROOF))
+	c.key(KEY_B,OUTSIDE,0)
+	var p = Vector2(-6.25,-3.75)
+	c.update_view(p)
+	assert(c.interact(p) == '落地灯已熄灭')
+	var copy = Cabin.new()
+	copy.restore(bytes_to_var(var_to_bytes(c.snapshot())))
+	assert(copy.snapshot() == c.snapshot())
+	assert(copy.nearby(p).opened and copy.blocked(Vector2(-5.75,-3.75)))
+	assert(copy.interact(p) == '落地灯已点亮')
+
+func snapping():
+	var occupied = Cabin.new()
+	occupied.key(KEY_B,OUTSIDE,0)
+	assert(build(occupied,occupied.BOARD,8,0) == '')
+	var paid = occupied.bag.stock_snapshot()
+	assert(gesture(occupied,KEY_U,Vector2i.ZERO,Vector2i(11,3)) == '已有地板')
+	assert(not occupied.floor_at(Vector2(-6.5,-4.5),0) and occupied.bag.stock_snapshot() == paid)
+	var c = Cabin.new()
+	c.key(KEY_B,OUTSIDE,0)
+	assert(gesture(c,KEY_O,Vector2i.ZERO,Vector2i(11,7)) == '')
+	c.key(KEY_BACKSPACE,OUTSIDE,0)
+	c.bag.equip(c.bag.slots.find(c.bag.DOOR))
+	c.key(KEY_N,OUTSIDE,0)
+	c.point(Vector2i(2,1))
+	assert(c.cursor == Vector2i(2,0))
+	var before = c.bag.stock_snapshot()
+	assert(c.key(KEY_F,OUTSIDE,0) == '')
+	assert(c.index.find_kind(Vector2i(1,0),0,c.WALL) and c.index.find_kind(Vector2i(10,0),0,c.WALL))
+	assert(c.index.find_kind(Vector2i(2,0),0,c.DOOR) and not c.index.find_kind(Vector2i(2,0),0,c.WALL))
+	c.key(KEY_Z,OUTSIDE,0)
+	assert(c.bag.stock_snapshot() == before and c.index.find_kind(Vector2i(2,0),0,c.WALL))
+	var narrow = Cabin.Piece.new(c.STAIRS,Vector2i.ZERO,0,0,Vector2i(4,8))
+	var wide = Cabin.Piece.new(c.STAIRS,Vector2i.ZERO,1,0,Vector2i(40,8))
+	assert(c.price(wide).x == 10*c.price(narrow).x)
+
 func run():
 	catalogue()
 	finishes()
@@ -319,4 +566,12 @@ func run():
 	stairs()
 	stair_width()
 	wide_stair_landing()
+	stair_exits()
+	old_stair_gap()
+	stair_edges()
 	height_limits()
+	room_transactions()
+	refund_capacity()
+	paint_refund()
+	finishing_tools()
+	snapping()

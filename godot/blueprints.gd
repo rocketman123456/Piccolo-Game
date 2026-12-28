@@ -2,13 +2,16 @@ extends 'res://cabin.gd'
 
 # Each lot has its own construction grid and inventory, independent of the player's plot.
 func _init():
-	bag.unlimited = true
+	bag.unlocked.assign(['torii','lantern'])
 
 func put(type: int,x: int,z: int,style = 0,rotation = 0,size = Vector2i.ZERO):
 	var part = Piece.new(type,Vector2i(x,z),rotation,level,size)
 	part.finish = style
-	var error = place(part,Vector2.ZERO)
+	var error = geometry_error(part,Vector2.ZERO)
 	if error: push_error('%s (%d,%d): %s' % [NAMES[type],x,z,error])
+	else:
+		parts.append(part)
+		index.update(part,true,type == ROOF)
 	return part
 
 func pave(type: int,w: int,d: int,style: int):
@@ -62,6 +65,5 @@ func railing(d: int):
 	for x in range(0,16,4): put(FENCE,x,d-1)
 
 func install(layer,origin: Vector2):
-	var painter = preload('res://cabin_art.gd').new()
-	painter.offset = origin-ORIGIN
-	painter.structure(self,layer)
+	renderer.offset = origin-ORIGIN
+	renderer.structure(self,layer)

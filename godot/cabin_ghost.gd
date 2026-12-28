@@ -1,0 +1,45 @@
+extends 'res://art.gd'
+
+# Stable overlay and translucent volume batches. Only grow GPU storage when a
+# larger gesture needs it; smaller previews hide the unused tail.
+var batches = []
+var volume = false
+
+func _init():
+	for transparent in [false,true]:
+		var mat = StandardMaterial3D.new()
+		mat.vertex_color_use_as_albedo = true
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.no_depth_test = not transparent
+		mat.render_priority = 0 if transparent else 1
+		if transparent: mat.albedo_color.a = .36
+		var mesh = BoxMesh.new()
+		mesh.material = mat
+		var batch = MultiMesh.new()
+		batch.transform_format = MultiMesh.TRANSFORM_3D
+		batch.use_colors = true
+		batch.mesh = mesh
+		var instance = MultiMeshInstance3D.new()
+		instance.multimesh = batch
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(instance)
+		batches.append(batch)
+
+func reset():
+	volume = false
+	for batch in batches: batch.visible_instance_count = 0
+
+func begin_volume():
+	finish()
+	volume = true
+
+func finish():
+	var batch: MultiMesh = batches[int(volume)]
+	if batch.instance_count < transforms.size(): batch.instance_count = maxi(transforms.size(),batch.instance_count*2)
+	for i in transforms.size():
+		batch.set_instance_transform(i,transforms[i])
+		batch.set_instance_color(i,colors[i])
+	batch.visible_instance_count = transforms.size()
+	transforms.clear()
+	colors.clear()

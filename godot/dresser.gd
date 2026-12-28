@@ -12,8 +12,8 @@ var spacing = 37
 var pause_button: Button
 var sounds
 const DIRECTIONS = ['正面','右侧','背面','左侧']
-const ACTIONS = ['','walk','run','hoe','sow','water','harvest','hammer','gather','interact']
-const MOTIONS = ['站立','行走','跑步','锄地','播种','浇水','收获','敲打','采集','互动']
+const ACTIONS = ['','walk','run','hoe','sow','water','harvest','hammer','gather','reach']
+const MOTIONS = ['站立','行走','跑步','锄地','播种','浇水','收获','敲打','采集','伸手']
 const INK = Color('242435')
 const GOLD = Color('d6a568')
 const PAPER = Color('ffe3ac')
@@ -121,7 +121,11 @@ func _ready():
 			lines[y_pos].append(child)
 	var heights = lines.keys()
 	heights.sort()
-	for height in heights: rows.append(lines[height])
+	for height in heights:
+		var line = lines[height]
+		for i in line.size():
+			line[i].button_down.connect(_focus_button.bind(rows.size(),i))
+		rows.append(line)
 	cursor_frame.mouse_filter = MOUSE_FILTER_IGNORE
 	cursor_frame.add_theme_stylebox_override('panel',_style(Color.TRANSPARENT,Color.WHITE,2))
 	add_child(cursor_frame)
@@ -145,21 +149,27 @@ func _add_row(field: String, y: int):
 			b.add_theme_stylebox_override('hover_pressed',selected)
 		choices[field].append(b)
 
+func _focus_button(line: int,index: int):
+	row = line
+	column = index
+	var button = rows[row][column]
+	cursor_frame.position = button.position-Vector2(3,3)
+	cursor_frame.size = button.size+Vector2(6,6)
+
 func navigate(code: int):
-	var previous = rows[row][column]
 	match code:
+		KEY_ESCAPE: hide()
 		KEY_UP,KEY_DOWN:
-			row = posmod(row+(-1 if code == KEY_UP else 1),rows.size())
-			column = mini(column,rows[row].size()-1)
-		KEY_LEFT,KEY_RIGHT: column = posmod(column+(-1 if code == KEY_LEFT else 1),rows[row].size())
+			var line = posmod(row+(-1 if code == KEY_UP else 1),rows.size())
+			_focus_button(line,mini(column,rows[line].size()-1))
+			sounds.play('tick')
+		KEY_LEFT,KEY_RIGHT:
+			_focus_button(row,posmod(column+(-1 if code == KEY_LEFT else 1),rows[row].size()))
+			sounds.play('tick')
 		KEY_ENTER:
 			var selected = rows[row][column]
 			if selected == pause_button: selected.button_pressed = not selected.button_pressed
 			selected.pressed.emit()
-	var button = rows[row][column]
-	if button != previous: sounds.play('tick')
-	cursor_frame.position = button.position-Vector2(3,3)
-	cursor_frame.size = button.size+Vector2(6,6)
 
 func open(recipes: Array):
 	original = recipes.duplicate(true)
@@ -171,9 +181,7 @@ func open(recipes: Array):
 	if is_node_ready():
 		if pause_button: pause_button.button_pressed = false
 		_select(person)
-		row = 0
-		column = 0
-		navigate(0)
+		_focus_button(0,0)
 	show()
 	sounds.play('open')
 	hidden.connect(_cancel,CONNECT_ONE_SHOT)

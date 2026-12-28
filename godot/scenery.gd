@@ -103,6 +103,13 @@ func kitayama():
 	var shrine = Blueprint.new()
 	shrine.hall('',2,1,2,1)
 	shrine.install(self,Vector2(-2.5,-10.5))
+	# Small roadside offering shelf with rice cakes and a water bowl.
+	for x in [-1.94,-1.24]: box(x,.28,-5.9,.075,.56,.36,'704334')
+	box(-1.59,.58,-5.9,.92,.09,.44,'ac6842')
+	box(-1.75,.64,-5.9,.44,.04,.29,'f2dfae')
+	for i in 3: box(-1.86+i*.11,.71,-5.9,.094,.102,.13,'ffefd5')
+	water_bowl(-1.27,.625,-5.9)
+	water_bowl(.76,.02,3.98)
 	var entrance = Blueprint.new()
 	entrance.gate()
 	entrance.install(self,Vector2(-2,-6.5))
@@ -148,6 +155,33 @@ func wildflowers(x: float,z: float):
 			box(px,h+.018,pz,.08,.064,.14,bloom)
 			box(px,h+.06,pz,.055,.035,.055,'ffae47')
 
+func water_bowl(x: float,y: float,z: float):
+	box(x,y+.055,z,.32,.11,.25,'b45946')
+	box(x,y+.114,z,.26,.015,.2,'82bac9')
+	box(x-.06,y+.124,z,.095,.007,.02,'fff6dc')
+
+func shop_details():
+	# Keep the displays on the shop side of the walkable lane.
+	for x in [-4.6,-3.45]: box(x,.34,-2.96,.09,.66,.38,'684839')
+	box(-4,.69,-2.96,1.36,.1,.5,'b37a49')
+	for i in 4:
+		var x = -4.48+i*.32
+		box(x,.91,-2.96,.302,.35,.28,['c8594d','468277','cca74f','547ba1'][i])
+		box(x,.97,-2.81,.18,.055,.025,'f6dfad')
+		box(x,.85,-2.81,.25,.026,.025,'f6dfad')
+	for i in 3:
+		var x = 6.2+i*.42
+		box(x,.23,-2.96,.396,.46,.45,'966345')
+		for h in [.08,.24,.4]: box(x,h,-2.72,.37,.085,.045,'d2995c')
+		for j in 4: box(x-.09+.18*(j%2),.49,-3.05+.18*(j/2),.166,.16,.16,'fca53a' if i != 1 else 'adc155')
+	water_bowl(-4.95,.025,-2.8)
+	# Weathered spring fair handbill and a printed timetable under the stop.
+	box(3.49,1.14,-1.998,.37,.29,.032,'f8dca6')
+	box(3.49,1.21,-1.976,.29,.045,.02,'bf5741')
+	for i in 3: box(3.49,1.14-i*.045,-1.976,.24,.015,.02,'655354')
+	box(5.5,1.15,2.65,.47,.61,.055,'f8e9c6')
+	for i in 6: box(5.5,1.36-i*.08,2.684,.36,.025,.015,'a03c2d' if not i else '645b64')
+
 func shopping_lane():
 	path(0,0,21,9,true)
 	for i in 32:
@@ -172,6 +206,7 @@ func shopping_lane():
 	box(5.5,1,2.6,.076,2,.08,'443941')
 	box(5.5,1.9,2.6,.75,.68,.11,'ad4130')
 	sign_text('北山行',Vector3(5.5,1.92,2.67),.18)
+	sign_text('北山行',Vector3(5.5,1.92,2.53),.18,PI)
 	box(3,.65,-2.25,1.7,1.32,.48,'382738')
 	box(3,1.33,-2.25,1.8,.09,.58,'613638')
 	box(3,.78,-1.87,1.74,.12,.34,'492c31')
@@ -179,4 +214,5 @@ func shopping_lane():
 		box(2.25+i*.068,.86,-1.87,.063,.047,.29,'fff0c0')
 		if i%7 not in [2,6]: box(2.28+i*.068,.905,-1.92,.036,.045,.15,'251f2f')
 	for x in [2.22,3.78]: box(x,.4,-1.8,.11,.8,.1,'432b34')
+	shop_details()
 

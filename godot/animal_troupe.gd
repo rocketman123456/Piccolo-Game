@@ -21,11 +21,17 @@ var artists = []
 var sprites = []
 var shadows = []
 var time = 0.0
+# Individual clocks let a curious animal stop without jumping on resume.
+var clocks = PackedFloat64Array()
+var watching = PackedByteArray()
 
 func setup(world,recipes: Array,street: bool):
 	routes = STREET if street else HILL
+	clocks.resize(routes.size())
+	watching.resize(routes.size())
 	for i in routes.size():
 		var artist = Animals.new(recipes[i])
+		clocks[i] = i*1.47
 		artists.append(artist)
 		var sprite = world.portrait(artist.frame(0,0,''),artist.pixel_size())
 		var shadow = world.caster(sprite,world.sun_yaw)
@@ -34,7 +40,7 @@ func setup(world,recipes: Array,street: bool):
 		sprites.append(sprite)
 		shadows.append(shadow)
 
-func tick(delta: float,quarter: int):
+func tick(delta: float,quarter: int,player = Vector2.INF,minute = 720,rain = false):
 	time += delta
 	for i in artists.size():
 		var artist = artists[i]
@@ -44,7 +50,18 @@ func tick(delta: float,quarter: int):
 		var walk = artist.interval('walk')*24
 		var run = artist.interval('run')*16
 		var rest = artist.interval('')*8
-		var t = fposmod(time+i*1.47,walk+run+2*rest)
+		# Foxes quicken at dusk; wet weather slows the whole troupe.
+		var nocturnal = artist.species == 3
+		var night = minute >= 1080 or minute < 360
+		var pace = .35 if night != nocturnal else 1.0
+		if rain: pace *= .55
+		var previous = sprites[i].position
+		var toward: Vector2 = player-Vector2(previous.x,previous.z)
+		if previous.y > 0:
+			watching[i] = int(toward.length_squared() < (1.96 if watching[i] else 1.0))
+		var step = 0.0 if watching[i] else delta*pace
+		clocks[i] += step
+		var t = fposmod(clocks[i],walk+run+2*rest)
 		var direction = 1 if end.x > start.x else 0
 		var action = ''
 		var fraction = 0.0
@@ -63,6 +80,11 @@ func tick(delta: float,quarter: int):
 			t -= walk+rest+run
 			direction = 0
 		var pos = start.lerp(end,fraction)
+		if watching[i]:
+			action = ''
+			t = time
+			if absf(toward.x) > absf(toward.y): direction = 1 if toward.x > 0 else 3
+			else: direction = 0 if toward.y > 0 else 2
 		var view = posmod(direction-quarter,4)
 		var sprite = sprites[i]
 		var shadow = shadows[i]
@@ -72,10 +94,10 @@ func tick(delta: float,quarter: int):
 			shadow.position = next
 		var interval = artist.interval(action)
 		# Feet touch down on frames 0 and 4; rabbits land once per hop, on 4.
-		if action and delta > 0:
+		if action and step > 0:
 			var rabbit = artist.species == 2
 			var contact = t-4*interval if rabbit else t
-			if contact >= 0 and fposmod(contact,interval*(8 if rabbit else 4)) < delta:
+			if contact >= 0 and fposmod(contact,interval*(8 if rabbit else 4)) < step:
 				footfall.emit(pos,artist.species,action == 'run')
 		var texture = artist.frame(2 if view%2 else view/2,int(t/interval)%8,action)
 		if sprite.texture != texture:
