@@ -8,6 +8,7 @@ var sight: ShaderMaterial
 static var halo: Texture2D
 var signs: Array[Label3D] = []
 var halos: Array[Sprite3D] = []
+var lamps: Array[OmniLight3D] = []
 
 func box(x: float, y: float, z: float, w: float, h: float, d: float, color: String):
 	transforms.append(Transform3D(Basis.from_scale(Vector3(w,h,d)), Vector3(x,y,z)))
@@ -103,6 +104,7 @@ func glow(x: float, y: float, z: float, color: String, radius: float):
 	light.omni_range = radius*1.8
 	light.light_energy = 1.8
 	add_child(light)
+	lamps.append(light)
 
 func sign_text(text: String, pos: Vector3, size: float):
 	var sign = Label3D.new()

@@ -1,5 +1,7 @@
 extends Node3D
 
+signal footfall(pos: Vector2, species: int, running: bool)
+
 const Animals = preload('res://animals.gd')
 # Start and end in ground coordinates, in recipe order. Keep clear of work sites.
 const HILL = [
@@ -68,7 +70,14 @@ func tick(delta: float,quarter: int):
 		if sprite.position != next:
 			sprite.position = next
 			shadow.position = next
-		var texture = artist.frame(2 if view%2 else view/2,int(t/artist.interval(action))%8,action)
+		var interval = artist.interval(action)
+		# Feet touch down on frames 0 and 4; rabbits land once per hop, on 4.
+		if action and delta > 0:
+			var rabbit = artist.species == 2
+			var contact = t-4*interval if rabbit else t
+			if contact >= 0 and fposmod(contact,interval*(8 if rabbit else 4)) < delta:
+				footfall.emit(pos,artist.species,action == 'run')
+		var texture = artist.frame(2 if view%2 else view/2,int(t/interval)%8,action)
 		if sprite.texture != texture:
 			sprite.texture = texture
 			sprite.material_override.set_shader_parameter('pigment',texture)

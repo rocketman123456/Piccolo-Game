@@ -26,10 +26,11 @@ func _init(recipe: Dictionary):
 	var eyes := Looks.color(look,'eyeColor')
 	_dyes.merge({
 		'd': hair.lerp(INK,0.62), 'b': hair.lerp(INK,0.28), 'h': hair,
-		'l': hair.lerp(Color('ffc398'),0.32),
+		'l': hair.lerp(Color('ffcca1'),0.36), 'H': hair.lerp(IVORY,0.65),
+		'q': skin.lerp(Color('592a42'),0.75), 'z': skin.lerp(Color('e86f57'),0.31),
 		's': skin.lerp(Color('863638'),0.46), 'f': skin, 'F': skin.lerp(IVORY,0.32),
 		'p': skin.lerp(Color('f26259'),0.58), 'm': skin.lerp(Color('641e37'),0.78),
-		'e': eyes, 'E': eyes.lerp(IVORY,0.31)
+		'e': eyes, 'E': eyes.lerp(IVORY,0.46)
 	})
 	_ramp('coat','j','c','C')
 	_ramp('pants','k','i','P')
@@ -69,23 +70,23 @@ func _stroke(a: Vector2i, b: Vector2i, width: int, k: String):
 # Crowns wrap around the head. Bangs, temples and the nape cover the join at row 6.
 const CROWNS = [
 	[
-		'      ###  ##', '   ###hhb##h#', '  #bhhlhhhhhb##',
-		' #bhllhhbhhhbhh#', ' #hlhhbhhhllhhhb#', '#bhhbhhhbhhhbbbhb#'
+		'     ###  ####', '   ##hhh##lhb#', '  #bhhllllhhhb##',
+		' #bhllHlhhlhhhhh#', ' #hlHHlhbhlHlhbh#', '#bhllhhbbhhlhhbhb##'
 	],[
 		'     #### ###', '   ##hhhh#hhh##', '  #hhllhhbhhlhh#',
-		' #hllhhhbdbhhlhh#', ' #lhhhhbddbhhhlh#', '#bhhhhbdbbbbhhhhb#'
+		' #hlHllhbdbhhlhh#', ' #lHHlhbddbhhHlh#', '#bhllhbdbbbbhhlhb#'
 	],[
 		'     ########', '   ##hhhhhbhh##', '  #hhllhhbhhhhh#',
-		' #hhllhhbhhhhhhh#', ' #hlhhhbhhhllhhh#', '#bhlhhbhhhllhhbhb#'
+		' #hlllhhbhhhhhhh#', ' #lHHllhhhlhlhhh#', '#bhlhlhhbhlHlhbhb#'
 	],[
 		'       ######', '    ###hhhhhh#', '  ##bhhllhhhhh##',
-		' #bhhllhhhhhbhhh#', ' #hhlhhhbhhhllhh#', '#bhhhhbbhhhhhhlhb#'
+		' #bhllHllhhhbhlh#', ' #hlHHlhbhhhlHlh#', '#bhllhhbhhhbhhlhb#'
 	],[
 		'    ###  ####', '  ##hlh##hlhh##', ' #hlhhbhhlhhbhh#',
-		' #hhbhhlhhbhhllh#', '#bhhlhbhbhhlhhbh#', '#hlhhhbhhlhhbbhhb#'
+		' #hlHhhlhhbhhllh#', '#bhhlhbhbhlHlhbh#', '#hlhhhbhhlhhbbhhb#'
 	],[
 		'     ########', '   ##hhhhhhhh##', '  #hhllhhhhhbhh#',
-		' #hllhhhhbhhhhhh#', ' #hlhhhhhbhhllhh#', '#bhllllhhbhhhllhb#'
+		' #hllhhhhbhhhhhh#', ' #lHHllhhbhhllhh#', '#bhlhllhhbhhHllhb#'
 	]
 ]
 const BANGS = [
@@ -116,9 +117,9 @@ const BANGS = [
 # Right-facing fringe and temple. The hairline opens above the visible eyebrow.
 const SIDE = [
 	[
-		'#bhhhbbhhhhhbhhhb#', '#bbhhbhhhbbhhbbbh#', '#dbbhhhbbbhbdssdb#',
-		'#bbbhbbdbbbds   d#', '#dbbbds dbd', ' #bbd   dbd', ' #dbd   dd',
-		'  #bd   d', '  #dbd', '   #dd', '    ##'
+		'#bhhbbhhhlhhbbhhhh#', '#bhbbhhhhlhhbbbhhhb#', ' #bbhhbbhhbhdsdbhhb#',
+		'#bbhhbbbhhbd   sdbb#', '#bhbbdbbhbd      #d#', ' #bbd  bbd        #', ' #dbd  dbd',
+		'#bbbd   d', '#ddbbd', '  #bbbd', '  #dbbdd', '   #d##'
 	],[
 		'#bhhhbhhbbbhhhbhb#', '#bhhbhhbbdbbhhhbb#', '#bbhhhbbds sdbbhb#',
 		'#bhhhbbds     sdb#', '#bbhbds         d#', ' #bbd   d', ' #dbd',
@@ -180,25 +181,23 @@ func _locks(x: int, y: int, direction: int, sway: int, running := false):
 # Half widths for cheeks, jaw and chin. The eye line stays registered to the hair.
 const JAWS = [[7,7,6,5,3],[8,8,7,6,4],[8,8,8,7,5]]
 
+# The nose projects past the brow; the jaw recedes towards the neck, not the ear.
 const PROFILE_JAWS = [
-	['#sfffFFFFFf#',' #sffffffs#','  ##ssss##','    ####'],
-	['#sfffFFFFFf#',' #sfffffff#','  #ssssss#','   ######'],
-	['#sfffFFFFFff#',' #sffffffff#','  #sssssss#','   #######']
+	['dssffzfffFFfq',' dssfffffffq','  dssffffsfq','    qsssss#','      ####'],
+	['dssffzfffFFFfq',' dssffffffFfq','  dssffffffq','    qsssssq','     #####'],
+	['dssffzfffFFFfq',' dssfffffffFq',' dsssffffffsq','   qsssssssq','    #######']
 ]
 
 func _profile(x: int, y: int, bent: bool):
 	_stamp(x+5,y+7,[
-		'ssssssssssff#', 'sffffffffffF#', 'sfffffFFFFFF#', 'sffffFFFFFFF#',
-		'sffsfFFFFFFF#', 'fFsffFFFFFFF#', 'fsfffFFFFFFf#',
-		'sffffFFFFFFf#' if look.face == 2 else 'sffffFFFFFf#'
+		'dsssssssssssq', 'dsssfffffffFq', 'dssffFFFFFFFq',
+		'dssfffFFFFFFq', 'ssssfFFFFFFFq', 'fsfsfFFFFFFFfq', 'ssfssfFFFFFFFq'
 	])
-	_stamp(x+5,y+15,PROFILE_JAWS[look.face])
+	_stamp(x+5,y+14,PROFILE_JAWS[look.face])
+	_stamp(x+4,y+10,[' dss','qfFfs','qzsf',' qfs','  ss'])
 	_eye(x+13,y+11,true,bent)
-	_box(x+10,y+14,2,1,'p')
-	if look.expression == 1:
-		_stamp(x+12,y+15,['m m',' m'])
-	else:
-		_box(x+12,y+15,2,1,'m')
+	_stamp(x+10,y+14,['zppz',' z'])
+	_stamp(x+14,y+15,[' m','m'] if look.expression == 1 else ['mm'])
 
 func _face(x: int, y: int, bent: bool):
 	for row in range(6,19):
@@ -214,8 +213,7 @@ func _face(x: int, y: int, bent: bool):
 	_stamp(x,y+11,[' #              #','#fs            sf#','#sf            fs#',' #s            s#'])
 	_eye(x+5,y+11,false,bent)
 	_eye(x+12,y+11,true,bent)
-	_box(x+4,y+14,2,1,'p')
-	_box(x+12,y+14,2,1,'p')
+	_stamp(x+3,y+14,['zppz  z  zppz',' z          z'])
 	var mouth := x+8
 	if look.expression == 1:
 		_stamp(mouth-1,y+15,['m  m',' mm'])
@@ -228,9 +226,9 @@ func _eye(x: int, y: int, right: bool, bent: bool):
 	else:
 		_box(x-1,y-2,3,1,'b')
 	if bent:
-		_stamp(x-1,y+1,['###'])
+		_stamp(x-1,y+1,['##d'] if right else ['d##'])
 	else:
-		_stamp(x-1,y,['###','w#e','wEe'] if right else ['###','e#w','eEw'])
+		_stamp(x-(1 if right else 2),y,['###d','w#we','w#Ee'] if right else ['d###','ew#w','eE#w'])
 
 func _head(p: Vector2i, direction: int, bent: bool, sway: int):
 	var x := p.x-9
@@ -255,7 +253,7 @@ func _head(p: Vector2i, direction: int, bent: bool, sway: int):
 		_stamp(x,y+6,SIDE[look.cut])
 	match look.extras:
 		2:
-			_stamp(x+(5 if profile else 1),y+6,[' A  A','ARrrRA',' RggR','  Ar'])
+			_stamp(x+(3 if profile else 0),y+6,[' rA Ar',' AwgAR','rggwggr',' RgAR',' rR rA',' g   r'])
 		3:
 			if profile: _stamp(x+7,y+10,['    ooooo','oooOw   o','    o   o','    o   o','     OOO'])
 			elif direction == 0: _stamp(x+2,y+10,[' ooooo  ooooo','oO   oooO   o',' o   o  o   o',' o   o  o   o','  ooo    ooo'])
@@ -291,11 +289,16 @@ func _coat(p: Vector2i, direction: int, build: int):
 	var half := (5 if profile else 7)+build
 	var x := p.x-half
 	var y := p.y
-	_box(x,y,half*2,12,'#')
-	_box(x+1,y+1,half*2-2,10,'j')
-	_box(x+1,y+1,half*2-3,8,'c')
-	_box(x+1,y+1,1,6,'C')
-	if profile: _stamp(p.x-3,y+1,SIDES[look.outfit])
+	_box(x+2,y,half*2-4,12,'#')
+	_box(x+1,y+1,half*2-2,11,'#')
+	_box(x,y+2,half*2,9,'#')
+	_box(x+1,y+2,half*2-2,9,'j')
+	_box(x+1,y+2,half*2-3,6,'c')
+	_stamp(x+1,y+2,['CC','C','C','C','c','jc','jcC','jcc'])
+	if profile:
+		_stamp(p.x-3,y+1,SIDES[look.outfit])
+		_stamp(p.x+half-2,y+2,['C#','cC#','cc#','cj#','jj#','j#'])
+		if look.outfit == 0: _stamp(p.x+half-2,y+1,['ww','vR#','Ar#',' R#',' r#'])
 	elif direction == 1: _stamp(p.x-5,y+1,BACKS[look.outfit])
 	else: _stamp(p.x-5,y+1,FRONTS[look.outfit])
 	if look.outfit == 3:
@@ -311,10 +314,11 @@ func _coat(p: Vector2i, direction: int, build: int):
 func _satchel(p: Vector2i, direction: int, build: int):
 	var side := 1 if direction == 1 else -1
 	var bag := p+Vector2i(side*(5+build),9)
+	if direction == 2: bag += Vector2i(-2,-1)
 	var strap := p+Vector2i(-side*4,1)
 	_stroke(strap,bag,3,'o')
 	_stroke(strap,bag,1,'O')
-	_stamp(bag.x-4,bag.y-1,[' #######','#OOOOOOOo#','#OAAAAAAo#','#OOOOOOOo#','#oooggooo#','#OOOgoOOo#','#oOOOOOoo#',' #######'])
+	_stamp(bag.x-4,bag.y-1,[' #######','#ogOOOOoo#','#OOOOOOoo#','#oOoooOo#','#oooggoo#','#oOowgoo#','#oOOoooo#',' #######'])
 
 # One leg from landing through push-off and recovery: reach, heel lift, knee reach.
 # The other leg and the same-side arm are half a cycle ahead.
@@ -368,7 +372,7 @@ func _leg(side: int, direction: int, pose: Vector3i, bend: int, pelvis: Vector2i
 		if pose.x < -3 and pose.y >= 3:
 			_stamp(foot.x-4,foot.y-1,['#ooo#','#oooo#',' #ooOo#','  #oOo#','   #oo#','    ##'])
 		else:
-			_stamp(foot.x-3,foot.y,['#oooo##','#ooOOOo#','#oooooo#',' ######'])
+			_stamp(foot.x-3,foot.y,['#oOoO##','#ooOoOOo#','#ooooooo#',' #######'])
 	elif direction == 1 and pose.y >= 3:
 		_stamp(foot.x-3,foot.y,[' ####','#oOOo#','#oooo#','#oooo#',' ####'])
 	else:
@@ -409,9 +413,10 @@ func _arm(shoulder: Vector2i, hand: Vector2i, far: bool, elbow := Vector2i.ZERO)
 	_stroke(elbow,cuff,width-2,'j' if far else 'c')
 	if not far:
 		_stroke(shoulder+Vector2i(-1,-2),elbow+Vector2i(-2,-1),1,'C')
-		_box(shoulder.x-1,shoulder.y-2,3,1,'C')
+		_stamp(shoulder.x-2,shoulder.y-2,[' CC','CCcj','Cc j','c  j'])
 	_stroke(cuff,hand,3,'s')
-	_box(cuff.x-2,cuff.y-1,4,2,'r' if far else 'R')
+	if far: _box(cuff.x-2,cuff.y-1,4,2,'r')
+	else: _stamp(cuff.x-2,cuff.y-1,['ARRr','rRgr'])
 	_hand(hand)
 
 # Wind-up, apex, contact, follow-through. Hand and tool paths share the same grip.
@@ -486,7 +491,12 @@ func paint(direction: int, step: int, action: String) -> Image:
 		_hand(far_hand)
 	if moving:
 		if direction != 1: _swing_arm(near_arm,1,direction,-swing,running)
+	elif profile and not working:
+		_arm(near_arm,near_hand+Vector2i(2,0),false,near_arm+Vector2i(-1,5))
 	else: _arm(near_arm,near_hand,false)
+	if profile:
+		_stamp(coat.x-3,coat.y-2,['#ssssf#','#ssssf#','#vvvvww#'])
+		if look.outfit == 0: _stamp(coat.x-2,coat.y+1,['#wvvvR#',' #ccr#'])
 	_head(head,direction,bend >= 3,sway)
 	if working:
 		match action:

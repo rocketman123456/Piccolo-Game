@@ -1,7 +1,9 @@
 extends RefCounted
 
-enum { HOE, CAN, RADISH_SEED, CARROT_SEED, AXE, PICK, HAMMER, BASKET, WOOD, STONE, GLASS, RADISH, CARROT, BOARD, WALL, WINDOW, DOOR, TABLE, BED, ROOF, STAIRS, CHAIR, CABINET }
-const NAMES = ['锄头','水壶','白萝卜种','胡萝卜种','手斧','铁镐','木槌','采收篮','木材','石材','玻璃','白萝卜','胡萝卜','地板','木墙','格窗','推门','矮桌','床铺','瓦顶','直梯','木椅','衣柜']
+enum { HOE, CAN, RADISH_SEED, CARROT_SEED, AXE, PICK, HAMMER, BASKET, WOOD, STONE, GLASS, RADISH, CARROT, BOARD, WALL, WINDOW, DOOR, TABLE, BED, ROOF, STAIRS, CHAIR, CABINET,
+	BOOKCASE, SOFA, TV, DESK, STOVE, SINK, FRIDGE, PLANT, LAMP, SCREEN, BENCH, PLANTER, FENCE, LANTERN }
+const NAMES = ['锄头','水壶','白萝卜种','胡萝卜种','手斧','铁镐','木槌','采收篮','木材','石材','玻璃','白萝卜','胡萝卜','地板','木墙','格窗','推门','矮桌','床铺','瓦顶','直梯','木椅','衣柜',
+	'书架','双人沙发','显像管电视','写字台','燃气灶','洗菜池','双门冰箱','盆栽','落地灯','竹屏风','长凳','花箱','木栅栏','石灯笼']
 const TOOLS = [HOE,CAN,AXE,PICK,HAMMER,BASKET]
 const USES = 40
 const YIELD = Vector3i(12,8,4)
@@ -32,7 +34,7 @@ var building = false
 var slots: Array:
 	get: return plans if building else backpack
 var coins = 0
-var unlimited = true
+var unlimited = false
 var held = RADISH_SEED
 var seed_choice = RADISH_SEED
 var blueprint = BOARD
@@ -47,7 +49,7 @@ var stock: Vector3i:
 
 func _init():
 	reset_layout(backpack,range(BOARD))
-	reset_layout(plans,range(BOARD,CABINET+1))
+	reset_layout(plans,range(BOARD,NAMES.size()))
 
 func reset_layout(page: Array, order: Array):
 	page.assign(order)
@@ -55,7 +57,7 @@ func reset_layout(page: Array, order: Array):
 
 func sort_slots():
 	if building:
-		reset_layout(plans,range(BOARD,CABINET+1))
+		reset_layout(plans,range(BOARD,NAMES.size()))
 		return
 	var order = TOOLS.duplicate()
 	for id in BOARD:
@@ -135,7 +137,7 @@ func requirement(job: String, resource = -1, candidate = -1) -> String:
 	elif job == 'gather' or job in REQUIRED:
 		var tool = GATHER_TOOLS[resource] if job == 'gather' else REQUIRED[job]
 		if item != tool: return '请先选择'+NAMES[tool]
-		if items[tool] == 0: return '工具损坏，打开背包按 R 修理'
+		if items[tool] == 0: return '工具损坏，打开背包修理'
 	return ''
 
 func gather(index: int) -> String:

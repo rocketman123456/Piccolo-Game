@@ -9,9 +9,66 @@ func build(c,kind,x,z,turn=0):
 	c.turn = turn
 	return c.key(KEY_F,OUTSIDE,0)
 
+func catalogue():
+	var c = Cabin.new()
+	c.key(KEY_B,OUTSIDE,0)
+	c.bag.equip(23)
+	assert(c.kind == c.LANTERN and c.key(KEY_F,OUTSIDE,0) == '需要地板')
+	for x in [0,4]:
+		for z in [0,4]: assert(build(c,c.BOARD,x,z) == '')
+	var stock = c.bag.stock
+	var painter = preload('res://cabin_art.gd').new()
+	var art = preload('res://art.gd').new()
+	painter.art = art
+	var icons = []
+	for kind in range(c.BOOKCASE,c.NAMES.size()):
+		var pixels = preload('res://item_icons.gd').paint(c.bag.BOARD+kind).get_data()
+		assert(pixels not in icons)
+		icons.append(pixels)
+		for turn in 4:
+			assert(build(c,kind,0,0,turn) == '')
+			var item = c.parts.back()
+			var b = item.bounds()
+			assert(c.blocked(b.get_center()) and c.bag.stock == stock-c.COST[kind])
+			var p = b.end+Vector2(.22,0)
+			c.update_view(p)
+			assert(c.hint(p) == '查看'+c.NAMES[kind] and not c.interact(p).is_empty())
+			painter.align_piece(item)
+			painter.furniture(c,kind)
+			var top = 0.0
+			for t in art.transforms:
+				var half = t.basis.get_scale()*.5
+				var footprint = Rect2(Vector2(t.origin.x-half.x,t.origin.z-half.z),Vector2(half.x,half.z)*2)
+				assert(b.grow(.001).encloses(footprint),c.NAMES[kind])
+				top = maxf(top,t.origin.y+half.y-item.elevation())
+			assert(is_equal_approx(top,c.FURNITURE_HEIGHT[kind]),c.NAMES[kind])
+			art.transforms.clear()
+			art.colors.clear()
+			assert(c.key(KEY_X,OUTSIDE,0) == '已拆除'+c.NAMES[kind])
+			assert(c.bag.stock == stock and not c.blocked(b.get_center()))
+			c.key(KEY_Z,OUTSIDE,0)
+			assert(c.blocked(b.get_center()))
+			c.key(KEY_Y,OUTSIDE,0)
+			assert(c.bag.stock == stock)
+	art.free()
+
+func finishes():
+	var c = Cabin.new()
+	c.key(KEY_B,OUTSIDE,0)
+	for kind in [c.BOARD,c.WALL,c.ROOF]:
+		c.bag.equip(c.bag.slots.find(c.bag.BOARD+kind))
+		for i in 3:
+			c.key(KEY_H,OUTSIDE,0)
+			assert(build(c,kind,i*4,0) == '')
+			c.key(KEY_Z,OUTSIDE,0)
+			c.key(KEY_Y,OUTSIDE,0)
+			assert(c.parts.back().finish == (i+1)%3)
+	assert(c.parts[0].finish == 1 and c.parts[1].finish == 2)
+
 func inventory():
 	var c = Cabin.new()
 	assert(c.parts.is_empty() and not c.blocked(Vector2(-4,.9)))
+	c.bag.unlimited = true
 	var initial = c.bag.stock
 	c.key(KEY_B,OUTSIDE,0)
 	assert(build(c,c.BOARD,20,36) == '')
@@ -253,6 +310,8 @@ func height_limits():
 	assert(beam and frame)
 
 func run():
+	catalogue()
+	finishes()
 	inventory()
 	wall_support()
 	walls_and_doors()

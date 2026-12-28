@@ -55,16 +55,6 @@ func objective() -> String:
 		'home': return '失约  ·  三浦已经回家'
 	return '找奈绪  /  ' + LABELS[schedule()[slot]]
 
-func hint(p: Vector2,gamepad: bool) -> String:
-	if choice:
-		var options = ['认出钥匙','追问传闻'] if state == 'meeting' else ['问源叔','问秋']
-		return ('A  %s    X  %s' if gamepad else '1  %s    2  %s') % options
-	var use_key = 'A  ' if gamepad else 'F  '
-	if text: return use_key+'继续'
-	var who = target(p)
-	if not who: return ''
-	return use_key+('调查钢琴' if who == '钢琴' else '与%s交谈' % who)
-
 func key(code: int, p: Vector2):
 	if code == KEY_J:
 		calendar = not calendar

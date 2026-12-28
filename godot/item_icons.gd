@@ -94,6 +94,40 @@ static func paint(id: int) -> Image:
 			for x in [5,11]:
 				pieces += [[x,5,5,10,WOOD],[x,5,5,1,GOLD],[x+1,7,3,7,'a15437'],[x+1,7,1,7,'e69d52']]
 			for x in [8,11]: pieces += [[x,9,2,3,DARK],[x,9,2,2,GOLD],[x,9,1,1,LIGHT]]
+		Bag.BOOKCASE:
+			pieces = [[3,2,15,17,DARK],[3,2,15,1,GOLD]]
+			for y in [4,9,14]:
+				pieces += [[4,y+3,13,1,WOOD],[5,y,2,3,JADE],[8,y+1,2,2,GOLD],[11,y,2,3,'dc6550'],[14,y,2,3,LIGHT]]
+		Bag.SOFA:
+			pieces = [[3,5,15,11,'29606b'],[4,5,6,6,JADE],[11,5,6,6,JADE],[4,12,13,2,'95d9b2'],[2,10,3,5,JADE],[16,10,3,5,JADE],[4,16,2,2,DARK],[15,16,2,2,DARK]]
+		Bag.TV:
+			pieces = [[2,3,17,12,'454155'],[4,5,10,8,STEEL],[5,6,6,1,LIGHT],[16,6,2,2,GOLD],[16,10,2,2,LIGHT],[3,15,15,3,WOOD],[5,16,11,1,DARK]]
+		Bag.DESK:
+			pieces = [[3,9,2,9,DARK],[12,9,6,9,WOOD],[2,7,17,3,WOOD],[2,7,17,1,GOLD],[4,5,7,2,LIGHT],[13,4,4,3,JADE],[13,11,4,1,DARK],[13,14,4,1,DARK]]
+		Bag.STOVE:
+			pieces = [[3,8,15,10,STEEL],[2,6,17,3,LIGHT],[4,5,5,2,DARK],[12,5,5,2,DARK],[5,10,2,2,DARK],[14,10,2,2,DARK],[5,13,11,4,'454155'],[7,14,7,1,GOLD]]
+		Bag.SINK:
+			pieces = [[3,9,15,9,JADE],[2,7,17,4,LIGHT],[5,8,11,2,'5384a1'],[9,3,2,5,STEEL],[10,3,4,2,STEEL],[10,11,1,7,DARK],[7,12,2,1,LIGHT],[12,12,2,1,LIGHT]]
+		Bag.FRIDGE:
+			pieces = [[5,2,11,17,LIGHT],[14,2,2,17,STEEL],[5,8,11,1,'526573'],[6,4,1,3,DARK],[6,10,1,5,DARK],[9,4,4,3,GOLD],[10,3,2,2,'c54a39']]
+		Bag.PLANT:
+			pieces = [[9,5,2,9,'588544'],[4,7,5,4,JADE],[7,2,4,5,'94c553'],[11,5,6,4,'54914b'],[7,13,7,6,WOOD],[5,12,11,2,GOLD]]
+		Bag.LAMP:
+			pieces = [[9,9,3,9,DARK],[6,17,9,2,WOOD],[5,3,11,8,GOLD],[7,4,7,6,LIGHT],[4,10,13,1,DARK],[5,2,11,1,WOOD]]
+		Bag.SCREEN:
+			pieces = [[3,3,15,14,GOLD],[3,17,3,2,DARK],[15,17,3,2,DARK]]
+			for x in range(3,18,2): pieces.append([x,3,1,14,WOOD])
+			for y in [3,10,16]: pieces.append([3,y,15,1,DARK])
+		Bag.BENCH:
+			pieces = [[4,11,3,6,DARK],[14,11,3,6,DARK],[2,8,17,4,WOOD],[3,6,15,2,GOLD],[2,9,17,1,GOLD]]
+		Bag.PLANTER:
+			pieces = [[3,8,15,5,'589249'],[3,12,15,6,WOOD],[2,11,17,2,GOLD],[4,15,13,1,DARK]]
+			for x in [4,9,14]: pieces += [[x,5,3,4,LIGHT if x == 9 else 'f58a99'],[x+1,6,1,1,GOLD]]
+		Bag.FENCE:
+			for y in [7,13]: pieces.append([2,y,17,2,DARK])
+			for x in [3,7,11,15]: pieces += [[x,4,3,14,WOOD],[x,4,1,13,GOLD],[x+1,7,1,1,DARK]]
+		Bag.LANTERN:
+			pieces = [[5,17,11,2,STEEL],[9,11,3,6,STEEL],[5,11,11,2,'697284'],[6,6,9,5,'525569'],[8,6,5,5,GOLD],[9,7,3,3,LIGHT],[4,5,13,2,STEEL],[8,2,5,3,'697284']]
 		_:
 			if id in [Bag.RADISH_SEED,Bag.CARROT_SEED]: pieces += [[3,2,15,17,WOOD],[4,5,13,11,GOLD],[3,2,15,2,LIGHT]]
 			pieces += [[6,5,3,3,'4f9048'],[9,7,3,3,'4f9048'],[11,4,4,4,'85bf50'],[10,9,2,9,DARK]]

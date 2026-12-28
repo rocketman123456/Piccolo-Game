@@ -30,29 +30,38 @@ var viewport = SubViewport.new()
 var camera = Camera3D.new()
 var sun = DirectionalLight3D.new()
 var hud = Hud.new()
+var minimap = preload('res://minimap.gd').new()
+var atlas = preload('res://atlas.gd').new()
 var grade = ShaderMaterial.new()
 var light_minute := -1
+const Daylight = preload('res://daylight.gd')
+const Development = preload('res://development.gd')
+var development: Development
 var world
 var house_layer
 var ghost_layer
 var pack_button = Button.new()
-var style_buttons = {KEY_P:Button.new(),KEY_O:Button.new()}
 var field_layer
 var actors: Array[Sprite3D] = []
 var shadows: Array[MeshInstance3D] = []
 const Looks = preload('res://looks.gd')
 const Animals = preload('res://animals.gd')
-var recipes = Looks.load_recipes(Looks.PATH,Looks)
-var animals = Looks.load_recipes(Animals.PATH,Animals)
+var recipes: Array = []
+var animals: Array = []
 var troupe
 var artists = []
-const Dresser = preload('res://dresser.gd')
-var people_editor = Dresser.new()
-var animal_editor = Dresser.new(true)
-var dresser = people_editor
+var dresser
+var styling: bool:
+	get: return dresser != null and dresser.visible
 var hotbar = preload('res://hotbar.gd').new()
 var commands = preload('res://actions.gd').new()
+const Interaction = preload('res://interaction.gd')
+var controls = Interaction.new()
+var controls_dirty = true
+var controls_position: Vector2
+var controls_in_pack = false
 var pad = preload('res://controller.gd').new()
+var sounds = preload('res://sounds.gd').new()
 var feet = PackedVector3Array()
 var focus: Vector3
 var focus_lag: Vector3
@@ -60,6 +69,8 @@ var turn_lag = 0.0
 var camera_ready = false
 const PITCH = 31.0
 const SPAN = 10.4
+const FOV = 23.0
+const CAMERA_DISTANCE = SPAN / (2.0 * tan(deg_to_rad(FOV)*.5))
 var petals: Array[Sprite3D] = []
 var facing = 0
 var action = ''
@@ -75,10 +86,21 @@ var remaining = 0.0
 var date_origin = Time.get_unix_time_from_datetime_string('1996-04-06T00:00:00')
 
 func _ready():
+	add_child(sounds)
+	pack.sounds = sounds
+	commands.sounds = sounds
+	if Development.enabled():
+		development = Development.new()
+		recipes = Looks.load_recipes(Looks.PATH,Looks)
+		animals = Looks.load_recipes(Animals.PATH,Animals)
+	else:
+		for i in Looks.DEFAULTS.size(): recipes.append(Looks.preset(i))
+		for i in Animals.DEFAULTS.size(): animals.append(Animals.preset(i))
 	targets.resize(5)
 	feet.resize(4)
 	for recipe in recipes: artists.append(Pixels.new(recipe))
 	viewport.size = VIEW
+	viewport.msaa_3d = Viewport.MSAA_4X
 	viewport.own_world_3d = true
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(viewport)
@@ -91,6 +113,8 @@ func _ready():
 	display.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(display)
 	add_child(hud)
+	minimap.town = self
+	hud.add_child(minimap)
 	pack_button.text = '随身背包   I'
 	pack_button.position = Vector2(1088,83)
 	pack_button.size = Vector2(164,46)
@@ -98,39 +122,28 @@ func _ready():
 	pack_button.add_theme_font_size_override('font_size',19)
 	pack_button.pressed.connect(key.bind(KEY_I))
 	hud.add_child(pack_button)
+	if development: development.install(self)
 	update_controls()
-	for code in style_buttons:
-		var style_button = style_buttons[code]
-		style_button.position = Vector2(731 if code == KEY_P else 550,24)
-		style_button.size = pack_button.size
-		style_button.focus_mode = Control.FOCUS_NONE
-		style_button.add_theme_font_size_override('font_size',19)
-		style_button.pressed.connect(key.bind(code))
-		hud.add_child(style_button)
 	hotbar.bag = bag
 	hotbar.chosen.connect(key)
 	hud.add_child(hotbar)
+	hud.more.pressed.connect(key.bind(KEY_V))
 	pack.size = Vector2(1280,720)
 	pack.equipped.connect(selection_changed)
+	pack.changed.connect(func(): controls_dirty = true)
 	hud.add_child(pack)
 	pack.hide()
-	hud.add_child(people_editor)
-	hud.add_child(animal_editor)
-	people_editor.applied.connect(change_looks)
-	animal_editor.applied.connect(change_animals)
 	hud.add_child(commands)
+	atlas.town = self
+	hud.add_child(atlas)
 	add_child(pad)
-	camera.set_perspective(23.0, .5, 65.0)
+	camera.set_perspective(FOV, 3.0, 65.0)
 	camera.environment = Environment.new()
 	camera.environment.background_mode = Environment.BG_COLOR
-	camera.environment.background_color = Color('ffd8a1')
 	camera.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	camera.environment.ambient_light_color = Color('adcaf4')
 	camera.environment.fog_enabled = true
 	camera.environment.fog_mode = Environment.FOG_MODE_DEPTH
-	camera.environment.fog_density = .72
 	viewport.add_child(camera)
-	sun.rotation_degrees = Vector3(-36,-48,0)
 	sun.shadow_blur = 1.25
 	sun.shadow_bias = .035
 	sun.shadow_normal_bias = .55
@@ -159,6 +172,20 @@ func place_animals(time: float):
 	world.add_child(troupe)
 	troupe.setup(world,animals,mystery)
 	troupe.tick(time,quarter)
+	troupe.footfall.connect(animal_step)
+
+func animal_step(pos: Vector2, species: int, running: bool):
+	var distance = player.distance_to(pos)
+	if distance >= 4.5: return
+	var pitch = 1.75 - Animals.HEIGHT_RATIOS[species]
+	var db = (-10.0 if running else -14.0) + linear_to_db(1.0-distance/4.5)
+	sounds.play(world.surface(pos,mystery),db,pitch)
+
+func footing() -> String:
+	if not mystery:
+		if cabin.ground >= Cabin.DECK: return 'wood'
+		if Fields.BEDS.has_point(player): return 'soil'
+	return world.surface(player,mystery)
 
 func save_style(path: String, styles: Array):
 	if not Looks.save_recipes(path,styles):
@@ -173,6 +200,7 @@ func pose(i: int, texture: Texture2D):
 	shadows[i].mesh.material.set_shader_parameter('mask',texture)
 
 func load_area(to_street: bool):
+	controls_dirty = true
 	if world:
 		positions[int(mystery)] = player
 		world.free()
@@ -184,6 +212,7 @@ func load_area(to_street: bool):
 	pending = Callable()
 	pack.hide()
 	player = positions[int(mystery)]
+	stride = 0.0
 	remaining = 0
 	world = Scenery.new()
 	viewport.add_child(world)
@@ -214,6 +243,7 @@ func load_area(to_street: bool):
 		hud.names[i].visible = mystery
 		hud.names[i].text = NPC_NAMES[i]
 	hud.title.text = '鸣坂异闻   /   失约' if mystery else '鸣坂北山   /   春耕'
+	minimap.refresh()
 	_process(0)
 
 func redraw(model, old):
@@ -225,6 +255,7 @@ func redraw(model, old):
 	world.add_child(layer)
 	model.draw(layer)
 	layer.finish()
+	if model == cabin and layer.lamps: light_minute = -1
 	return layer
 
 func refresh_ghost():
@@ -246,7 +277,7 @@ func refresh_ghost():
 	ghost_layer.finish()
 
 func _unhandled_input(event: InputEvent):
-	if mystery or pack.visible or dresser.visible or commands.visible or not event is InputEventMouse: return
+	if mystery or pack.visible or styling or commands.visible or not event is InputEventMouse: return
 	if not cabin.editing:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT: key(KEY_F)
 		return
@@ -258,14 +289,17 @@ func _unhandled_input(event: InputEvent):
 	if not Cabin.SITE.has_point(cell): return
 	if cell != cabin.cursor:
 		cabin.cursor = cell
+		controls_dirty = true
 		cabin.refresh(player)
 		refresh_ghost()
 		remaining = 0
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT: key(KEY_F)
-		elif event.button_index == MOUSE_BUTTON_RIGHT: key(KEY_R)
+		elif event.button_index == MOUSE_BUTTON_RIGHT: key(KEY_DELETE if cabin.demolishing else KEY_R)
 
 func selection_changed():
+	sounds.play('select')
+	controls_dirty = true
 	if cabin.editing:
 		cabin.refresh(player)
 		refresh_ghost()
@@ -292,59 +326,85 @@ func begin(name_: String, target: Vector2, callback=Callable()):
 
 func collect(i: int) -> String:
 	var result = supplies.collect(bag,i)
+	sounds.play(['chop','mine','glass'][i] if supplies.cooldown[i] > 0 else 'error')
 	supply_layer = redraw(supplies,supply_layer)
 	return result
 
 func use_house() -> String:
+	var item = cabin.nearby(player)
+	var was_open = item.opened
 	var result = cabin.key(KEY_F,player,quarter)
+	match item.kind:
+		Cabin.DOOR:
+			if was_open == item.opened: sounds.play('error')
+			else: sounds.play('open' if item.opened else 'close')
+		Cabin.CABINET,Cabin.FRIDGE: sounds.play('drawer')
+		Cabin.TABLE,Cabin.BOOKCASE,Cabin.DESK: sounds.play('page')
+		Cabin.BED,Cabin.SOFA,Cabin.SCREEN: sounds.play('cloth')
+		Cabin.TV,Cabin.LAMP,Cabin.LANTERN: sounds.play('glass')
+		_: sounds.play('knock')
+	minimap.queue_redraw()
 	house_layer = redraw(cabin,house_layer)
 	return result
 
-# Resolve the same nearby target for prompts and all use inputs. Construction
-# commits to the undoable draft immediately; world actions commit on completion.
-func interaction(execute: bool) -> String:
-	var use_key = 'A  ' if pad.active else 'F  '
-	if cabin.editing:
-		if execute: return build(KEY_F)
-		return '' if cabin.reason else use_key+'放置'+Cabin.NAMES[cabin.kind]
-	var hint = cabin.hint(player)
-	if hint:
-		if execute: begin('interact',player,use_house)
-		return use_key+hint
-	var resource = supplies.nearby(player)
-	var job = 'gather' if resource >= 0 else farm.action(player)
-	if not job:
-		if cabin.ramp and cabin.ramp.progress(player) > .5:
-			return ('X  ' if pad.active else 'B  ')+'铺设梯口平台'
+func interaction() -> String:
+	if cabin.editing: return build(KEY_F)
+	var job = controls.job
+	if job == 'site': return build(KEY_B)
+	if job == 'house':
+		begin('interact',player,use_house)
 		return ''
-	var tool = Bag.GATHER_TOOLS[resource] if resource >= 0 else Bag.REQUIRED.get(job,-1)
-	if job == 'sow': tool = bag.seed_choice
-	if execute and tool >= 0 and bag.selected != tool:
+	if not job: return ''
+	var tool = controls.tool
+	if tool >= 0 and bag.selected != tool:
 		bag.equip(bag.slots.find(tool))
-		selection_changed()
-	var reason = bag.requirement(job,resource,tool)
-	if reason:
-		if execute: return reason
-		return ('Y  ' if pad.active else 'I  ')+('查看种子' if job == 'sow' else '修理'+Bag.NAMES[tool])
-	if not execute:
-		if job == 'sow': return use_key+'播'+Bag.NAMES[tool].trim_suffix('种')
-		return use_key+('采集'+Bag.NAMES[Bag.WOOD+resource] if resource >= 0 else farm.hint(player))
+		hotbar.sync()
+	if controls.reason:
+		sounds.play('error')
+		return controls.reason
+	var resource = controls.resource
 	if resource >= 0: begin(job,Supplies.POINTS[resource],collect.bind(resource))
 	elif job == 'chest': begin('interact',farm.target_point(player),open_chest.bind(farm.chest_at(player)))
-	elif job == 'interact': return farm.key(KEY_F,player)
-	else: begin(job,farm.target_point(player),farm.key.bind(KEY_F,player))
+	elif job == 'interact':
+		sounds.play('gather',-5.0)
+		return farm.key(KEY_F,player)
+	else: begin(job,farm.target_point(player),tend.bind(job))
 	return ''
 
+func tend(job: String) -> String:
+	var before = bag.items[bag.selected]
+	var result = farm.key(KEY_F,player)
+	sounds.play(job if bag.items[bag.selected] < before else 'error')
+	return result
+
 func open_chest(chest) -> String:
+	sounds.play('open')
 	pack.show_pack(bag,false,chest)
 	return ''
 
 func build(code: int) -> String:
+	var confirmed = code == KEY_B and cabin.editing and not cabin.history.is_empty()
 	var count = cabin.parts.size()
 	var level = cabin.level
+	var editing = cabin.editing
+	var cursor = cabin.cursor
 	var result = cabin.key(code,player,quarter)
-	if count != cabin.parts.size() and code not in [KEY_Z,KEY_Y,KEY_ESCAPE]: begin('hammer',cabin.preview().bounds().get_center())
-	if count != cabin.parts.size() or level != cabin.level or code in [KEY_B,KEY_ESCAPE]:
+	if editing != cabin.editing:
+		minimap.refresh()
+		if confirmed and cabin.parts: minimap.guide(minimap.objective,minimap.points[minimap.objective])
+		else: sounds.play('cancel' if code == KEY_ESCAPE else 'select')
+	elif count != cabin.parts.size():
+		minimap.queue_redraw()
+		var change = cabin.redo.back() if code == KEY_Z else cabin.history.back()
+		var kind = change.piece.kind
+		if count > cabin.parts.size(): sounds.play('break')
+		elif kind == Cabin.WINDOW: sounds.play('glass')
+		elif kind in Cabin.FURNITURE_HEIGHT: sounds.play('place')
+		else: sounds.play('hammer')
+		if code not in [KEY_Z,KEY_Y]: begin('hammer',change.piece.bounds().get_center())
+	elif result and code != KEY_G: sounds.play('error')
+	elif cursor != cabin.cursor or code in controls.titles: sounds.play('tick')
+	if count != cabin.parts.size() or level != cabin.level or editing != cabin.editing:
 		house_layer = redraw(cabin,house_layer)
 	refresh_ghost()
 	hotbar.sync()
@@ -352,105 +412,110 @@ func build(code: int) -> String:
 	return result
 
 func update_controls():
+	controls_dirty = true
+	hud.more.text = 'Start   全部操作' if pad.active else 'V   全部操作'
+	pack_button.visible = not mystery and not cabin.demolishing
 	pack_button.text = ('建造背包' if cabin.editing else '随身背包')+('   Y' if pad.active else '   I')
-	style_buttons[KEY_P].text = '人物造型' if pad.active else '人物造型   P'
-	style_buttons[KEY_O].text = '动物造型' if pad.active else '动物造型   O'
+	if development: development.update_buttons(pad.active)
 
-func open_actions():
-	var options = {}
-	if pack.visible:
-		if not pack.use.disabled: options[pack.use.text] = key.bind(KEY_F)
-		if not pack.repair.disabled: options['修理工具'] = key.bind(KEY_R)
-		options['移动 / 换位'] = key.bind(KEY_M)
-		options['整理当前栏'] = pack.sort_slots
-		if pack.shipping:
-			options['免费补种'] = pack.refill_seeds
-			if not pack.sale.disabled: options[pack.sale.text] = pack.confirm_sale
-	elif cabin.editing:
-		options['确认改建'] = key.bind(KEY_B)
-		if cabin.kind == Cabin.STAIRS: options['减小宽度'] = key.bind(KEY_MINUS)
-		if cabin.kind in [Cabin.STAIRS,Cabin.BOARD,Cabin.WALL,Cabin.WINDOW,Cabin.ROOF]: options['调整宽度'] = key.bind(KEY_COMMA)
-		if cabin.kind in [Cabin.BOARD,Cabin.ROOF,Cabin.WINDOW]: options['调整高度' if cabin.kind == Cabin.WINDOW else '调整长度'] = key.bind(KEY_PERIOD)
-		if cabin.kind == Cabin.WINDOW:
-			options['抬高窗台'] = key.bind(KEY_BRACKETRIGHT)
-			options['降低窗台'] = key.bind(KEY_BRACKETLEFT)
-		options['关闭连铺' if cabin.repeat else '开启连铺'] = key.bind(KEY_G)
-		options['上一层'] = key.bind(KEY_PAGEUP)
-		options['下一层'] = key.bind(KEY_PAGEDOWN)
-		options['拆除'] = key.bind(KEY_X)
-		options['撤销'] = key.bind(KEY_Z)
-		options['重做'] = key.bind(KEY_Y)
-		options['放弃本轮改建'] = key.bind(KEY_ESCAPE)
-	else:
-		if not mystery:
-			options['随身背包'] = key.bind(KEY_I)
-			options['开始建造'] = key.bind(KEY_B)
-			options['切换种子'] = key.bind(KEY_C)
-		else:
-			options['日历与手册'] = key.bind(KEY_J)
-			options['等待下一时段'] = key.bind(KEY_T)
-		options['人物造型'] = key.bind(KEY_P)
-		options['动物造型'] = key.bind(KEY_O)
-		options['切换试玩'] = key.bind(KEY_TAB)
-	commands.open(options)
+func pad_button(button: int):
+	controls.resolve(self)
+	if button in controls.buttons: dispatch(controls.buttons[button])
 
 func key(code: int):
+	if atlas.visible:
+		atlas.key(code)
+		return
 	if commands.visible:
 		commands.key(code)
 		return
-	if dresser.visible:
-		if code == KEY_ESCAPE or code == (KEY_O if dresser == animal_editor else KEY_P): dresser.hide()
+	controls_dirty = true
+	if styling:
+		if code == KEY_ESCAPE or code == development.editor_key: dresser.hide()
+		else: dresser.navigate(code)
 		return
-	if code == KEY_V and not pending.is_valid():
-		open_actions()
-		return
-	if code in [KEY_P,KEY_O] and not pack.visible and not pending.is_valid():
-		dresser = animal_editor if code == KEY_O else people_editor
-		dresser.gamepad = pad.active
-		dresser.open(animals if code == KEY_O else recipes)
-		return
-	if code == KEY_TAB:
-		if cabin.editing: build(KEY_ESCAPE)
-		load_area(not mystery)
-		return
-	if pack.visible:
-		pack.key(code)
-		return
-	if pending.is_valid():
+	if pending.is_valid() and code != KEY_TAB:
 		if code == KEY_ESCAPE:
+			sounds.play('cancel')
 			action = ''
 			pending = Callable()
 		return
+	controls.resolve(self)
+	dispatch(code)
+
+func dispatch(code: int):
+	controls_dirty = true
+	if code == KEY_V:
+		commands.open(controls,key)
+		return
+	if pack.visible:
+		if pack.moving >= 0 and code not in controls.titles and code not in [KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT,KEY_I] and not (code >= KEY_1 and code <= KEY_8): return
+		match code:
+			Interaction.SORT: pack.sort_slots()
+			Interaction.REFILL: pack.refill_seeds()
+			Interaction.SALE: pack.confirm_sale()
+			Interaction.TRANSFER: pack.move_amount()
+			_: pack.key(code)
+		return
+	if development and development.dispatch(self,code): return
+	if code == KEY_TAB:
+		if cabin.editing: build(KEY_ESCAPE)
+		load_area(not mystery)
+		sounds.play('page')
+		return
 	if code in [KEY_Q,KEY_E]:
 		quarter = posmod(quarter + (1 if code == KEY_E else -1),4)
+		sounds.play('tick')
 		return
+	if code == KEY_M and code in controls.titles:
+		atlas.open()
+		return
+	if code in [KEY_F,KEY_SPACE,KEY_ESCAPE]: minimap.stop()
 	if mystery:
-		if code == KEY_F and not story.text: begin('interact',player)
+		if code not in controls.titles: return
+		if code == KEY_F and not story.text:
+			begin('interact',player)
+			sounds.play('piano' if story.target(player) == '钢琴' else 'talk')
+		elif code in [KEY_J,KEY_T]: sounds.play('page')
+		elif code == KEY_F: sounds.play('tick')
+		else: sounds.play('select')
 		story.key(code,player)
+		if code != KEY_J: minimap.refresh()
 		return
 	if code in [KEY_W,KEY_A,KEY_S,KEY_D]: return
 	remaining = 2.2
+	if cabin.demolishing and (code == KEY_I or (code >= KEY_1 and code <= KEY_8)): return
 	if code == KEY_I:
 		pack.show_pack(bag,cabin.editing)
+		sounds.play('cloth')
+		if controls.reason:
+			pack.cursor = bag.slots.find(controls.tool)
+			pack.refresh()
 	elif code >= KEY_1 and code <= KEY_8:
 		notice = bag.equip(code-KEY_1)
-		selection_changed()
-	elif code in [KEY_F,KEY_SPACE]: notice = interaction(true)
-	elif cabin.editing or code == KEY_B: notice = build(code)
-	elif code == KEY_C: notice = farm.key(code,player)
+		if bag.slots[code-KEY_1] < 0: sounds.play('error')
+		else: selection_changed()
+	elif code in [KEY_F,KEY_SPACE]: notice = interaction()
+	elif cabin.editing or code == KEY_B or (code == KEY_X and code in controls.titles): notice = build(code)
+	elif code == KEY_C:
+		notice = farm.key(code,player)
+		sounds.play('select')
 	else: remaining = 0
 
-func can_walk(p: Vector2) -> bool:
+const STREET_BOUNDS = Rect2(-7.6,-2.58,15.2,6.95)
+const PIANO_BOUNDS = Rect2(1.94,-2.75,2.12,1.25)
+const FARM_BOUNDS = Rect2(-7.55,-5.5,15.1,10.65)
+
+func passable(p: Vector2,from: Vector2,walker: Cabin) -> bool:
 	if mystery:
-		if not Rect2(-7.6,-2.58,15.2,6.95).has_point(p): return false
-		if Rect2(1.94,-2.75,2.12,1.25).has_point(p): return false
+		if not STREET_BOUNDS.has_point(p) or PIANO_BOUNDS.has_point(p): return false
 		for npc in [story.nao(),Street.GEN,Street.AKI]:
-			if p.distance_to(npc)<.47 and p.distance_to(npc)<=player.distance_to(npc): return false
+			if p.distance_to(npc)<.47 and p.distance_to(npc)<=from.distance_to(npc): return false
 		return true
-	if not Rect2(-7.55,-5.5,15.1,10.65).has_point(p): return false
+	if not FARM_BOUNDS.has_point(p): return false
 	var mirrored = Vector2(absf(p.x),p.y)
 	if mirrored.distance_to(Vector2(1.3,-5.75)) < .37: return false
-	return not cabin.blocked(p) and not farm.blocked(p)
+	return not walker.blocked(p) and not farm.blocked(p)
 
 func walk(input: Vector2, delta: float, running = false):
 	var start = player
@@ -458,18 +523,22 @@ func walk(input: Vector2, delta: float, running = false):
 	var parts = maxi(1,ceili(motion.length()/.08))
 	for i in parts:
 		var next = player + Vector2(motion.x/parts,0)
-		if next != player and can_walk(next):
+		if next != player and passable(next,player,cabin):
 			player = next
 			if not mystery: cabin.step_to(player)
 		next = player + Vector2(0,motion.y/parts)
-		if next != player and can_walk(next):
+		if next != player and passable(next,player,cabin):
 			player = next
 			if not mystery: cabin.step_to(player)
 	face(input)
 	var distance = player.distance_to(start)
 	if distance > 0:
 		gait = 'run' if running else 'walk'
-		stride = fposmod(stride+distance/(2.35 if running else 1.85),1.0)
+		var next_stride = stride+distance/(2.35 if running else 1.85)
+		# The planted leg takes weight one frame after each half-stride starts.
+		if floori(next_stride*2-.25) != floori(stride*2-.25):
+			sounds.play(footing(),-2.0 if running else -5.0,1.07 if running else 1.0)
+		stride = fposmod(next_stride,1.0)
 
 func _process(delta: float):
 	elapsed += delta
@@ -481,22 +550,30 @@ func _process(delta: float):
 			action = ''
 			if pending.is_valid():
 				notice = pending.call()
+				controls_dirty = true
 				pending = Callable()
 				remaining = 2.2
-	elif not commands.visible and not dresser.visible and not pack.visible and not (story.text != '' if mystery else cabin.editing):
+	elif not atlas.visible and not commands.visible and not styling and not pack.visible and not (story.text != '' if mystery else cabin.editing):
 		var input = Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
 		if not input: input = pad.stick
-		if input: walk(input,delta,pad.running or Input.is_key_pressed(KEY_SHIFT))
+		if input:
+			if minimap.route or minimap.status: minimap.stop()
+			walk(input,delta,pad.running or Input.is_key_pressed(KEY_SHIFT))
+		elif minimap.route: minimap.advance(delta)
 	if not gait: stride = 0.0
 	pose(0,artists[0].frame(facing,int(progress*4) if action else int(stride*8),action if action else gait))
 	var ground = .07
-	if mystery and absf(player.x)<4 and player.y>3.025: ground = .24
+	if mystery and Scenery.BOARDWALK.has_point(player): ground = Cabin.DECK
 	troupe.tick(delta,quarter)
 	if not mystery:
 		minutes += delta/6.0
-		if farm.tick(delta,player): field_layer = redraw(farm,field_layer)
+		if farm.tick(delta,player):
+			controls_dirty = true
+			field_layer = redraw(farm,field_layer)
 		if cabin.update_view(player): house_layer = redraw(cabin,house_layer)
-		if supplies.tick(delta): supply_layer = redraw(supplies,supply_layer)
+		if supplies.tick(delta):
+			controls_dirty = true
+			supply_layer = redraw(supplies,supply_layer)
 		ground = cabin.ground
 	actors[0].position = Vector3(player.x,ground,player.y)
 	feet[0] = Vector3(player.x,ground,player.y)
@@ -524,7 +601,7 @@ func update_camera(delta: float):
 	focus = focus.lerp(focus_lag,follow)
 	turn_lag = lerp_angle(turn_lag,quarter*PI/2,follow)
 	angle = lerp_angle(angle,turn_lag,follow)
-	var distance = SPAN / (2.0 * tan(deg_to_rad(camera.fov)*.5))
+	var distance = CAMERA_DISTANCE
 	camera.rotation = Vector3(-deg_to_rad(PITCH),angle,0)
 	camera.position = focus + camera.basis.z*distance
 	# Compensate for foreshortening without tipping heads through nearby geometry.
@@ -532,8 +609,6 @@ func update_camera(delta: float):
 	upright.y /= camera.basis.y.y
 	for actor in actors: actor.basis = upright
 	for animal in troupe.sprites: animal.basis = upright
-	camera.environment.fog_depth_begin = distance+1.8
-	camera.environment.fog_depth_end = distance+16.0
 	grade.set_shader_parameter('editing',editing)
 	if mystery:
 		var points = [story.nao(),Street.GEN,Street.AKI]
@@ -553,7 +628,7 @@ func update_sightlines(delta: float, editing: bool, lens: float):
 		var center = actor.position + actor.basis.y * actor.offset.y * actor.pixel_size
 		targets[i] = sight_target(center,actor.offset.y*actor.pixel_size,focal_px)
 	if editing:
-		var bounds = cabin.preview().bounds()
+		var bounds = cabin.focus_bounds()
 		var c = bounds.get_center()
 		targets[count] = sight_target(Vector3(c.x,Cabin.DECK+cabin.level*Cabin.RISE,c.y),bounds.size.length()*.64,focal_px)
 		count += 1
@@ -590,6 +665,8 @@ func update_sightlines(delta: float, editing: bool, lens: float):
 			tree.modulate.a = lerpf(tree.modulate.a,opacity,blend)
 	for sign in world.signs: fade_detail(sign,count,blend)
 	for halo in world.halos: fade_detail(halo,count,blend)
+	if not mystery:
+		for halo in house_layer.halos: fade_detail(halo,count,blend)
 
 func fade_detail(detail, count: int, blend: float):
 	var pos = camera.unproject_position(detail.position)
@@ -610,46 +687,40 @@ func sight_target(center: Vector3, radius: float, focal_px: float) -> Vector4:
 func _light_at(now: int):
 	if light_minute == now: return
 	light_minute = now
-	var from_noon := absf(now-720.0)
-	var gold := smoothstep(120,310,from_noon)
-	var dusk := smoothstep(290,375,from_noon)
-	sun.rotation_degrees.x = lerpf(-54,-24,gold)
-	sun.light_color = Color('fff2d6').lerp(Color('ffb573'),gold)
-	sun.light_energy = lerpf(.96,1.32,gold)*(1.0-.92*dusk)
-	sun.shadow_opacity = .94-.52*dusk
-	camera.environment.ambient_light_energy = .48-.11*dusk
-	camera.environment.fog_light_color = Color('ffe6c2').lerp(Color('ffbd91'),gold).lerp(Color('8074a4'),dusk)
-	grade.set_shader_parameter('dusk',dusk)
-	world.sight.set_shader_parameter('dusk',dusk)
-	for lamp in world.lamps: lamp.light_energy = .35+3.1*dusk
-	var tint := Color.WHITE.lerp(Color('8489bb'),dusk)
-	for tree in world.grove:
-		tint.a = tree.modulate.a
-		tree.modulate = tint
+	Daylight.apply(self,now)
 
 func update_hud():
 	var now = Street.STOPS[story.slot] if mystery else int(minutes)%1440
 	var day = 7+story.day if mystery else floori(minutes/1440)
 	var date = Time.get_date_dict_from_unix_time(date_origin + 86400*day)
-	_light_at(now)
-	hotbar.visible = not mystery and not pack.visible and not dresser.visible
+	var preview = development.preview() if development else null
+	_light_at(preview.minute if preview else now)
+	hotbar.visible = not mystery and not cabin.demolishing and not pack.visible and not styling and not commands.visible
 	if hotbar.visible: hotbar.sync()
 	hud.message.position.y = 534
-	hud.clock.text = '%d.%02d.%02d   %02d:%02d   /   %s   %s' % [date.year,date.month,date.day,now/60,now%60,'静时' if mystery else '流时',COMPASS[quarter]]
+	if preview:
+		hud.clock.text = '预览 %02d:%02d %s  ·  K/L 切换  0 恢复' % [preview.minute/60,preview.minute%60,preview.name]
+	else:
+		hud.clock.text = '%d.%02d.%02d   %02d:%02d   /   %s   %s' % [date.year,date.month,date.day,now/60,now%60,'静时' if mystery else '流时',COMPASS[quarter]]
 	hud.book.visible = mystery and story.calendar
-	var hint = ''
+	var modal = pack.visible or commands.visible or styling or atlas.visible
+	minimap.sync(modal)
+	if controls_dirty or controls_position != player or pack.visible != controls_in_pack:
+		controls_position = player
+		controls_in_pack = pack.visible
+		controls.resolve(self)
+		controls_dirty = false
+		if pack.visible and pack.guide != controls.support:
+			pack.guide = controls.support
+			pack.queue_redraw()
+		if commands.visible: commands.open(controls,key)
 	var info = ''
-	var modal = pack.visible or commands.visible or dresser.visible
 	if mystery:
 		hud.mission.text = story.objective()
 		if story.calendar: hud.book.text = story.agenda()
-		if not modal:
-			info = story.text
-			hint = story.hint(player,pad.active)
+		if not modal: info = story.text
 	else:
 		hud.mission.text = cabin.status if cabin.editing else farm.status()
-		if not modal:
-			if not pending.is_valid(): hint = interaction(false)
-			if remaining > 0: info = notice
-	hud.prompt(hint)
+		if not modal and remaining > 0: info = notice
+	hud.prompt(controls,modal,pending.is_valid())
 	hud.center_text(hud.message,info)

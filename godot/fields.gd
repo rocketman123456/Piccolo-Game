@@ -2,6 +2,7 @@ extends RefCounted
 
 const COLS := 6
 const ROWS := 5
+const BEDS := Rect2(1,-2,COLS,ROWS)
 const SALE := COLS * ROWS
 const STORAGE := SALE+1
 const CHESTS := [Vector2(6.5,-2.8),Vector2(4.5,-2.8)]
@@ -134,7 +135,8 @@ func blocked(p: Vector2) -> bool:
 	return false
 
 func draw(art) -> void:
-	art.box(4, 0.011, 0.5, 6.04, 0.022, 5.04, "80523d")
+	var center = BEDS.get_center()
+	art.box(center.x, 0.011, center.y, COLS+.04, 0.022, ROWS+.04, "80523d")
 	for i in range(SALE):
 		var x := 1.5 + i % COLS
 		var z := -1.5 + floori(float(i) / COLS)

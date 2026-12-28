@@ -4,6 +4,9 @@ var title: Label
 var clock: Label
 var mission: Label
 var action: Label
+var support: Label
+var basics: Label
+var more = Button.new()
 var book: Label
 var message: Label
 var names: Array[Label] = []
@@ -41,16 +44,30 @@ func _ready():
 	for i in 3: names.append(panel(Vector2.ZERO,68,16,true,i==0))
 	action = panel(Vector2.ZERO,0,20,true,true)
 	action.hide()
+	support = panel(Vector2.ZERO,0,16)
+	basics = panel(Vector2.ZERO,0,16)
+	more.position = Vector2(28,651)
+	more.size = Vector2(190,42)
+	more.focus_mode = Control.FOCUS_NONE
+	more.add_theme_font_size_override('font_size',18)
+	add_child(more)
 	message = panel(Vector2(0,534),0,22,true)
 	book = panel(Vector2(927,92),325,19)
 
-func prompt(text: String):
-	if action.text == text: return
-	action.text = text
-	action.visible = not text.is_empty()
-	if action.visible:
-		action.reset_size()
-		action.position = Vector2(1252,688)-action.size
+func prompt(context,modal: bool,busy: bool):
+	more.visible = not modal and not busy
+	_set_hint(basics,context.basics,modal)
+	_set_hint(support,context.support,modal)
+	_set_hint(action,context.primary,modal)
+	basics.position = Vector2(28,643-basics.size.y)
+	support.position = Vector2(1252,693)-support.size
+	action.position = Vector2(1252,support.position.y-7)-action.size
+
+func _set_hint(label: Label,text: String,modal: bool):
+	label.visible = not modal and not text.is_empty()
+	if modal or label.text == text: return
+	label.text = text
+	label.reset_size()
 
 func center_text(label: Label, text: String):
 	if label.text == text and label.visible == (text != ''): return

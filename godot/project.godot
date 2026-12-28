@@ -6,6 +6,9 @@ config/version="0.0.1"
 run/main_scene="res://town.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
 
+[development]
+tools/enabled=true
+
 [display]
 window/size/viewport_width=1280
 window/size/viewport_height=720

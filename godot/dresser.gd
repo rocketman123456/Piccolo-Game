@@ -10,6 +10,7 @@ var catalog = Looks
 var category = '人物'
 var spacing = 37
 var pause_button: Button
+var sounds
 const DIRECTIONS = ['正面','右侧','背面','左侧']
 const ACTIONS = ['','walk','run','hoe','sow','water','harvest','hammer','gather','interact']
 const MOTIONS = ['站立','行走','跑步','锄地','播种','浇水','收获','敲打','采集','互动']
@@ -95,7 +96,7 @@ func _ready():
 		b.toggle_mode = true
 		motions.append(b)
 	if catalog == Animals:
-		pause_button = _button('暂停',346,547,88,38,_sync_timer)
+		pause_button = _button('暂停',346,547,88,38,_pause)
 		pause_button.toggle_mode = true
 		_button('下一帧',436,547,88,38,_step)
 	timer.timeout.connect(_advance)
@@ -145,6 +146,7 @@ func _add_row(field: String, y: int):
 		choices[field].append(b)
 
 func navigate(code: int):
+	var previous = rows[row][column]
 	match code:
 		KEY_UP,KEY_DOWN:
 			row = posmod(row+(-1 if code == KEY_UP else 1),rows.size())
@@ -155,6 +157,7 @@ func navigate(code: int):
 			if selected == pause_button: selected.button_pressed = not selected.button_pressed
 			selected.pressed.emit()
 	var button = rows[row][column]
+	if button != previous: sounds.play('tick')
 	cursor_frame.position = button.position-Vector2(3,3)
 	cursor_frame.size = button.size+Vector2(6,6)
 
@@ -172,8 +175,14 @@ func open(recipes: Array):
 		column = 0
 		navigate(0)
 	show()
+	sounds.play('open')
+	hidden.connect(_cancel,CONNECT_ONE_SHOT)
+
+func _cancel():
+	sounds.play('cancel')
 
 func _select(index: int):
+	if person != index: sounds.play('page')
 	person = index
 	for i in people.size(): people[i].set_pressed_no_signal(i == person)
 	for field in choices:
@@ -187,35 +196,51 @@ func _select(index: int):
 	queue_redraw()
 
 func _choose(field: String, index: int):
+	if drafts[person][field] != index: sounds.play('cloth')
 	drafts[person][field] = index
 	_select(person)
 
 func _shuffle():
+	var changed = false
 	for field in catalog.FIELDS:
-		drafts[person][field] = randi_range(0,catalog.FIELDS[field].size()-1)
+		var value = randi_range(0,catalog.FIELDS[field].size()-1)
+		if drafts[person][field] != value: changed = true
+		drafts[person][field] = value
+	if changed: sounds.play('cloth')
 	_select(person)
 
 func _reset():
+	if drafts[person] == original[person]: return
+	sounds.play('cancel')
 	drafts[person] = original[person].duplicate(true)
 	_select(person)
 
 func _apply():
+	hidden.disconnect(_cancel)
+	sounds.play('select')
 	applied.emit(drafts)
 	hide()
 
 func _rotate(delta: int):
+	sounds.play('tick')
 	direction = posmod(direction+delta,DIRECTIONS.size())
 	_show_frame()
 	queue_redraw()
 
 func _play(index: int):
+	if motion != index: sounds.play('select')
 	motion = index
 	phase = 0
 	for i in motions.size(): motions[i].set_pressed_no_signal(i == motion)
 	_show_frame()
 	_sync_timer()
 
+func _pause():
+	sounds.play('select')
+	_sync_timer()
+
 func _step():
+	sounds.play('tick')
 	pause_button.button_pressed = true
 	_sync_timer()
 	_advance()
@@ -266,5 +291,4 @@ func _draw():
 			_text(1098,y,catalog.FIELDS[field][drafts[person][field]],16,MINT)
 		y += spacing
 	draw_line(Vector2(76,606),Vector2(1206,606),GOLD)
-	cursor_frame.visible = gamepad
-	_text(566,652,'方向键选择    A 确认    B 返回' if gamepad else '切换'+category+'会保留本次修改',16,MINT)
+	_text(548,652,'方向键选择   A 确认   B 返回' if gamepad else '方向键选择   Enter 确认   Esc 返回',16,MINT)

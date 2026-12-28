@@ -1,11 +1,22 @@
 extends 'res://art.gd'
 
 const Orchard = preload('res://orchard.gd')
+const Blueprint = preload('res://blueprints.gd')
 var rng = RandomNumberGenerator.new()
 static var trees: Array[Texture2D] = []
 var grove: Array[Sprite3D] = []
-var lamps: Array[OmniLight3D] = []
 var sun_yaw: float
+var tree_shadows: Array[MeshInstance3D] = []
+var paths: Array[Rect2] = []
+const PAVING = Rect2(-.78,-7.2125,1.56,14*.46+.425)
+const BOARDWALK = Rect2(-4,3.025,8,1.75)
+
+func surface(p: Vector2,street: bool) -> String:
+	if street: return 'wood' if BOARDWALK.has_point(p) else 'stone'
+	if PAVING.has_point(p): return 'stone'
+	for strip in paths:
+		if strip.has_point(p): return 'dirt'
+	return 'grass'
 
 func setup(street: bool):
 	rng.seed = 199604
@@ -15,10 +26,13 @@ func setup(street: bool):
 			var texture = orchard.paint(i>=4,71+i)
 			trees.append(texture)
 	box(0,-.16,0,60,.29,60,'83994e')
+	var grasses = ['91a550','9cac56','78974d','73934b']
 	for i in 3800:
 		var x = rng.randf_range(-17,17)
 		var z = rng.randf_range(-17,17)
-		box(x,-.012,z,rng.randf_range(.14,1.1),.009,rng.randf_range(.12,.65),pick(['91a550','9cac56','78974d','73934b']))
+		var w = rng.randf_range(.14,1.1)
+		var d = rng.randf_range(.12,.65)
+		patch(x,-.012,z,w,d,grasses)
 	for i in 1200:
 		var x = rng.randf_range(-14,14)
 		var z = rng.randf_range(-14,14)
@@ -39,11 +53,12 @@ func setup(street: bool):
 	if street: shopping_lane()
 	else: kitayama()
 	finish()
+	var petals = ['ffccd2','eaa0a3','ffecd4']
 	for i in 360:
 		var x = rng.randf_range(-9,9)
 		var z = rng.randf_range(-5,7)
 		if not street and absf(x)>1 and z<5.1: continue
-		box(x,.039,z,.065,.009,.045,pick(['ffccd2','eaa0a3','ffecd4']))
+		patch(x,.039,z,.065,.045,petals)
 	finish()
 
 func pick(a: Array): return a[rng.randi_range(0,a.size()-1)]
@@ -56,64 +71,49 @@ func tree(x: float,z: float,h: float,pink: bool):
 	s.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
 	s.flip_h = rng.randf()<.5
 	grove.append(s)
-	caster(s,sun_yaw).position = Vector3(x,0,z)
+	var shadow = caster(s,sun_yaw)
+	shadow.position = Vector3(x,0,z)
+	tree_shadows.append(shadow)
+
+# Overlapping marks of different colors need distinct top faces. Keep the base buried.
+func patch(x,y,z,w,d,palette):
+	var tone = rng.randi_range(0,palette.size()-1)
+	var lift = tone*.001
+	box(x,y+lift,z,w,.009+2*lift,d,palette[tone])
 
 func path(x,z,w,d,stone=false):
+	paths.append(Rect2(x-w*.5,z-d*.5,w,d))
 	box(x,0,z,w,.02,d,'af9677' if stone else 'caa267')
+	var tones = ['d1b386','bea074','c7aa85'] if stone else ['dbb672','e7bf7d','b9905e']
 	for i in int(w*d*3):
-		box(x+rng.randf_range(-w,w)*.5,.012,z+rng.randf_range(-d,d)*.5,rng.randf_range(.04,.4),.01,.09,pick(['d1b386','bea074','c7aa85'] if stone else ['dbb672','e7bf7d','b9905e']))
+		patch(x+rng.randf_range(-w,w)*.5,.012,z+rng.randf_range(-d,d)*.5,rng.randf_range(.04,.4),.09,tones)
 
 func lantern(x,z):
-	box(x,1,z,.09,2,.09,'553636')
-	box(x,1.92,z,.12,.08,.55,'442637')
-	for i in 7:
-		var w = .31 if i in [1,2,3,4,5] else .22
-		box(x,1.47+i*.064,z+.2,w,.063,w,'ffac4b00' if i%2 else 'e9603500')
-	box(x,1.43,z+.2,.17,.09,.17,'542638')
-	glow(x,1.63,z+.38,'ffac42',1.05)
-	lamps.append(get_child(-1))
-
-func roof(x,z,w,y):
-	for i in 10:
-		var depth = 4.6-i*.44
-		box(x,y+i*.108,z,w-i*.065,.14,depth,'324054')
-		for side in [-1,1]:
-			box(x,y+.055+i*.108,z+side*depth*.5,w-i*.065,.048,.068,'586678')
-	for i in int(w*4)-3:
-		for j in 10:
-			box(x-w*.5+.5+i*.25,y+.08+j*.108,z+2.21-j*.22,.05,.04,.22,'697585')
-	box(x,y+1.13,z,w-.35,.21,.24,'364154')
+	var post = Blueprint.new()
+	post.pave(post.BOARD,2,2,2)
+	post.put(post.LANTERN,0,0,1)
+	post.install(self,Vector2(x-.25,z-.25))
 
 func kitayama():
 	path(0,0,1.9,19)
 	path(4.75,4.25,7.5,1.6)
 	path(4,-3,6,1.4)
 	for i in 15:
-		box(0,.022,-7+i*.46,1.56,.03,.425,pick(['aaa091','c2ad92','b5a087']))
-	for i in 4: box(0,i*.13,-6.1-i*.36,5,.24,.4,'847c79')
-	box(0,1.52,-8.8,5,2.4,3.4,'793c31')
-	for i in 28: box(-2.36+i*.175,1.62,-7.09,.065,1.94,.1,'402c32')
-	for x in [-2.4,-1,1,2.4]: box(x,1.53,-7,.2,2.34,.24,'bd5430')
-	roof(0,-8.65,6.5,2.86)
-	var gate = -5.75
-	for x in [-1.3,1.3]:
-		box(x,1.46,gate,.23,2.94,.23,'b84328')
-		box(x,.26,gate,.33,.53,.33,'3f3940')
-		lantern(x,gate+.1)
-	box(0,2.27,gate,3.75,.14,.17,'c04c2e')
-	box(0,2.86,gate,4,.23,.33,'ce5432')
-	box(0,3.04,gate,4.31,.14,.45,'3d3540')
-	box(0,2.56,gate+.16,.48,.74,.07,'57402c')
-	sign_text('北\n山',Vector3(0,2.56,gate+.21),.2)
+		box(0,.022,PAVING.position.y+.2125+i*.46,PAVING.size.x,.03,.425,pick(['aaa091','c2ad92','b5a087']))
+	var shrine = Blueprint.new()
+	shrine.hall('',2,1,2,1)
+	shrine.install(self,Vector2(-2.5,-10.5))
+	var entrance = Blueprint.new()
+	entrance.gate()
+	entrance.install(self,Vector2(-2,-6.5))
 	tree(-6.75,-7.65,5.5,false)
 	tree(-3.25,-6.35,4.8,true)
 	tree(3.4,-6.65,5.1,true)
 	tree(6.85,-7.85,5.4,false)
-	for i in 8:
-		var x = 1.6+i
-		box(x,.37,5.5,.11,.8,.11,'785742')
-		box(x,.49,5.5,1,.11,.09,'966442')
-		box(x,.25,5.5,1,.09,.09,'ad7b50')
+	for x in [1,5]:
+		var fence = Blueprint.new()
+		fence.railing(1)
+		fence.install(self,Vector2(x,5.375))
 	for i in 14:
 		wildflowers(-7.85,rng.randf_range(-5.3,5.3))
 	for side in [-1,1]:
@@ -155,20 +155,20 @@ func shopping_lane():
 			box(i*.62-9.6+(j%2)*.31,.023,j*.51-1.2,.6,.02,.49,pick(['b89b86','bf9f86','ccae93','c3a28a']))
 	finish()
 	for i in 4:
-		var x = -7.5+5*i
-		shop(x,['茶  房','鳴 坂 レ コ ー ド','氷  み ず き','川  口  屋'][i],['6a794b','aa3936','367678','996236'][i])
+		var shop = Blueprint.new()
+		shop.hall(['茶  房','鳴坂レコード','氷 みずき','川 口 屋'][i],i+1,[0,1,2,0][i],[0,2,0,1][i],2)
+		shop.install(self,Vector2(-10+5*i,-7.25))
 	finish()
-	for x in [-5.4,.08,5.4]: lantern(x,-2.8)
-	for i in 16:
-		box(-3.8+i*.49,.12,3.9,.475,.22,1.75,pick(['88513b','a26642','985f42']))
-	for i in 9:
-		box(-4+i,.59,4.68,.09,1,.09,'66393a')
-	box(0,.94,4.68,8,.1,.13,'813d32')
+	for x in [-5.4,.08,5.4]: lantern(x,-2.92)
+	for x in [-4,0]:
+		var deck = Blueprint.new()
+		deck.railing(roundi(BOARDWALK.size.y/deck.CELL))
+		deck.install(self,Vector2(x,BOARDWALK.position.y))
 	path(0,5.8,24,2.1)
 	for i in 150:
 		box(rng.randf_range(-11,11),.03,rng.randf_range(5,7),.3,.04,.06,'9bc7af')
 	for x in [-6,6]: tree(x,6,4.2,true)
-	for x in [-4,4]: lantern(x,4.6)
+	for x in [-4.25,4.25]: lantern(x,4.6)
 	box(5.5,1,2.6,.076,2,.08,'443941')
 	box(5.5,1.9,2.6,.75,.68,.11,'ad4130')
 	sign_text('北山行',Vector3(5.5,1.92,2.67),.18)
@@ -180,24 +180,3 @@ func shopping_lane():
 		if i%7 not in [2,6]: box(2.28+i*.068,.905,-1.92,.036,.045,.15,'251f2f')
 	for x in [2.22,3.78]: box(x,.4,-1.8,.11,.8,.1,'432b34')
 
-func shop(x,title,tint):
-	box(x,1.92,-5.65,4.95,3.85,4,'dcab78')
-	for j in 2:
-		var y = 1.15+j*1.95
-		box(x,y,-3.61,4.48,1.38,.1,'563238')
-		for i in 16:
-			box(x-2.06+i*.275,y,-3.54,.24,1.2,.08,pick(['ffc06638','ffe19038','f2954b38'] if j==0 else ['736171','585265','a77e70']))
-		for k in [-1,0,1]: box(x,y+k*.57,-3.47,4.54,.06,.08,'653537')
-	for p in [-2.34,-.72,.72,2.34]: box(x+p,1.95,-3.46,.13,3.9,.17,'683636')
-	for i in 6:
-		box(x,2.43-i*.065,-3.55+i*.145,4.76,.1,.2,tint)
-	for i in 10:
-		box(x-2.12+i*.47,1.9,-2.81,.445,.45,.06,tint)
-		box(x-2.12+i*.47,1.76,-2.77,.45,.044,.035,'ffd692')
-	box(x,2.66,-3.13,3.4,.67,.18,'522e31')
-	sign_text(title,Vector3(x,2.66,-3.02),.31)
-	roof(x,-5.45,5,3.98)
-	for side in [-1,1]:
-		var bx = x+side*1.92
-		box(bx,.24,-3,.52,.5,.52,'975239')
-		for k in 9: box(bx+rng.randf_range(-.2,.2),rng.randf_range(.54,.85),-3+rng.randf_range(-.2,.2),.16,.25,.16,pick(['477342','91aa4d','ef8164']))
