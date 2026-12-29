@@ -1,0 +1,64 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://data/recipes/town_book.gd" id="1"]
+[ext_resource type="Script" path="res://data/recipes/town_recipe.gd" id="2"]
+
+[sub_resource type="Resource" id="town_recipe_0"]
+script = ExtResource("2")
+resource_name = "木槌 · 木材"
+ingredients = Dictionary[int, int]({8: 3})
+product = 6
+amount = 1
+level = 0
+
+[sub_resource type="Resource" id="town_recipe_1"]
+script = ExtResource("2")
+resource_name = "手斧 · 木材、石材"
+ingredients = Dictionary[int, int]({8: 2, 9: 2})
+product = 4
+amount = 1
+level = 0
+
+[sub_resource type="Resource" id="town_recipe_2"]
+script = ExtResource("2")
+resource_name = "铁镐 · 木材、石材"
+ingredients = Dictionary[int, int]({8: 2, 9: 3})
+product = 5
+amount = 1
+level = 0
+
+[sub_resource type="Resource" id="town_recipe_3"]
+script = ExtResource("2")
+resource_name = "采收篮 · 木材"
+ingredients = Dictionary[int, int]({8: 3})
+product = 7
+amount = 1
+level = 0
+
+[sub_resource type="Resource" id="town_recipe_4"]
+script = ExtResource("2")
+resource_name = "锄头 · 木板、石材"
+ingredients = Dictionary[int, int]({58: 2, 9: 2})
+product = 0
+amount = 1
+level = 1
+
+[sub_resource type="Resource" id="town_recipe_5"]
+script = ExtResource("2")
+resource_name = "水壶 · 石砖、玻璃"
+ingredients = Dictionary[int, int]({59: 2, 10: 1})
+product = 1
+amount = 1
+level = 2
+
+[sub_resource type="Resource" id="town_recipe_6"]
+script = ExtResource("2")
+resource_name = "工作服 · 饲料、干菜"
+ingredients = Dictionary[int, int]({54: 12, 57: 2})
+product = 55
+amount = 1
+level = 3
+
+[resource]
+script = ExtResource("1")
+entries = Array[ExtResource("2")]([SubResource("town_recipe_0"), SubResource("town_recipe_1"), SubResource("town_recipe_2"), SubResource("town_recipe_3"), SubResource("town_recipe_4"), SubResource("town_recipe_5"), SubResource("town_recipe_6")])

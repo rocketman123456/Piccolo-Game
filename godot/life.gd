@@ -5,25 +5,8 @@ const Cabin = preload('res://cabin.gd')
 const Fields = preload('res://fields.gd')
 const Street = preload('res://street.gd')
 const Pasture = preload('res://pasture.gd')
-const SEED_PRICES = [9,14,24,36,65,68,55,70]
-const WORKSHOP = [
-	[{Bag.WOOD:2,Bag.STONE:3},{Bag.GLASS:2}],
-	[{Bag.RADISH:1},{Bag.FEED:5}],
-	[{Bag.CARROT:1},{Bag.FEED:8}],
-	[{Bag.DRIED:1},{Bag.FERTILIZER:4}],
-	[{Bag.PUMPKIN:1},{Bag.FEED:28}]]
-const KITCHEN = [
-	[{Bag.RADISH:1,Bag.CARROT:1},{Bag.MEAL:1}],
-	[{Bag.POTATO:1,Bag.EGG:1},{Bag.MEAL:1}],
-	[{Bag.STRAWBERRY:1,Bag.MILK:1},{Bag.MEAL:1}],
-	[{Bag.EGG:2,Bag.MILK:1},{Bag.MEAL:1}],
-	[{Bag.CABBAGE:1,Bag.DRIED:1},{Bag.MEAL:2}],
-	[{Bag.RADISH:2},{Bag.PICKLES:1}],
-	[{Bag.CUCUMBER:1},{Bag.PICKLES:1}],
-	[{Bag.CABBAGE:1},{Bag.PICKLES:2}]]
-const STOVE_RECIPES = [
-	[{Bag.DRIED:1,Bag.PICKLES:1,Bag.EGG:1},{Bag.MEAL:3}],
-	[{Bag.HONEY:1,Bag.MILK:1,Bag.STRAWBERRY:1},{Bag.MEAL:3}]]
+static var SEED_PRICES = preload('res://data/inventory/index.gd').seed_prices
+var kitchen = preload('res://gameplay/life/kitchen.gd').new()
 const JOBS = [
 	['唱片店的午饭',Bag.MEAL,1,'谢谢！店里放的那张唱片，是三浦借来的。'],
 	['木廊换灯纸',Bag.GLASS,3,'旧分校的梁柱还在，等祭典那天点上灯吧。'],
@@ -32,7 +15,8 @@ const FAIRS = {'春':'北山春祭','夏':'纳凉灯会','秋':'丰收市集','�
 const UPGRADES = [Bag.HOE,Bag.CAN,Bag.RADISH_SEED,Bag.BASKET,Bag.AXE,Bag.PICK]
 
 var pasture = Pasture.new()
-var planner = preload('res://planner.gd').new()
+var crafting = preload('res://gameplay/life/crafting.gd').new()
+var planner = preload('res://gameplay/life/planner.gd').new()
 var visits = [0,0,0]
 var banquet = -1
 var archive_solved = false
@@ -43,10 +27,11 @@ var blossoms := 0
 
 func snapshot() -> Dictionary:
 	return {pasture=pasture.snapshot(),completed=completed.duplicate(),friendship=friendship.duplicate(),last_fair=last_fair,blossoms=blossoms,
-		planner=planner.snapshot(),visits=visits.duplicate(),banquet=banquet,archive_solved=archive_solved}
+		bench=crafting.level,planner=planner.snapshot(),visits=visits.duplicate(),banquet=banquet,archive_solved=archive_solved}
 
 func restore(data: Dictionary):
 	pasture.restore(data.pasture)
+	crafting.level = data.get('bench',0)
 	completed = data.completed.duplicate()
 	friendship.assign(data.friendship)
 	last_fair = data.last_fair
@@ -58,6 +43,7 @@ func restore(data: Dictionary):
 
 func draw(art):
 	pasture.draw(art)
+	crafting.draw(art)
 
 func new_day(town):
 	pasture.dawn(town.today(),town.bag.granary if 'feeder' in town.farm.facilities.built else null)
@@ -159,34 +145,7 @@ func _list(items: Dictionary) -> String:
 	return ' + '.join(result)
 
 func _workbench(town):
-	var options = {'料理 / 腌渍  ·  灶台可调用冰箱':_recipes.bind(town,false),
-		'农场设施  ·  晒制 / 堆肥 / 育苗 / 扩田':town.farm.facilities.menu.bind(town,-1)}
-	for recipe in WORKSHOP:
-		options[_list(recipe[0])+' → '+_list(recipe[1])] = _craft.bind(town.bag,recipe,false)
-	town.menu('工作台  ·  建材可取自储物箱',options,_workbench.bind(town))
-
-func _recipes(town,stove: bool):
-	var options = {}
-	for recipe in (KITCHEN+STOVE_RECIPES if stove else KITCHEN):
-		options[_list(recipe[0])+' → '+_list(recipe[1])] = _craft.bind(town.bag,recipe,stove)
-	town.menu('燃气灶  ·  随身 + 冰箱' if stove else '随身料理  ·  仅使用背包食材',options,_recipes.bind(town,stove))
-
-func _craft(bag,recipe: Array,stove: bool) -> String:
-	var inputs: Dictionary = recipe[0]
-	var outputs: Dictionary = recipe[1]
-	if Bag.GLASS in outputs:
-		var delta = Vector3i(-inputs[Bag.WOOD],-inputs[Bag.STONE],outputs[Bag.GLASS])
-		if not bag.change_stock(delta): return '木石不足或没有空间存放玻璃'
-	else:
-		var costs = {}
-		for id in inputs:
-			costs[id] = mini(bag.carried.available(id),inputs[id])
-			var shortage = inputs[id]-costs[id]
-			if shortage and (not stove or bag.fridge.available(id) < shortage): return '缺少未锁定的'+Bag.NAMES[id]
-		if not bag.trade(costs,outputs): return '背包没有空间存放成品'
-		for id in inputs:
-			if inputs[id] > costs[id]: bag.fridge.remove(id,inputs[id]-costs[id])
-	return '制成 '+_list(outputs)
+	crafting.menu(town)
 
 func _orders(town):
 	var day: int = town.today()
@@ -339,7 +298,7 @@ func interact(town,item) -> String:
 		Cabin.BED: town.menu('床头的北山御守',{'睡到明早六点':town.sleep_night,'保存与读取':town.save_menu})
 		Cabin.CABINET,Cabin.SCREEN: _closet(town,item.kind == Cabin.CABINET)
 		Cabin.FRIDGE: return town.open_chest(bag.fridge)
-		Cabin.STOVE: _recipes(town,true)
+		Cabin.STOVE: kitchen.menu(town)
 		Cabin.SINK: _sink(town)
 		Cabin.DESK: town.menu('写字台',{'今日概览':planner.menu.bind(town),'经营日结':planner.ledger.bind(town),'今日订单':_orders.bind(town),'村民委托':_villagers.bind(town),'分校底片 · 冲洗旧照片':develop.bind(town),'调查手册':town.story.notebook.bind(town)})
 		Cabin.TV:

@@ -1,0 +1,106 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://data/crops/woodland.gd" id="1"]
+[ext_resource type="Script" path="res://data/crops/tree.gd" id="2"]
+
+[sub_resource type="Resource" id="tree_0"]
+script = ExtResource("2")
+resource_name = "杉树"
+id = "杉树"
+product = "树皮"
+seasons = "春夏秋冬"
+seed = "杉树种子"
+
+[sub_resource type="Resource" id="tree_1"]
+script = ExtResource("2")
+resource_name = "松树"
+id = "松树"
+product = "松脂"
+seasons = "春夏秋冬"
+seed = "松树种子"
+
+[sub_resource type="Resource" id="tree_2"]
+script = ExtResource("2")
+resource_name = "樱花树"
+id = "樱花树"
+product = "花瓣"
+seasons = "春"
+seed = "樱花树种子"
+
+[sub_resource type="Resource" id="tree_3"]
+script = ExtResource("2")
+resource_name = "枫树"
+id = "枫树"
+product = "红叶"
+seasons = "秋"
+seed = "枫树种子"
+
+[sub_resource type="Resource" id="tree_4"]
+script = ExtResource("2")
+resource_name = "橡树"
+id = "橡树"
+product = "橡果"
+seasons = "秋"
+seed = "橡树种子"
+
+[sub_resource type="Resource" id="tree_5"]
+script = ExtResource("2")
+resource_name = "白桦树"
+id = "白桦树"
+product = "树皮"
+seasons = "春夏秋冬"
+seed = "白桦种子"
+
+[sub_resource type="Resource" id="tree_6"]
+script = ExtResource("2")
+resource_name = "竹子"
+id = "竹子"
+product = "竹笋"
+seasons = "春"
+seed = "竹笋"
+
+[sub_resource type="Resource" id="tree_7"]
+script = ExtResource("2")
+resource_name = "梅树"
+id = "梅树"
+product = "梅子"
+seasons = "夏"
+seed = "梅树种子"
+
+[sub_resource type="Resource" id="tree_8"]
+script = ExtResource("2")
+resource_name = "柿子树"
+id = "柿子树"
+product = "柿子"
+seasons = "秋"
+seed = "柿树种子"
+
+[sub_resource type="Resource" id="tree_9"]
+script = ExtResource("2")
+resource_name = "栗树"
+id = "栗树"
+product = "栗子"
+seasons = "秋"
+seed = "栗树种子"
+
+[sub_resource type="Resource" id="tree_10"]
+script = ExtResource("2")
+resource_name = "御神木"
+id = "御神木"
+product = "御神木"
+seasons = "春夏秋冬"
+seed = "灵木种子"
+
+[sub_resource type="Resource" id="tree_11"]
+script = ExtResource("2")
+resource_name = "苹果树"
+id = "苹果树"
+product = "苹果"
+seasons = "夏秋"
+seed = "苹果树种子"
+
+[resource]
+script = ExtResource("1")
+undergrowth = Array[String](["牧草", "杂草", "蕨菜", "艾草", "紫苏", "山葵", "香菇", "松茸", "芒草", "藤蔓", "苔藓", "紫阳花", "彼岸花", "萤光草", "野谷穗"])
+blooms = Dictionary[String, String]({"紫阳花": "春夏", "彼岸花": "秋", "萤光草": "春夏秋冬", "紫苏": "夏秋"})
+entries = Array[ExtResource("2")]([SubResource("tree_0"), SubResource("tree_1"), SubResource("tree_2"), SubResource("tree_3"), SubResource("tree_4"), SubResource("tree_5"), SubResource("tree_6"), SubResource("tree_7"), SubResource("tree_8"), SubResource("tree_9"), SubResource("tree_10"), SubResource("tree_11")])

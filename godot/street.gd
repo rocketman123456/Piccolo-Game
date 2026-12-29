@@ -1,21 +1,33 @@
 extends RefCounted
 
-# Street time only advances by waiting. April 13, 1996 is Saturday.
+# Both the main calendar and the independent street walk begin on a Saturday.
 const STOPS = [10*60, 16*60+50, 17*60+30, 18*60+10]
 const PIANO = Vector2(3,-2.1)
-const GEN = Vector2(-6,1.8)
-const AKI = Vector2(6,-1.6)
-const NAMES = ['奈绪','源叔','秋']
-const PLACES = [Vector2(-4,-1.8),Vector2(0,2.4),Vector2(5,1.7),GEN,Vector2(-7,-1.6),Vector2(-2.4,2.45),AKI,Vector2(2.55,2.3),Vector2(-1.1,-1.5)]
-const LABELS = ['唱片店','会所木廊','北山站牌','木廊西侧','茶房','西廊灯下','刨冰店东侧','木廊东侧','唱片店东侧']
-# Saturday, Sunday and school days. Each place belongs to one resident so
-# callbacks can change a shift without blocking someone else's conversation.
-const ROUTES = {
-	'奈绪':[[0,0,1,2],[1,1,0,2],[2,0,0,1]],
-	'源叔':[[4,3,5,4],[3,4,5,3],[5,4,3,5]],
-	'秋':[[7,6,8,7],[8,7,6,8],[6,8,7,6]]}
-const ACTIVITIES = ['替店里理唱片','在木廊听新买的磁带','等北山行的巴士','给灯笼换灯芯','送还茶壶','校对挂灯表','买一杯柠檬冰','沿着木廊折返跑','给跑步计时']
-const CHAT = ['进了几张二手唱片。封套上还有前任主人的名字呢。','耳机分你一边。这里的风刚好。','再晚一班，就赶不上家里的晚饭了。','会所那段木廊，是从山上的旧分校搬来的。','茶房的婆婆借了把大壶，挂灯的人都有热茶喝了。','挂灯得从西头开始，不然暗下来就看不清钉子了。','跑完第二圈，这杯冰就化得正好。','木廊这一头是折返点。再跑一圈就回去。','从这儿跑到木廊，看看今天能不能快一点。']
+const WEST = Rect2(-16,-11.5,32,20.92)
+const Plan = preload('res://estate_plan.gd')
+const Paths = preload('res://estate_paths.gd')
+const ESTATE = Plan.ESTATE
+const DISTRICT = Plan.DISTRICT
+const Yard = preload('res://estate_yard.gd')
+const Parks = preload('res://estate_parks.gd')
+const Honmachi = preload('res://honmachi.gd')
+var neighbors = preload('res://neighbors.gd').new()
+var errands = preload('res://errands.gd').new()
+const CANAL = Rect2(-11,5,22,1.8)
+const BRIDGE = Rect2(-1.4,5,2.8,1.8)
+const SIGHTS = {'西街邮筒':Vector2(-13,-1.8),'东街花摊':Vector2(13,-1.8),'川岸绘马':Vector2(7,8.95)}
+const FIXTURES = [Rect2(-13.45,-2.3,.9,1),Rect2(11.65,-2.38,2.7,1.16),Rect2(5.55,8.48,2.9,.94),
+	Rect2(-4.55,4.38,3.15,.62),Rect2(1.4,4.38,3.15,.62)]
+const TIMETABLE = preload('res://data/story/timetable.tres')
+const QUEST = preload('res://data/story/mystery.tres')
+static var NAMES: Array[String] = []
+static var PLACES: Array[Vector2] = []
+static var LABELS: Array[String] = []
+static var schedules := {}
+static var MEMORIES = QUEST.memories
+static var DETAILS = QUEST.details
+static var LETTER = QUEST.letter
+# Main-story tokens are persisted verbatim in existing notebooks.
 const RUMOR = '坂口只说没等到人'
 const KEY_CLUE = '蓝白绳的钥匙，黄珠缺角'
 const LAMP = '源叔 · 挂灯前在木廊拾珠'
@@ -23,20 +35,17 @@ const RUNNER = '秋 · 三浦在廊尾比了个五'
 const RETURNED = '三浦回家了 · 迟到五分钟？'
 const SPLINTER = '琴盖绒布里嵌着黄色碎片'
 const CORRECTION = '奈绪划掉了「离家」二字'
-const DETAILS = {
-	RUMOR:'转述 · 奈绪听坂口说没等到三浦。「离家」是街坊的猜测。',
-	KEY_CLUE:'亲见 · 刨冰店前，旧钢琴盖下的钥匙。蓝白绳上串着一颗缺角的黄珠。',
-	LAMP:'证词 · 源叔挂灯前捡到黄珠，搁在钢琴上。他没有说看见过三浦。',
-	RUNNER:'证词 · 秋跑第二圈时看见三浦在廊尾系鞋带，比了个五。手势的含义不明。',
-	RETURNED:'电话 · 拓也报平安。三浦说自己只迟了五分钟，和坂口等到天黑的说法对不上。',
-	SPLINTER:'复查 · 碎片正好合上珠子的缺口。它什么时候掉进琴盖，仍不清楚。',
-	CORRECTION:'更正 · 奈绪重新问过坂口。坂口只说人没来，从没说过三浦离家。'}
-const REVISITS = {
-	'源叔':['源叔 · 挂灯表没记拾物时间','源叔 · 已向茶房澄清传闻'],
-	'秋':['秋 · 跑步时没看清钥匙','秋 · 已向跑友澄清传闻']}
-const ANSWERS = {
-	'源叔':['挂灯表只记了点灯的钟点。那颗珠子几时掉的，我可说不准。','我去茶房说清楚了。老板娘说，下回先问问孩子自己。'],
-	'秋':['我跑得快，没看见他带没带钥匙。那块碎片先替他留着吧。','我跟跑友说了，别再传他离家的事。明天还是照常等他。']}
+static var REVISITS = QUEST.revisits
+static var ANSWERS = QUEST.answers
+
+static func _static_init():
+	for stop in TIMETABLE.stops:
+		PLACES.append(stop.position)
+		LABELS.append(stop.label)
+	for schedule in TIMETABLE.schedules:
+		NAMES.append(schedule.resident)
+		schedules[schedule.resident] = schedule
+		assert(schedule.saturday.size() == STOPS.size() and schedule.sunday.size() == STOPS.size() and schedule.school_days.size() == STOPS.size())
 
 var day := 0
 var slot := 1
@@ -50,39 +59,75 @@ var witness := ''
 var reported_day := -1
 
 func snapshot() -> Dictionary:
-	return {day=day,slot=slot,state=state,choice=choice,text=text,clues=clues.duplicate(),calendar=calendar,opening=opening,witness=witness,reported_day=reported_day}
+	return {day=day,slot=slot,state=state,choice=choice,text=text,clues=clues.duplicate(),calendar=calendar,opening=opening,witness=witness,reported_day=reported_day,errands=errands.snapshot()}
 
 func restore(data: Dictionary):
 	day = data.day
+	errands.restore(data.errands)
 	slot = data.slot
 	state = data.state
 	choice = data.choice
 	text = data.text
 	clues.assign(data.clues)
 	calendar = data.calendar
-	# Old saves didn't distinguish the two openings once the search began.
-	opening = data.get('opening','ask' if state == 'ask' else '')
-	witness = data.get('witness','')
-	if not witness:
-		if state == 'lamp' or LAMP in clues: witness = '源叔'
-		elif state == 'runner' or RUNNER in clues: witness = '秋'
-	reported_day = data.get('reported_day',day if state == 'home' else -1)
+	opening = data.opening
+	witness = data.witness
+	reported_day = data.reported_day
 
 func location(who: String,at: int) -> int:
 	if day == reported_day+1 and reported_day >= 0 and at == 1 and who == witness:
-		return 5 if who == '源叔' else 7
-	return ROUTES[who][mini(day%7,2)][at]
+		return schedules[who].rendezvous
+	return schedules[who].location(day,at)
+
+static func blocked(p: Vector2,from: Vector2) -> bool:
+	if p.x < WEST.position.x: return Honmachi.blocked(p)
+	if p.x >= ESTATE.position.x:
+		if Paths.blocked(p): return true
+		var section = Plan.zone(p)
+		var offset: Vector2 = p-Plan.CENTERS[section]
+		if absf(offset.y) > 9 or absf(offset.x) > 23: return false
+		for block in (Yard.BLOCKS if section == 1 else Parks.BLOCKS):
+			if block.has_point(p): return true
+		return false
+	if CANAL.has_point(p): return not BRIDGE.has_point(p)
+	for fixture in FIXTURES:
+		if fixture.has_point(p): return true
+	# The old stop was walkable; a returning player may be standing on the pole.
+	var pole = Vector2(5.5,2.6)
+	var d = p.distance_squared_to(pole)
+	return d < .28*.28 and d <= from.distance_squared_to(pole)
 
 func point(who: String) -> Vector2:
+	if who in Honmachi.SIGHTS: return Honmachi.SIGHTS[who]
+	if who in neighbors.NAMES: return neighbors.point(who)
+	if who in Yard.SIGHTS: return Yard.SIGHTS[who]
+	if who in Parks.SIGHTS: return Parks.SIGHTS[who]
+	if who in SIGHTS: return SIGHTS[who]
 	return PIANO if who == '钢琴' else PLACES[location(who,slot)]
 
 func nao() -> Vector2:
 	return point('奈绪')
 
+func sync_clock(minutes: float) -> bool:
+	var next_day = floori(minutes/1440)
+	var next_slot = maxi(0,STOPS.bsearch(int(minutes)%1440,false)-1)
+	if day == next_day and slot == next_slot: return false
+	day = next_day
+	slot = next_slot
+	return true
+
+func next_stop(minutes: float) -> float:
+	var midnight = day*1440
+	for stop in STOPS:
+		if midnight+stop > minutes: return midnight+stop
+	return midnight+1440+STOPS[0]
+
 func wait_next():
 	if choice or text != '': return
 	slot = (slot + 1) % STOPS.size()
-	if slot == 0: day += 1
+	if slot == 0:
+		day += 1
+		errands.morning()
 
 func at_time(i: int) -> String:
 	return '%s %02d:%02d' % ['◆' if i == slot else '◇',STOPS[i]/60,STOPS[i]%60]
@@ -97,6 +142,19 @@ func agenda() -> String:
 func target(p: Vector2) -> String:
 	var dist = 1.65
 	var result = ''
+	if not WEST.has_point(p):
+		result = neighbors.target(p)
+		if result: dist = p.distance_to(neighbors.point(result))
+		var sites = Yard.SIGHTS if Plan.zone(p) == 1 else Parks.SIGHTS
+		if p.x < WEST.position.x: sites = Honmachi.SIGHTS
+		for sight in sites:
+			var gap = p.distance_to(sites[sight])
+			if gap < dist:
+				dist = gap
+				result = sight
+		return result
+	for sight in SIGHTS:
+		if p.distance_squared_to(SIGHTS[sight]) < dist*dist: return sight
 	for who in ['奈绪','钢琴','源叔','秋']:
 		var d = p.distance_to(point(who))
 		if d < dist:
@@ -118,17 +176,17 @@ func objective_target() -> String:
 func objective() -> String:
 	var who = objective_target()
 	if state == 'home':
-		if who == '钢琴': return '已报平安 · 复查钢琴'
-		if who == '奈绪' and CORRECTION not in clues and opening == 'ask': return '已报平安 · 找奈绪核实'
-		if who == '奈绪': return '失约  ·  三浦已经回家'
-		return '回访%s · %s' % [who,LABELS[location(who,slot)]]
-	if who == '钢琴': return '调查刨冰店前的钢琴'
-	return '找%s  /  %s' % [who,LABELS[location(who,slot)]]
+		if who == '钢琴': return QUEST.inspect_again
+		if who == '奈绪' and CORRECTION not in clues and opening == 'ask': return QUEST.confirm
+		if who == '奈绪': return QUEST.completed
+		return QUEST.revisit % [who,LABELS[location(who,slot)]]
+	if who == '钢琴': return QUEST.investigate
+	return QUEST.find_resident % [who,LABELS[location(who,slot)]]
 
 func decision_text() -> String:
 	var result = '尚未选择'
-	if opening == 'key': result = '认出钥匙 → 报平安后复查钢琴'
-	elif opening == 'ask': result = '追问传闻 → 报平安后请奈绪更正'
+	if opening == 'key': result = QUEST.key_decision
+	elif opening == 'ask': result = QUEST.ask_decision
 	elif state != 'meeting': result = '开场未记录'
 	if witness: result += ' · 证人：'+witness
 	return result
@@ -136,12 +194,12 @@ func decision_text() -> String:
 func notebook(town):
 	var impact = decision_text()
 	if witness and opening:
-		var rendezvous = '西廊灯下' if witness == '源叔' else '木廊东侧'
+		var rendezvous = LABELS[schedules[witness].rendezvous]
 		impact += '。报平安次日 16:50，%s会在%s等你。错过也可以按日程回访。' % [witness,rendezvous]
 	var options = {'选择影响  ·  '+decision_text():_read.bind(impact)}
 	for who in NAMES:
 		var place = location(who,slot)
-		options[who+'  ·  '+LABELS[place]+'  /  '+ACTIVITIES[place]] = _diary.bind(town,who)
+		options[who+'  ·  '+LABELS[place]+'  /  '+TIMETABLE.stops[place].activity] = _diary.bind(town,who)
 	for i in clues.size():
 		var clue = clues[i]
 		var detail = DETAILS.get(clue,clue)
@@ -153,7 +211,7 @@ func _diary(town,who: String):
 	var options = {}
 	for i in STOPS.size():
 		var place = location(who,i)
-		options[at_time(i)+'  ·  '+LABELS[place]+'  /  '+ACTIVITIES[place]] = _read.bind(who+'  「'+CHAT[place]+'」')
+		options[at_time(i)+'  ·  '+LABELS[place]+'  /  '+TIMETABLE.stops[place].activity] = _read.bind(who+'  「'+TIMETABLE.stops[place].dialogue+'」')
 	town.menu(who+'的行程  ·  周'+'六日一二三四五'[day%7],options,_diary.bind(town,who))
 
 func _read(note: String) -> String:
@@ -170,12 +228,12 @@ func key(code: int, p: Vector2):
 			opening = 'ask' if code == KEY_2 else 'key'
 			if opening == 'ask':
 				state = 'ask'
-				text = '律  「坂口亲口说三浦离家了？」'
+				text = QUEST.question
 			else: search()
 		else:
 			state = 'lamp' if code == KEY_1 else 'runner'
 			witness = '源叔' if code == KEY_1 else '秋'
-			text = '奈绪  「我去打个电话。等会儿碰头。」'
+			text = QUEST.phone
 		return
 	if code == KEY_T: wait_next()
 	if code != KEY_F: return
@@ -186,14 +244,34 @@ func key(code: int, p: Vector2):
 
 func open(who: String):
 	if not who: return
+	if who in neighbors.NAMES:
+		text = who+'  「'+neighbors.chat(who)+'」'
+		return
+	if who in Honmachi.NOTES:
+		text = Honmachi.NOTES[who]
+		return
+	if who in Yard.NOTES or who in Parks.NOTES:
+		text = Yard.NOTES[who] if who in Yard.NOTES else Parks.NOTES[who]
+		return
+	if who in MEMORIES:
+		var memory = MEMORIES[who]
+		text = DETAILS[memory]
+		if memory not in clues:
+			clues.append(memory)
+			for sight in MEMORIES:
+				if MEMORIES[sight] not in clues: return
+			if LETTER not in clues:
+				clues.append(LETTER)
+				text += '\n'+LETTER+'  ·  已收入调查手册'
+		return
 	if state == 'home' and who == objective_target():
 		if who == '钢琴':
 			clues.append(SPLINTER)
-			text = '琴盖下  ·  有块黄色碎片，正好合上珠子的缺口。去问问%s吧。' % witness
+			text = QUEST.fragment % witness
 			return
 		if who == '奈绪' and opening == 'ask' and CORRECTION not in clues:
 			clues.append(CORRECTION)
-			text = '奈绪  「你问得对。我又问过坂口，他没说过离家。也跟%s说一声吧。」' % witness
+			text = QUEST.clarification % witness
 			return
 		if who == witness:
 			var branch = int(opening == 'ask')
@@ -205,36 +283,36 @@ func open(who: String):
 			if state == 'search':
 				state = 'found'
 				clues.append(KEY_CLUE)
-				text = '琴盖下  ·  蓝白绳缠着一把钥匙。黄珠子磕掉了一角。'
-			else: text = '旧钢琴  ·  琴身贴着一张泛黄的北山春祭海报。'
+				text = QUEST.discovery
+			else: text = QUEST.poster
 		'奈绪':
 			match state:
 				'meeting':
-					text = '奈绪  「昨天坂口等到天黑。都说三浦离家了……律，你还记得他的钥匙吗？」'
+					text = QUEST.meeting
 					choice = true
 				'ask': search()
 				'found':
-					text = '奈绪  「是他的！昨晚源叔在木廊挂灯，秋在跑步。我们找谁打听？」'
+					text = QUEST.found
 					choice = true
 				'report':
 					state = 'home'
 					reported_day = day
 					clues.append(RETURNED)
-					text = '奈绪  「拓也来电话了，三浦回家了。他问坂口：我才迟了五分钟，你怎么就走了？」'
-				'home': text = '奈绪  「'+CHAT[location(who,slot)]+'」'
+					text = QUEST.report
+				'home': text = '奈绪  「'+TIMETABLE.stops[location(who,slot)].dialogue+'」'
 				_: text = '奈绪  「' + objective() + '。要是我不在，就翻翻行程表。」'
 		'源叔','秋':
 			if state in ['lamp','runner'] and who == witness:
 				state = 'report'
 				if who == '源叔':
 					clues.append(LAMP)
-					text = '源叔  「那颗缺角的珠子？挂灯前在木廊捡的。我搁在琴上，等人来找。」'
+					text = QUEST.lamp
 				else:
 					clues.append(RUNNER)
-					text = '秋  「第二圈，三浦还在木廊尽头系鞋带。我喊坂口在等，他朝我比了个五。」'
-			else: text = who+'  「'+CHAT[location(who,slot)]+'」'
+					text = QUEST.runner
+			else: text = who+'  「'+TIMETABLE.stops[location(who,slot)].dialogue+'」'
 
 func search():
 	state = 'search'
 	clues.append(RUMOR)
-	text = '奈绪  「坂口只说人没来。昨晚收摊，钢琴盖里有东西滚。能帮我看看吗？」'
+	text = QUEST.search

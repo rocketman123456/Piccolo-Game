@@ -9,11 +9,11 @@ const FIELDS = {
 	'extras':['无','挎包','发卡','眼镜','头带'], 'build':['纤细','适中','健壮'], 'height':['小巧','适中','高挑']
 }
 const LABELS = {'cut':'发型','hair':'发色','skinTone':'肤色','face':'脸型','expression':'表情','eyeColor':'瞳色','outfit':'服装','coat':'上衣','pants':'下装','accent':'点缀','extras':'配饰','build':'体型','height':'身高'}
-const FABRIC = ['f7e6cb','375187','418677','c74352','e3a23a','8674ac','393745','478aba','85513f','f5a5a3']
+const FABRIC = ['eee1c7','415778','497968','b54f45','d79a46','85739a','403e49','5688a0','855644','d98e86']
 const PALETTE = {
-	'hair':['393044','914337','ba6438','bcb5b0','e2b779','334567','733f61'],
-	'skinTone':['ffe5d5','ffd1aa','f3b499','d99769','b46c4e','804436'],
-	'eyeColor':['362539','763f2c','276456','335487','684261'],
+	'hair':['42373b','844837','ae633c','afa9aa','d3a86f','3b485d','6c4259'],
+	'skinTone':['f8dac5','f4c49d','e9ad91','d59768','b47652','824d3e'],
+	'eyeColor':['493336','865332','3c7868','40698b','725571'],
 	'coat':FABRIC,'pants':FABRIC,'accent':FABRIC
 }
 const DEFAULTS = [

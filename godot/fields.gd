@@ -13,16 +13,8 @@ const CHESTS := [Vector2(6.5,-2.8),Vector2(4.5,-2.8)]
 const HALF_CHEST := Vector2(.46,.33)
 const REACH := 2.0
 # Keys are persistent item ids, not a seed offset or a display order.
-const SPECIES = {
-	Bag.RADISH_SEED: {fruit=Bag.RADISH,days=3,seasons='春秋',repeat=0,picks=1,color='fff0c9'},
-	Bag.CARROT_SEED: {fruit=Bag.CARROT,days=5,seasons='春夏秋',repeat=0,picks=1,color='f4994c'},
-	Bag.POTATO_SEED: {fruit=Bag.POTATO,days=6,seasons='春秋',repeat=0,picks=1,color='d6a469'},
-	Bag.CABBAGE_SEED: {fruit=Bag.CABBAGE,days=8,seasons='春秋冬',repeat=0,picks=1,color='9acc72'},
-	Bag.STRAWBERRY_SEED: {fruit=Bag.STRAWBERRY,days=8,seasons='春',repeat=3,picks=4,color='f54854'},
-	Bag.TOMATO_SEED: {fruit=Bag.TOMATO,days=7,seasons='春夏',repeat=3,picks=4,color='e25340'},
-	Bag.CUCUMBER_SEED: {fruit=Bag.CUCUMBER,days=6,seasons='春夏',repeat=2,picks=5,color='6da23c'},
-	Bag.PUMPKIN_SEED: {fruit=Bag.PUMPKIN,days=12,seasons='夏秋',repeat=0,picks=1,color='f49b3d'},
-}
+const Catalog = preload('res://data/inventory/index.gd')
+static var SPECIES = Catalog.species
 
 class Crop:
 	var seed: int
@@ -39,8 +31,8 @@ class Crop:
 	func _init(id: int,day: int):
 		seed = id
 		planted = day
-		cycle = SPECIES[id].days
-		picks = SPECIES[id].picks
+		cycle = Catalog.species[id].days
+		picks = Catalog.species[id].picks
 	func snapshot() -> Dictionary:
 		return {seed=seed,planted=planted,progress=progress,cycle=cycle,picks=picks,stress=stress,vigor=vigor,quality=quality,neighbor=neighbor}
 
@@ -307,8 +299,9 @@ func _partner(i: int,used: Array) -> int:
 
 func _sow_error(i: int,seed: int) -> String:
 	if not _suitable(seed): return '适种%s季，建温室可跨季种植' % SPECIES[seed].seasons
-	if seed == Bag.CUCUMBER_SEED and 'trellis' not in facilities.built: return '先在农场设施建黄瓜支架'
-	if seed == Bag.PUMPKIN_SEED and _partner(i,[]) < 0: return '南瓜需要左右相邻两格空耕地'
+	var species = Catalog.field_crops[seed]
+	if species.trellis and 'trellis' not in facilities.built: return '先在农场设施建'+Bag.NAMES[species.fruit]+'支架'
+	if species.sprawling and _partner(i,[]) < 0: return Bag.NAMES[species.fruit]+'需要左右相邻两格空耕地'
 	return ''
 
 # Preview and commit share the same target-first plan. A pumpkin reserves
@@ -328,7 +321,7 @@ func _plan(i: int,job: String) -> Array:
 		if absi(j%COLS-i%COLS) > 1 or (i >= COLS*ROWS) != (j >= COLS*ROWS): continue
 		if j != i and (level == 0 or (level == 1 and i/COLS != j/COLS)): continue
 		if j != i and _job(j) != job: continue
-		if job == 'sow' and bag.seed_choice == Bag.PUMPKIN_SEED:
+		if job == 'sow' and Catalog.field_crops[bag.seed_choice].sprawling:
 			var partner := _partner(j,reserved)
 			if partner < 0: continue
 			reserved.append(j)
@@ -439,7 +432,7 @@ func _work(i: int,job: String) -> String:
 				s.crop = Crop.new(seed,day)
 				s.crop.vigor = quality
 				s.idle = 0
-				if seed == Bag.PUMPKIN_SEED:
+				if Catalog.field_crops[seed].sprawling:
 					var other := _partner(j,[])
 					s.crop.neighbor = other
 					plots[other].vine = j

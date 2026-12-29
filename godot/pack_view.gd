@@ -6,9 +6,11 @@ signal more_requested
 const Bag = preload('res://bag.gd')
 const Icons = preload('res://item_icons.gd')
 const Cabin = preload('res://cabin.gd')
-const INK = Color('242435')
-const PAPER = Color('ffe3ac')
-const MINT = Color('a6e4cb')
+const Paper = preload('res://paper.gd')
+const Bindings = preload('res://core/input/bindings.gd')
+var context_index = 0
+var slot_tile = Paper.box(Paper.SHEET,Paper.RULE)
+var index_tab = Paper.box(Paper.SAGE,Paper.SAGE,5,0)
 const PAGE = 24
 const LOCK_RULE = '锁定本组：不能移动、拆分、出售或消耗；工具仍可手持使用，正常磨损。'
 const SORT = ['类型','名称','品质','售价']
@@ -34,64 +36,46 @@ var filter = 0
 var pages = [0,0]
 var indices = [[],[]]
 var catalog = []
-var toggle: Button
-var use: Button
-var transfer: Button
-var amount = HSlider.new()
-var all: Button
-var sale: Button
-var category: Button
-var sort_by: Button
-var organize: Button
-var lock: Button
-var split: Button
-var move_button: Button
-var previous: Button
-var next: Button
-var quick = []
-var context = PanelContainer.new()
-var context_actions = VBoxContainer.new()
-
-func button(label: String,x: int,y: int,w: int,callback: Callable) -> Button:
-	var b = Button.new()
-	b.text = label
-	b.position = Vector2(x,y)
-	b.size = Vector2(w,37)
-	b.focus_mode = FOCUS_NONE
-	b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	b.add_theme_font_size_override('font_size',16)
-	b.pressed.connect(callback)
-	add_child(b)
-	return b
+@onready var toggle: Button = $Toggle
+@onready var use: Button = $Use
+@onready var transfer: Button = $Transfer
+@onready var amount: HSlider = $Amount
+@onready var all: Button = $All
+@onready var sale: Button = $Sale
+@onready var category: Button = $Category
+@onready var sort_by: Button = $Sort
+@onready var organize: Button = $Organize
+@onready var lock: Button = $Lock
+@onready var split: Button = $Split
+@onready var move_button: Button = $Move
+@onready var previous: Button = $Previous
+@onready var next: Button = $Next
+@onready var quick: Array[Button] = [$Existing,$Materials,$Crops]
+@onready var context: PanelContainer = $Context
+@onready var context_actions: VBoxContainer = $Context/Actions
 
 func _ready():
-	texture_filter = TEXTURE_FILTER_NEAREST
-	previous = button('上页',416,67,87,key.bind(KEY_Q))
-	next = button('下页',509,67,87,key.bind(KEY_E))
-	category = button('',602,67,128,key.bind(KEY_C))
-	sort_by = button('',736,67,131,key.bind(KEY_O))
-	organize = button('整理',873,67,90,sort_slots)
-	toggle = button('切换栏',969,67,110,key.bind(KEY_T))
-	button('关闭',1085,67,105,_close)
-	use = button('手持',86,531,152,key.bind(KEY_F))
-	lock = button('',245,531,152,key.bind(KEY_L))
-	split = button('',404,531,126,key.bind(KEY_S))
-	amount.position = Vector2(541,537)
-	amount.size = Vector2(176,28)
-	amount.min_value = 1
-	amount.step = 1
-	amount.focus_mode = FOCUS_NONE
+	context.visibility_changed.connect(_context_visibility)
+	$ContextBackdrop.gui_input.connect(_context_input)
+	previous.pressed.connect(key.bind(KEY_Q))
+	next.pressed.connect(key.bind(KEY_E))
+	category.pressed.connect(key.bind(KEY_C))
+	sort_by.pressed.connect(key.bind(KEY_O))
+	organize.pressed.connect(sort_slots)
+	toggle.pressed.connect(key.bind(KEY_T))
+	$Close.pressed.connect(key.bind(KEY_ESCAPE))
+	use.pressed.connect(key.bind(KEY_F))
+	lock.pressed.connect(key.bind(KEY_L))
+	split.pressed.connect(key.bind(KEY_S))
 	amount.value_changed.connect(_amount_changed)
-	add_child(amount)
-	transfer = button('',732,531,135,move_amount)
-	all = button('',875,531,115,key.bind(KEY_X))
-	move_button = button('移动 / 换位',1000,531,190,key.bind(KEY_M))
-	quick = [button('存入已有同类',86,578,168,key.bind(KEY_G)),button('存入建材',261,578,135,key.bind(KEY_B)),button('存入作物',403,578,135,key.bind(KEY_H))]
-	button('更多操作',550,578,180,_more)
-	sale = button('',940,578,250,confirm_sale)
-	add_child(context)
-	context.add_child(context_actions)
-	context.hide()
+	transfer.pressed.connect(key.bind(KEY_ENTER))
+	all.pressed.connect(key.bind(KEY_X))
+	move_button.pressed.connect(key.bind(KEY_M))
+	$Existing.pressed.connect(key.bind(KEY_G))
+	$Materials.pressed.connect(key.bind(KEY_B))
+	$Crops.pressed.connect(key.bind(KEY_H))
+	$More.pressed.connect(_more)
+	sale.pressed.connect(confirm_sale)
 
 func show_pack(inventory,building: bool,container = null):
 	bag = inventory
@@ -209,6 +193,7 @@ func refresh():
 	amount.set_value_no_signal(1)
 	move_button.disabled = not busy and (id < 0 or (s and s.locked))
 	move_button.text = '完成换位' if busy else '移动 / 换位'
+	$Close.text = '取消换位' if busy else '关闭'
 	amount.max_value = maxi(n if chest else n-1,1)
 	amount.visible = not busy and s != null and not s.locked and (n > 1 or chest != null)
 	amount.editable = amount.visible
@@ -256,9 +241,7 @@ func _transfer(origin: Bag.Chest,i: int,quantity: int,destination = -1):
 	sounds.play('transfer' if id >= 0 and before != chest.counts[id] else 'error')
 
 func move_amount():
-	if transfer.disabled: return
-	_transfer(box(cursor),address(cursor),int(amount.value))
-	refresh()
+	if not transfer.disabled: key(KEY_ENTER)
 
 func swap_slots(a: int,b: int):
 	if editing:
@@ -296,8 +279,18 @@ func switch_side():
 
 func key(code: int):
 	if context.visible:
+		match code:
+			KEY_UP,KEY_DOWN:
+				_select_context(-1 if code == KEY_UP else 1)
+				return
+			KEY_ENTER,KEY_F,KEY_KP_ENTER:
+				context_actions.get_child(context_index).pressed.emit()
+				return
 		context.hide()
-		if code == KEY_ESCAPE: return
+		if code == KEY_ESCAPE:
+			sounds.play('cancel')
+			queue_redraw()
+			return
 	var old = cursor
 	var id = item_at(cursor)
 	var side = cursor/PAGE
@@ -378,6 +371,31 @@ func slot_rect(i: int) -> Rect2:
 	var x = 84 if i < PAGE else 660
 	return Rect2(x+i%8*68,155+(i%PAGE)/8*96,63,90)
 
+func _context_visibility():
+	$ContextBackdrop.visible = context.is_visible_in_tree()
+	queue_redraw()
+
+func _context_input(event: InputEvent):
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			_select_context(1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1)
+		else: key(KEY_ESCAPE)
+
+func _select_context(delta: int):
+	var old = context_actions.get_child(context_index)
+	old.remove_theme_stylebox_override('normal')
+	old.remove_theme_stylebox_override('hover')
+	context_index = posmod(context_index+delta,context_actions.get_child_count())
+	var selected = context_actions.get_child(context_index)
+	var style = get_theme_stylebox('selected','Button')
+	selected.add_theme_stylebox_override('normal',style)
+	selected.add_theme_stylebox_override('hover',style)
+	if delta: sounds.play('tick')
+
+func _context_command(code: int):
+	context.hide()
+	key(code)
+
 func popup_actions():
 	for b in context_actions.get_children():
 		context_actions.remove_child(b)
@@ -398,11 +416,13 @@ func popup_actions():
 		b.text = actions[code]
 		b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 		b.custom_minimum_size = Vector2(156,36)
-		b.pressed.connect(key.bind(code))
+		b.pressed.connect(_context_command.bind(code))
 		context_actions.add_child(b)
-	context.position = pointer.min(Vector2(1090,680-actions.size()*41))
-	context.reset_size()
+	context_index = 0
+	_select_context(0)
 	context.show()
+	context.reset_size()
+	context.position = pointer.min(size-context.size-Vector2(12,12))
 
 func _gui_input(event: InputEvent):
 	if not event is InputEventMouse: return
@@ -413,7 +433,6 @@ func _gui_input(event: InputEvent):
 			hovered = i
 			break
 	if event is InputEventMouseButton:
-		if event.pressed: context.hide()
 		if event.pressed and hovered >= 0 and event.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
 			if moving >= 0:
 				finish_move(hovered)
@@ -436,8 +455,8 @@ func _gui_input(event: InputEvent):
 			drag_origin = -1
 	queue_redraw()
 
-func text_at(pos: Vector2,value: String,size_px=16,color=PAPER):
-	draw_string(get_theme_default_font(),pos,value,HORIZONTAL_ALIGNMENT_LEFT,-1,size_px,color)
+func text_at(pos: Vector2,value: String,size_px=16,color=Paper.INK):
+	draw_string(get_theme_default_font(),pos,value,HORIZONTAL_ALIGNMENT_LEFT,1200-pos.x,size_px,color)
 
 func detail() -> String:
 	var id = item_at(cursor)
@@ -446,6 +465,10 @@ func detail() -> String:
 		var kind = id-Bag.BOARD
 		var piece = cabin.preview(kind)
 		var size_cells = piece.rect.size
+		if kind == Cabin.WALL and piece.finish >= Cabin.PANEL_START and piece.finish < Cabin.PANEL_START+Bag.PANELS.size():
+			var i = piece.finish-Cabin.PANEL_START
+			var n = piece.rect.get_area()
+			return '%s · %d 格   %s×%d   可建 %d   ·   切换材质可改用现场施工' % [Cabin.FINISHES[kind][piece.finish],n,Bag.NAMES[Bag.PANELS[i]],n,bag.available_panel(i)/n]
 		var cost = cabin.price(piece)
 		var resources = bag.available_stock()
 		var count = 2147483647
@@ -472,31 +495,42 @@ func draw_slot(i: int):
 	var id = item_at(i)
 	var slot = address(i)
 	var belt = i < PAGE and slot >= 0 and slot < 8 and (i < 8 or not editing)
-	var bg = '594438' if i >= PAGE else ('44515d' if belt else '363746')
-	draw_rect(rect,Color('526573') if hovered == i else Color(bg))
-	if id == bag.selected and i < PAGE and slot == bag.find_slot(id): draw_rect(Rect2(p,Vector2(rect.size.x,4)),MINT)
-	if i == cursor or (moving >= 0 and slot == moving and box(i) == source_box): draw_rect(rect,PAPER if i == cursor else MINT,false,3)
+	var origin = moving >= 0 and slot == moving and box(i) == source_box
+	var fill = Paper.SHEET.lerp(Paper.TAN,.45) if i >= PAGE else Paper.SHEET
+	if belt: fill = Paper.SHEET.lerp(Paper.SAGE,.36)
+	if hovered == i: fill = Paper.SAGE
+	if i == cursor: fill = Paper.SHEET.lerp(Paper.GOLD,.78)
+	slot_tile.bg_color = fill
+	slot_tile.border_color = Paper.RUST if i == cursor else (Paper.PINE if origin else Paper.RULE)
+	slot_tile.set_border_width_all(3 if i == cursor or origin else 1)
+	draw_style_box(slot_tile,rect)
+	if i == cursor: draw_rect(Rect2(p+Vector2(1,1),Vector2(4,rect.size.y-2)),Paper.RUST)
 	if id < 0: return
-	Icons.draw(self,p+Vector2(11 if chest else 28,5),id)
-	draw_string(get_theme_default_font(),p+Vector2(0,63),Bag.NAMES[id],HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,13 if chest else 15,PAPER)
+	if id == bag.selected and i < PAGE and slot == bag.find_slot(id):
+		draw_rect(Rect2(p+Vector2(7,0),Vector2(rect.size.x-14,5)),Paper.PINE)
+	Icons.draw(self,p+Vector2(roundf((rect.size.x-42)/2),6),id)
+	var font = get_theme_default_font()
+	draw_string(font,p+Vector2(0,63),Bag.NAMES[id],HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,14 if chest else 16,Paper.INK)
+	var label: String
 	if editing:
-		text_at(p+Vector2(8,81),GROUPS[group(id)],13,MINT)
-		return
-	var s = stack_at(i)
-	var label = '%d/%d' % [s.durability,Bag.USES] if id in Bag.TOOLS else '×%d' % s.count
-	if s.quality: label += ' '+Bag.QUALITY[s.quality]
-	text_at(p+Vector2(4,81),label,12,MINT)
-	if s.locked: text_at(p+Vector2(rect.size.x-17,17),'锁',14,Color('ff997e'))
+		label = GROUPS[group(id)]
+	else:
+		var s = stack_at(i)
+		label = '%d/%d' % [s.durability,Bag.USES] if id in Bag.TOOLS else '×%d' % s.count
+		if s.quality: label += ' '+Bag.QUALITY[s.quality]
+		if s.locked:
+			var corner = p+Vector2(rect.size.x-22,4)
+			draw_rect(Rect2(corner,Vector2(18,18)),Paper.RUST)
+			text_at(corner+Vector2(2,14),'锁',14,Paper.SHEET)
+	draw_string(font,p+Vector2(0,81),label,HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,12 if chest else 14,Paper.PINE)
 
 func _draw():
 	if not bag: return
-	toggle.text = '切换栏 Y' if gamepad else '切换栏'
-	draw_rect(Rect2(0,0,1280,720),Color('12142599'))
-	var panel = Rect2(54,44,1172,632)
-	draw_rect(panel,INK)
-	draw_rect(panel,Color('c59160'),false,2)
-	text_at(Vector2(86,94),'北山  /  '+('建造目录' if editing else '随身背包'),23)
-	text_at(Vector2(285,93),'¥ '+str(bag.coins),18,MINT)
+	toggle.text = '切换栏 '+Bindings.label(&'inventory',true) if gamepad else '切换栏'
+	Paper.page(self,Rect2(36,36,1208,648))
+	Paper.stamp(self,Vector2(85,66),'图' if editing else '物')
+	text_at(Vector2(136,94),'建造目录' if editing else '随身背包',25,Paper.PINE)
+	draw_string(get_theme_default_font(),Vector2(249,93),'¥ '+str(bag.coins),HORIZONTAL_ALIGNMENT_LEFT,156,18,Paper.RUST)
 	for side in (2 if chest else 1):
 		var title = '首行收藏   /   构件' if editing else box(side*PAGE).title
 		if not editing:
@@ -506,24 +540,39 @@ func _draw():
 			var stock = bag.available_stock()
 			title += '   ·   木%d 石%d 玻璃%d' % [stock.x,stock.y,stock.z]
 		title += '   ·   %d / %d 页' % [pages[side]+1,page_count(side)]
-		text_at(Vector2((84+576*side) if chest else 220,138),title,18,MINT if cursor/PAGE == side else PAPER)
+		var x = (84+576*side) if chest else 220
+		var active = cursor/PAGE == side
+		index_tab.bg_color = Paper.PINE if active else Paper.TAN
+		draw_style_box(index_tab,Rect2(x,116,539 if chest else 840,31))
+		text_at(Vector2(x+14,138),title,18,Paper.SHEET if active else Paper.INK)
 	for i in (PAGE*2 if chest else PAGE): draw_slot(i)
-	text_at(Vector2(86,468),detail(),16)
+	draw_rect(Rect2(84,446,1115,34),Paper.SHEET.lerp(Paper.TAN,.65))
+	draw_rect(Rect2(84,446,5,34),Paper.RUST)
+	text_at(Vector2(99,469),detail(),17)
 	var help = '背包满时可前往储物箱寄存或扩容。'
 	if chest: help = '用滑条选择数量，也可整组存取。'
 	if shipping: help = '仅出售未锁定的农产品和食品，关闭不会出售。'
 	if editing: help = '将构件移到第一行即可收藏。'
-	if moving >= 0: help = '选择目标格后完成换位，也可切栏或翻页。'
+	if moving >= 0:
+		help = '选择目标格后确认换位。' if chest else '选择目标格后确认换位，可跨页移动。'
+		if editing: help = '选择首行收藏格，再确认换位。'
 	elif not lock.disabled and stack_at(cursor).locked: help = LOCK_RULE
 	elif gamepad:
-		if not split.disabled: help += '  Start → 拆分物品。'
+		if not split.disabled: help += '  %s → 拆分物品。' % Bindings.label(&'notebook',true)
 	else:
 		help += '  点击选格，右键查看操作，拖动换位。'
 		if editing: help += '双击选用。'
 		elif cursor >= PAGE: help += '双击整组取回。'
 		else: help += '双击手持。'
-	text_at(Vector2(86,503),feedback if feedback else help,16,MINT)
+	text_at(Vector2(87,507),feedback if feedback else help,17,Paper.RUST if feedback else Paper.PINE)
+	draw_line(Vector2(85,519),Vector2(1199,519),Paper.RULE)
 	var font = get_theme_default_font()
-	var lines = font.get_string_size(guide,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x > 1110
-	draw_multiline_string(font,Vector2(86,637 if lines else 650),guide,HORIZONTAL_ALIGNMENT_LEFT,1110,15,2,PAPER,TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE)
+	var hints = guide
+	if context.visible:
+		var accept = Bindings.label(&'interact' if gamepad else &'confirm',gamepad)
+		hints = '上下选择      %s 确认      %s 返回背包' % [accept,Bindings.label(&'cancel',gamepad)]
+	var lines = font.get_string_size(hints,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x > 1084
+	index_tab.bg_color = Paper.PINE
+	draw_style_box(index_tab,Rect2(84,622,1115,46))
+	draw_multiline_string(font,Vector2(99,640 if lines else 651),hints,HORIZONTAL_ALIGNMENT_CENTER,1084,17,2,Paper.SHEET,TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE)
 	if drag_origin >= 0 and drag_origin != hovered: Icons.draw(self,pointer-Vector2(20,20),item_at(drag_origin))

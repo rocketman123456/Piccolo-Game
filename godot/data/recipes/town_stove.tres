@@ -1,0 +1,57 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://data/recipes/town_book.gd" id="1"]
+[ext_resource type="Script" path="res://data/recipes/town_recipe.gd" id="2"]
+
+[sub_resource type="Resource" id="town_recipe_0"]
+script = ExtResource("2")
+resource_name = "便当 · 干菜、腌菜、鸡蛋"
+ingredients = Dictionary[int, int]({57: 1, 53: 1, 49: 1})
+product = 52
+amount = 3
+
+[sub_resource type="Resource" id="town_recipe_1"]
+script = ExtResource("2")
+resource_name = "便当 · 蜂蜜、牛奶、草莓"
+ingredients = Dictionary[int, int]({56: 1, 50: 1, 45: 1})
+product = 52
+amount = 3
+
+[sub_resource type="Resource" id="town_recipe_2"]
+script = ExtResource("2")
+resource_name = "山菜汤 · 干菜、白萝卜"
+ingredients = Dictionary[int, int]({57: 1, 11: 1})
+product = 62
+amount = 1
+
+[sub_resource type="Resource" id="town_recipe_3"]
+script = ExtResource("2")
+resource_name = "山菜汤 · 番茄、卷心菜"
+ingredients = Dictionary[int, int]({46: 1, 44: 1})
+product = 62
+amount = 2
+
+[sub_resource type="Resource" id="town_recipe_4"]
+script = ExtResource("2")
+resource_name = "厚蛋烧 · 鸡蛋、蜂蜜"
+ingredients = Dictionary[int, int]({49: 2, 56: 1})
+product = 63
+amount = 1
+
+[sub_resource type="Resource" id="town_recipe_5"]
+script = ExtResource("2")
+resource_name = "奶油炖菜 · 马铃薯、胡萝卜、牛奶"
+ingredients = Dictionary[int, int]({43: 1, 12: 1, 50: 1})
+product = 64
+amount = 1
+
+[sub_resource type="Resource" id="town_recipe_6"]
+script = ExtResource("2")
+resource_name = "奶油炖菜 · 南瓜、牛奶"
+ingredients = Dictionary[int, int]({48: 1, 50: 1})
+product = 64
+amount = 2
+
+[resource]
+script = ExtResource("1")
+entries = Array[ExtResource("2")]([SubResource("town_recipe_0"), SubResource("town_recipe_1"), SubResource("town_recipe_2"), SubResource("town_recipe_3"), SubResource("town_recipe_4"), SubResource("town_recipe_5"), SubResource("town_recipe_6")])

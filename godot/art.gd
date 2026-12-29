@@ -3,6 +3,8 @@ extends Node3D
 # Static details share a single instanced cube surface per editable layer.
 var transforms: Array[Transform3D] = []
 var colors: Array[Color] = []
+var canopy: Array[Transform3D] = []
+var tones: Array[Color] = []
 var cube: BoxMesh
 var sight: ShaderMaterial
 static var halo: Texture2D
@@ -27,7 +29,7 @@ func _batch(mesh: PrimitiveMesh, count: int) -> MultiMesh:
 	batch.instance_count = count
 	var instance = MultiMeshInstance3D.new()
 	instance.multimesh = batch
-	if mesh.material is StandardMaterial3D or mesh is TextMesh:
+	if mesh.material is StandardMaterial3D or mesh is TextMesh or mesh is QuadMesh:
 		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(instance)
 	return batch
@@ -99,9 +101,10 @@ func glow(x: float, y: float, z: float, color: String, radius: float):
 		for i in 64:
 			for j in 64:
 				var a = maxf(0,1.0-Vector2(i-31.5,j-31.5).length()/32)
-				img.set_pixel(i,j,Color(1,1,1,a*a*0.62))
+				img.set_pixel(i,j,Color(1,1,1,a*a*.36+pow(a,8)*.52))
 		halo = ImageTexture.create_from_image(img)
 	var s = sprite(halo, Vector3(x,y,z),radius/32)
+	s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 	s.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
 	s.modulate = Color(color)
 	halos.append(s)
@@ -117,6 +120,7 @@ func sign_text(text: String, pos: Vector3, size: float, yaw := 0.0):
 	# Flat lettering uses the board's material, including its per-pixel sightline cutout.
 	var sign = TextMesh.new()
 	sign.text = text
+	sign.font = preload('res://paper.gd').lettering()
 	sign.font_size = 40
 	sign.pixel_size = size/40
 	sign.depth = 0.0

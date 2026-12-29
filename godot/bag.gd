@@ -4,15 +4,25 @@ extends RefCounted
 enum { HOE, CAN, RADISH_SEED, CARROT_SEED, AXE, PICK, HAMMER, BASKET, WOOD, STONE, GLASS, RADISH, CARROT, BOARD, WALL, WINDOW, DOOR, TABLE, BED, ROOF, STAIRS, CHAIR, CABINET,
 	BOOKCASE, SOFA, TV, DESK, STOVE, SINK, FRIDGE, PLANT, LAMP, SCREEN, BENCH, PLANTER, FENCE, LANTERN,
 	POTATO_SEED, CABBAGE_SEED, STRAWBERRY_SEED, TOMATO_SEED, CUCUMBER_SEED, PUMPKIN_SEED,
-	POTATO, CABBAGE, STRAWBERRY, TOMATO, CUCUMBER, PUMPKIN, EGG, MILK, FERTILIZER, MEAL, PICKLES, FEED, COAT, HONEY, DRIED }
-const NAMES = ['锄头','水壶','白萝卜种','胡萝卜种','手斧','铁镐','木槌','采收篮','木材','石材','玻璃','白萝卜','胡萝卜','地板','木墙','格窗','推门','矮桌','床铺','瓦顶','直梯','木椅','衣柜',
-	'书架','双人沙发','显像管电视','写字台','燃气灶','洗菜池','双门冰箱','盆栽','落地灯','竹屏风','长凳','花箱','木栅栏','石灯笼',
-	'马铃薯种','卷心菜种','草莓种','番茄种','黄瓜种','南瓜种','马铃薯','卷心菜','草莓','番茄','黄瓜','南瓜','鸡蛋','牛奶','肥料','便当','腌菜','饲料','工作服','蜂蜜','干菜']
-const TOOLS = [HOE,CAN,AXE,PICK,HAMMER,BASKET]
-const MATERIALS = [WOOD,STONE,GLASS]
-const SEEDS = [RADISH_SEED,CARROT_SEED,POTATO_SEED,CABBAGE_SEED,STRAWBERRY_SEED,TOMATO_SEED,CUCUMBER_SEED,PUMPKIN_SEED]
-const CROPS = [RADISH,CARROT,POTATO,CABBAGE,STRAWBERRY,TOMATO,CUCUMBER,PUMPKIN]
-const PRICES = {RADISH:36,CARROT:58,POTATO:85,CABBAGE:140,STRAWBERRY:65,TOMATO:70,CUCUMBER:55,PUMPKIN:240,EGG:32,MILK:64,MEAL:145,PICKLES:105,HONEY:95,DRIED:90}
+	POTATO, CABBAGE, STRAWBERRY, TOMATO, CUCUMBER, PUMPKIN, EGG, MILK, FERTILIZER, MEAL, PICKLES, FEED, COAT, HONEY, DRIED,
+	PLANK, BLOCK, WOOD_PANEL, STONE_PANEL, SOUP, OMELET, STEW, OFFERING }
+const Catalog = preload('res://data/inventory/index.gd')
+static var NAMES = Catalog.names
+static var TOOLS = Catalog.tools
+const BUILD_TOOLS = [HAMMER,AXE,PICK,BASKET]
+
+static func build_tool(mode: int) -> int:
+	match mode:
+		KEY_DELETE: return AXE
+		KEY_K: return PICK
+		KEY_M,KEY_HOME: return BASKET
+		KEY_C: return -1 # Sampling only reads a piece.
+		_: return HAMMER
+const PANELS = [WOOD_PANEL,STONE_PANEL]
+const MATERIALS = [WOOD,STONE,GLASS,WOOD_PANEL,STONE_PANEL]
+static var SEEDS = Catalog.seeds
+static var CROPS = Catalog.fruits
+static var PRICES = Catalog.prices
 const USES = 40
 const YIELD = Vector3i(12,8,4)
 const TYPES = ['全部','工具','种子','建材','作物','食品','农资','服饰']
@@ -30,25 +40,18 @@ class Chest:
 	var active = null
 
 	static func category(id: int) -> int:
-		if id in TOOLS: return 1
-		if id in SEEDS: return 2
-		if id in MATERIALS: return 3
-		if id in CROPS: return 4
-		if id in PRICES: return 5
-		if id == COAT: return 7
-		return 6
+		return Catalog.items[id].category
 
 	static func limit(id: int) -> int:
-		if id in TOOLS or id == COAT: return 1
-		return 20 if id in [MEAL,PICKLES,HONEY,DRIED] else 99
+		return Catalog.items[id].stack_limit
 
 	static func price(id: int,quality: int) -> int:
-		return PRICES.get(id,0)*(4+quality)/4
+		return Catalog.prices.get(id,0)*(4+quality)/4
 
 	func _init(label = '储物箱',capacity = 24):
 		title = label
 		stacks.resize(capacity)
-		counts.resize(NAMES.size())
+		counts.resize(Catalog.names.size())
 		reindex()
 
 	func reindex():
@@ -70,11 +73,11 @@ class Chest:
 		return slots.find(id)
 
 	func accepts(id: int) -> bool:
-		if id < 0 or id >= NAMES.size() or (id >= BOARD and id <= LANTERN): return false
+		if id < 0 or id >= Catalog.names.size() or (id >= BOARD and id <= LANTERN): return false
 		match title:
-			'冰箱': return id in PRICES
+			'冰箱': return id in Catalog.prices
 			'衣柜': return id == COAT
-			'粮仓': return id in CROPS or id in SEEDS or id == FEED
+			'粮仓': return id in Catalog.fruits or id in Catalog.seeds or id == FEED
 		return true
 
 	func available(id: int,minimum = 0) -> int:
@@ -108,7 +111,7 @@ class Chest:
 		while n > 0:
 			var i = stacks.find(null) if slot < 0 else slot
 			var moved = mini(cap,n)
-			stacks[i] = {'id':id,'count':moved,'quality':q,'durability':durability if id in TOOLS else 0,'locked':false}
+			stacks[i] = {'id':id,'count':moved,'quality':q,'durability':durability if id in Catalog.tools else 0,'locked':false}
 			n -= moved
 		reindex()
 		return true
@@ -182,7 +185,7 @@ class Chest:
 			match mode:
 				0:
 					if category(a.id) != category(b.id): return category(a.id) < category(b.id)
-				1: return NAMES[a.id] < NAMES[b.id]
+				1: return Catalog.names[a.id] < Catalog.names[b.id]
 				2:
 					if a.quality != b.quality: return a.quality > b.quality
 				3:
@@ -340,7 +343,7 @@ func stock_snapshot() -> Dictionary:
 	for box in [carried,storage]:
 		var records = {}
 		for i in box.slots.size():
-			if box.slots[i] in MATERIALS or box.slots[i] == HAMMER: records[i] = box.stacks[i].duplicate()
+			if box.slots[i] in MATERIALS or box.slots[i] in BUILD_TOOLS: records[i] = box.stacks[i].duplicate()
 		data['carried' if box == carried else 'storage'] = records
 	data.active = carried.find_slot(held) if carried.active else -1
 	return data
@@ -349,28 +352,32 @@ func restore_stock(data: Dictionary):
 	for box in [carried,storage]:
 		var records = data.carried if box == carried else data.storage
 		for i in box.slots.size():
-			if box.slots[i] in MATERIALS or box.slots[i] == HAMMER: box.stacks[i] = null
+			if box.slots[i] in MATERIALS or box.slots[i] in BUILD_TOOLS: box.stacks[i] = null
 		for i in records: box.stacks[i] = records[i].duplicate()
 		box.reindex()
 	carried.active = carried.stacks[data.active] if data.active >= 0 else null
 	sync()
 
-func can_change_stock(delta: Vector3i) -> bool:
-	return _stock_fits(delta,[carried,storage])
+func available_panel(i: int) -> int:
+	return carried.available(PANELS[i])+storage.available(PANELS[i])
+
+func can_change_stock(delta: Vector3i,panels := Vector2i.ZERO) -> bool:
+	return _stock_fits(delta,panels,[carried,storage])
 
 # Pay first, then fill matching stacks before using whole slots. A refund
 # cannot match a material paid in the same net change.
-func _stock_fits(delta: Vector3i,boxes: Array) -> bool:
+func _stock_fits(raw: Vector3i,panels: Vector2i,boxes: Array) -> bool:
+	var delta = [raw.x,raw.y,raw.z,panels.x,panels.y]
 	for box in boxes:
 		var free = box.stacks.count(null)
-		for i in 3:
+		for i in MATERIALS.size():
 			if delta[i] >= 0: continue
 			var id = MATERIALS[i]
 			var n = mini(-delta[i],box.available(id))
 			if n:
 				free += box.consume(id,n,false).y
 				delta[i] += n
-		for i in 3:
+		for i in MATERIALS.size():
 			if delta[i] <= 0: continue
 			var id = MATERIALS[i]
 			var cap = Chest.limit(id)
@@ -381,20 +388,21 @@ func _stock_fits(delta: Vector3i,boxes: Array) -> bool:
 			var n = mini(delta[i],free*cap)
 			free -= (n+cap-1)/cap
 			delta[i] -= n
-		if delta == Vector3i.ZERO: return true
+		if delta.count(0) == MATERIALS.size(): return true
 	return false
 
-func change_stock(delta: Vector3i) -> bool:
-	return _apply_stock(delta,true)
+func change_stock(delta: Vector3i,panels := Vector2i.ZERO) -> bool:
+	return _apply_stock(delta,true,panels)
 
-func _apply_stock(delta: Vector3i,include_storage: bool) -> bool:
+func _apply_stock(delta: Vector3i,include_storage: bool,panels := Vector2i.ZERO) -> bool:
 	var boxes = [carried,storage] if include_storage else [carried]
-	if not _stock_fits(delta,boxes): return false
+	if not _stock_fits(delta,panels,boxes): return false
 	for refund in [false,true]:
-		for i in 3:
+		for i in MATERIALS.size():
 			var id = MATERIALS[i]
-			if delta[i] == 0 or (delta[i] > 0) != refund: continue
-			var left = absi(delta[i])
+			var amount = delta[i] if i < 3 else panels[i-3]
+			if amount == 0 or (amount > 0) != refund: continue
+			var left = absi(amount)
 			for box in boxes:
 				var n = mini(left,box.room(id,0) if refund else box.available(id))
 				if n:
@@ -432,7 +440,7 @@ func deposit(chest: Chest,mode: int) -> String:
 		var s = carried.stacks[i]
 		if not s or s.locked: continue
 		if mode == KEY_G and not chest.counts[s.id]: continue
-		if mode == KEY_B and s.id not in MATERIALS: continue
+		if mode == KEY_B and Chest.category(s.id) != 3: continue
 		if mode == KEY_H and s.id not in CROPS: continue
 		var n = mini(chest.room(s.id,s.quality),s.count)
 		left += s.count-n

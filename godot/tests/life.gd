@@ -4,10 +4,11 @@ const Bag = preload('res://bag.gd')
 const Cabin = preload('res://cabin.gd')
 
 func run():
-	var town = preload('res://town.tscn').instantiate()
+	var town = preload('res://tests/fixture.gd').new()
 	town.persistence = false
 	Engine.get_main_loop().root.add_child(town)
 	town.set_process(false)
+	town.set_physics_process(false)
 	var bag = town.bag
 	bag.earn(3000,'经营资金')
 	assert(town.open_chest(bag.storage) == '已离开箱子' and not town.pack.visible)
@@ -155,7 +156,8 @@ func _kitchen(town):
 	bag.fridge.add(Bag.CARROT,1)
 	var free = bag.backpack.count(-1)
 	bag.give(Bag.COAT,free)
-	town.life.interact(town,Cabin.Piece.new(Cabin.STOVE,Vector2i.ZERO))
+	preload('res://tests/kitchen.gd').build_stove(town)
+	town.use_house(town.cabin.nearby(town.player))
 	for i in 2:
 		_choose(town,'白萝卜×1 + 胡萝卜')
 		assert(town.commands.visible and town.commands.heading.text.begins_with('燃气灶'))

@@ -1,0 +1,31 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://data/recipes/workshop.gd" id="1"]
+[ext_resource type="Script" path="res://data/recipes/workshop_level.gd" id="2"]
+
+[sub_resource type="Resource" id="workshop_level_0"]
+script = ExtResource("2")
+resource_name = "手作"
+label = "手作"
+
+[sub_resource type="Resource" id="workshop_level_1"]
+script = ExtResource("2")
+resource_name = "一级木工台"
+label = "一级木工台"
+cost = Dictionary[int, int]({58: 4, 9: 3})
+
+[sub_resource type="Resource" id="workshop_level_2"]
+script = ExtResource("2")
+resource_name = "二级石工台"
+label = "二级石工台"
+cost = Dictionary[int, int]({58: 6, 59: 4})
+
+[sub_resource type="Resource" id="workshop_level_3"]
+script = ExtResource("2")
+resource_name = "三级精工台"
+label = "三级精工台"
+cost = Dictionary[int, int]({59: 8, 10: 4, 58: 6})
+
+[resource]
+script = ExtResource("1")
+entries = Array[ExtResource("2")]([SubResource("workshop_level_0"), SubResource("workshop_level_1"), SubResource("workshop_level_2"), SubResource("workshop_level_3")])

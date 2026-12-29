@@ -3,12 +3,17 @@ extends Control
 signal picked(row: int,index: int)
 const Icons = preload('res://item_icons.gd')
 const Bag = preload('res://bag.gd')
+const Cabin = preload('res://cabin.gd')
+const FURNITURE = [Bag.TABLE,Bag.CHAIR,Bag.BED,Bag.CABINET,Bag.BOOKCASE,Bag.SOFA,Bag.TV,Bag.DESK,
+	Bag.STOVE,Bag.SINK,Bag.FRIDGE,Bag.PLANT,Bag.LAMP,Bag.SCREEN,Bag.BENCH,Bag.PLANTER,Bag.LANTERN]
 const CELL = 76
 const COLS = 8
 const HEADER = 24
 const ROW = HEADER+74
-const GOLD = Color('ffe1a2')
-const JADE = Color('91dfc9')
+const Paper = preload('res://paper.gd')
+var tray = Paper.box(Paper.SHEET,Paper.INK,10,2,4)
+var slot_tile = Paper.box(Paper.SHEET,Paper.TAN)
+var tab = Paper.box(Paper.SAGE,Paper.SAGE,4,0)
 var bag: Bag
 var stage: int = 0
 var tools: Dictionary = {}
@@ -20,12 +25,14 @@ var amounts = PackedInt32Array()
 var qualities = PackedInt32Array()
 var selected = -1
 var selected_tool = -1
+var durability = -1
 var item_count = 0
 var focus_row = -1
 var hover = -1
 
 func _ready():
 	texture_filter = TEXTURE_FILTER_NEAREST
+	theme = Paper.theme()
 	mouse_exited.connect(highlight.bind(-1))
 	if bag: sync()
 
@@ -43,6 +50,10 @@ func _page(index: int) -> int:
 
 func _pages(count: int) -> int:
 	return _page(count-1)+1
+
+func cycle_furniture(step: int):
+	var index = posmod(FURNITURE.find(bag.selected)+step,FURNITURE.size())
+	bag.equip(bag.find_slot(FURNITURE[index]))
 
 func navigate(code: int):
 	if bag.building and stage == 0: return
@@ -131,8 +142,11 @@ func sync():
 				changed = true
 			i += 1
 		var active = commands.find(tool)
-		if active != selected_tool:
+		var equipment = Bag.build_tool(tool)
+		var uses = bag.items[equipment] if equipment >= 0 else -1
+		if active != selected_tool or durability != uses:
 			selected_tool = active
+			durability = uses
 			changed = true
 	var start = _page(selected)*COLS
 	for i in COLS:
@@ -149,8 +163,9 @@ func sync():
 
 func _draw():
 	if not bag: return
-	draw_rect(Rect2(-6,-6,size.x+12,size.y+12),Color('191827eb'))
-	_draw_row(2,'构件' if bag.building else '背包',selected,item_count)
+	draw_style_box(tray,Rect2(-6,-6,size.x+12,size.y+12))
+	var title = '家具' if tool == Cabin.FURNISH and stage != 1 else '构件'
+	_draw_row(2,title if bag.building else '背包',selected,item_count)
 	if bag.building: _draw_row(1,'建筑工具',selected_tool,commands.size())
 
 func _draw_row(row: int,title: String,current: int,count: int):
@@ -158,38 +173,43 @@ func _draw_row(row: int,title: String,current: int,count: int):
 	var lower = row == 1
 	var y = ROW if lower else 0
 	var focused = focus_row == row
-	var accent = GOLD if focused else JADE
+	var accent = Paper.RUST if focused else Paper.PINE
 	var page = _page(current)
-	var label = title+'   %d / %d' % [page+1,_pages(count)]
+	var label = '%d / %d' % [page+1,_pages(count)]
 	if current >= 0:
-		label += '    ·    '+(tools[tool] if lower else Bag.NAMES[slots[current%COLS]])
-	draw_rect(Rect2(2,y+5,4,14),accent)
-	draw_string(font,Vector2(14,y+17),label,HORIZONTAL_ALIGNMENT_LEFT,350,14,accent)
+		label += '  ·  '+(tools[tool] if lower else Bag.NAMES[slots[current%COLS]])
+		if lower and durability >= 0:
+			var equipment = Bag.build_tool(tool)
+			label += '   %s %s' % [Bag.NAMES[equipment],('%d/%d' % [durability,Bag.USES]) if durability else ('需修理' if bag.find_slot(equipment) >= 0 else '未携带')]
+		elif lower: label += '   不耗耐久'
+	tab.bg_color = accent
+	draw_style_box(tab,Rect2(2,y+1,72,21))
+	draw_string(font,Vector2(2,y+17),title,HORIZONTAL_ALIGNMENT_CENTER,72,15,Paper.SHEET)
+	draw_string(font,Vector2(83,y+17),label,HORIZONTAL_ALIGNMENT_LEFT,340,15,Paper.INK)
 	if focused:
-		draw_string(font,Vector2(360,y+17),'← →  选格      ↑ ↓  翻页',HORIZONTAL_ALIGNMENT_RIGHT,242,14,GOLD)
+		draw_string(font,Vector2(425,y+17),'← → 选格    ↑ ↓ 翻页',HORIZONTAL_ALIGNMENT_RIGHT,178,15,Paper.PINE)
 	for i in COLS:
 		var index = page*COLS+i
 		var p = Vector2(i*CELL+2,y+HEADER+1)
 		var cell = Rect2(p,Vector2(72,72))
 		var held = index == current
 		var over = hover == (i+COLS if lower else i)
-		var fill = Color('46465b' if over else '2b2d40')
-		if held: fill = Color('785539' if focused else '305356')
-		draw_rect(cell,fill)
-		var border = (3 if focused else 2) if held else 1
-		draw_rect(cell,accent if held or over else Color('a67d58'),false,border)
+		slot_tile.bg_color = Paper.SAGE if over else Paper.SHEET.lerp(Paper.TAN,.38)
+		if held: slot_tile.bg_color = Paper.SHEET.lerp(Paper.GOLD,.52) if focused else Paper.SAGE
+		slot_tile.set_border_width_all((3 if focused else 2) if held else 1)
+		slot_tile.border_color = accent if held or over else Paper.TAN
+		draw_style_box(slot_tile,cell)
 		if index >= count: continue
-		if lower:
-			var text: String = tools[commands[index]]
-			draw_string(font,p+Vector2(0,42),text,HORIZONTAL_ALIGNMENT_CENTER,72,mini(17,68/maxi(1,text.length())),accent)
-			continue
-		var id = slots[i]
-		if id < 0: continue
-		Icons.draw(self,p+Vector2(15,9 if bag.building else 13),id)
-		if qualities[i]: draw_string(font,p+Vector2(42,17),Bag.QUALITY[qualities[i]],HORIZONTAL_ALIGNMENT_LEFT,-1,12,GOLD)
+		var id = Icons.build_icon(commands[index]) if lower else slots[i]
+		if not lower and id < 0: continue
+		Icons.draw(self,p+Vector2(15,6 if bag.building else 10),id)
 		if bag.building:
-			draw_string(font,p+Vector2(0,66),Bag.NAMES[id],HORIZONTAL_ALIGNMENT_CENTER,72,13,accent)
-		elif id in Bag.TOOLS:
-			draw_rect(Rect2(p+Vector2(10,60),Vector2(52,4)),Color('171524'))
-			draw_rect(Rect2(p+Vector2(10,60),Vector2(52.0*amounts[i]/Bag.USES,4)),Color('8fdcb9') if amounts[i]>5 else Color('f1866b'))
-		else: draw_string(font,p+Vector2(4,65),str(amounts[i]),HORIZONTAL_ALIGNMENT_RIGHT,60,16,GOLD)
+			var text = tools[commands[index]] if lower else Bag.NAMES[id]
+			var removal = lower and commands[index] in [KEY_DELETE,KEY_K]
+			draw_string(font,p+Vector2(0,64),text,HORIZONTAL_ALIGNMENT_CENTER,72,13 if text.length() > 4 else 15,Paper.RUST if removal else Paper.INK)
+			continue
+		if qualities[i]: draw_string(font,p+Vector2(6,65),Bag.QUALITY[qualities[i]],HORIZONTAL_ALIGNMENT_LEFT,30,14,Paper.RUST)
+		if id in Bag.TOOLS:
+			draw_rect(Rect2(p+Vector2(10,59),Vector2(52,5)),Paper.TAN)
+			draw_rect(Rect2(p+Vector2(10,59),Vector2(52.0*amounts[i]/Bag.USES,5)),Paper.PINE if amounts[i]>5 else Paper.RUST)
+		else: draw_string(font,p+Vector2(36,65),'×'+str(amounts[i]),HORIZONTAL_ALIGNMENT_RIGHT,31,15,Paper.INK)

@@ -1,9 +1,9 @@
 extends RefCounted
 
 # Coordinates run from the crown down to the tips of the roots.
-const BARK := [Color('342637'), Color('503044'), Color('764145'), Color('a35f48'), Color('ce8857')]
-const CHERRY := [Color('62324f'), Color('903e61'), Color('b95271'), Color('da6a81'), Color('f58c97'), Color('ffadb2'), Color('ffd1c1'), Color('fff1d9')]
-const LEAF := [Color('1b3540'), Color('214b49'), Color('2e6251'), Color('417c50'), Color('62974a'), Color('8bb94d'), Color('b5d464'), Color('e3e986')]
+const BARK := [Color('342e34'), Color('513c38'), Color('755045'), Color('a47050'), Color('cca16e')]
+const CHERRY := [Color('573e57'), Color('824f68'), Color('ab687b'), Color('d98992'), Color('f2a9a5'), Color('ffcac0'), Color('ffe1cd'), Color('fff4dd')]
+const LEAF := [Color('193438'), Color('254b43'), Color('36654d'), Color('528351'), Color('7ba253'), Color('a4c25f'), Color('ccdb81'), Color('f3e9a6')]
 # x, y, horizontal and vertical reach, light level. Back boughs first.
 const BACK := [
 	[31,56,20,11,1], [78,54,21,12,1], [54,45,29,16,1],
@@ -60,7 +60,16 @@ func _limb(x: int,y: int,end_x: int,end_y: int,start: int,tip: int):
 		image.fill_rect(Rect2i(p.x-r+1,p.y-r+1,2*r-1,2*r-1),BARK[1])
 		image.fill_rect(Rect2i(p.x-r+1,p.y-r+1,r,r*2-1),BARK[2])
 		if r>1:
-			image.fill_rect(Rect2i(p.x-r+1,p.y-r+1,1,r),BARK[4 if i%9<3 else 3])
+			# Broken ridges follow the limb, in shade immediately beneath the crown.
+			var ridge := p.x-r+1
+			var top := p.y-r+1
+			image.fill_rect(Rect2i(ridge,top,1,r),BARK[4 if p.y>80 and (i+x)%11<4 else 3])
+			if r>=4:
+				var split := (i/6+x)%3
+				image.fill_rect(Rect2i(ridge+2+split,top,1,r),BARK[1])
+				image.fill_rect(Rect2i(p.x+r-2,top,1,r),BARK[0 if split==1 else 2])
+				if p.y>101 and split!=1:
+					image.fill_rect(Rect2i(ridge,top,2,r),LEAF[2+split])
 
 func _crown(boughs: Array):
 	for b in boughs:
@@ -79,20 +88,33 @@ func _crown(boughs: Array):
 			var span := roundi(rx*sqrt(1.0-float(row*row)/(ry*ry)))
 			for x in range(-span,span+1,4):
 				var p := center + Vector2i(x+rng.randi_range(-1,1),row+rng.randi_range(-1,1))
-				var tone := light-roundi(1.6*row/ry+.8*x/rx)+rng.randi_range(-1,0)
-				_fan(p,clampi(tone,0,5))
+				# Broad planes of shade, with occasional leaves catching the light.
+				var tone := light-roundi(1.8*row/ry+1.1*x/rx)-int(rng.randf()<.18)
+				# Group neighbouring fans into lit shelves rather than uniform stippling.
+				var shelf := hash(Vector2i(p.x/9,p.y/6))%5
+				_fan(p,clampi(tone-int(shelf==0)+int(shelf==4),0,5))
 
 func _fan(p: Vector2i, tone: int):
 	var r := rng.randi_range(2,4)
 	image.fill_rect(Rect2i(p.x-r,p.y-1,2*r+1,3),shades[tone])
 	image.fill_rect(Rect2i(p.x-r+1,p.y-2,2*r,5),shades[tone])
+	var shade: Color = shades[maxi(0,tone-1)]
+	var fleck := (p.x*7+p.y*3)%5
+	image.fill_rect(Rect2i(p.x+1,p.y+1,r,2),shade)
 	image.fill_rect(Rect2i(p.x-r,p.y-2,r+1,2),shades[tone+1])
 	if blossom:
-		image.fill_rect(Rect2i(p.x-1,p.y-3,2,4),shades[tone+2])
-		image.fill_rect(Rect2i(p.x-2,p.y-2,4,2),shades[tone+2])
+		var petal: Color = shades[tone+1+int(fleck<2)]
+		image.fill_rect(Rect2i(p.x-1,p.y-3,2,4),petal)
+		image.fill_rect(Rect2i(p.x-2,p.y-2,4,2),petal)
 		image.set_pixelv(p+Vector2i.UP,shades[tone])
-		if tone>=4: image.set_pixelv(p+Vector2i.RIGHT,Color('ffd681'))
+		image.set_pixelv(p+Vector2i(-1,-2),shades[tone+2])
+		if tone>=4 and fleck<2: image.set_pixelv(p+Vector2i.RIGHT,Color('ffd681'))
 	else:
 		image.fill_rect(Rect2i(p.x+1,p.y-2,3,2),shades[tone+1])
-		image.fill_rect(Rect2i(p.x-2,p.y-3,2,2),shades[tone+2])
-		image.set_pixelv(p+Vector2i(2,1),shades[tone+1])
+		image.fill_rect(Rect2i(p.x-1,p.y-1,1,2),shade)
+		image.set_pixelv(p+Vector2i(-2,0),shades[tone+1])
+		if rng.randf()<.36:
+			image.fill_rect(Rect2i(p.x-2,p.y-3,2,2),shades[tone+2])
+			image.set_pixelv(p+Vector2i(2,1),shades[tone+1])
+		elif fleck==3:
+			image.fill_rect(Rect2i(p.x+1,p.y-2,2,1),shades[tone+2])

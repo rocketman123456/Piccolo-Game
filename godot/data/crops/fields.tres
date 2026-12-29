@@ -1,0 +1,106 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://data/crops/field_catalog.gd" id="1"]
+[ext_resource type="Script" path="res://data/crops/field_crop.gd" id="2"]
+
+[sub_resource type="Resource" id="field_crop_0"]
+script = ExtResource("2")
+resource_name = "白萝卜"
+seed = 2
+fruit = 11
+seed_price = 9
+days = 3
+seasons = "春秋"
+repeat = 0
+picks = 1
+color = "fff0c9"
+
+[sub_resource type="Resource" id="field_crop_1"]
+script = ExtResource("2")
+resource_name = "胡萝卜"
+seed = 3
+fruit = 12
+seed_price = 14
+days = 5
+seasons = "春夏秋"
+repeat = 0
+picks = 1
+color = "f4994c"
+
+[sub_resource type="Resource" id="field_crop_2"]
+script = ExtResource("2")
+resource_name = "马铃薯"
+seed = 37
+fruit = 43
+seed_price = 24
+days = 6
+seasons = "春秋"
+repeat = 0
+picks = 1
+color = "d6a469"
+
+[sub_resource type="Resource" id="field_crop_3"]
+script = ExtResource("2")
+resource_name = "卷心菜"
+seed = 38
+fruit = 44
+seed_price = 36
+days = 8
+seasons = "春秋冬"
+repeat = 0
+picks = 1
+color = "9acc72"
+
+[sub_resource type="Resource" id="field_crop_4"]
+script = ExtResource("2")
+resource_name = "草莓"
+seed = 39
+fruit = 45
+seed_price = 65
+days = 8
+seasons = "春"
+repeat = 3
+picks = 4
+color = "f54854"
+
+[sub_resource type="Resource" id="field_crop_5"]
+script = ExtResource("2")
+resource_name = "番茄"
+seed = 40
+fruit = 46
+seed_price = 68
+days = 7
+seasons = "春夏"
+repeat = 3
+picks = 4
+color = "e25340"
+
+[sub_resource type="Resource" id="field_crop_6"]
+script = ExtResource("2")
+resource_name = "黄瓜"
+seed = 41
+fruit = 47
+seed_price = 55
+days = 6
+seasons = "春夏"
+repeat = 2
+picks = 5
+color = "6da23c"
+trellis = true
+
+[sub_resource type="Resource" id="field_crop_7"]
+script = ExtResource("2")
+resource_name = "南瓜"
+seed = 42
+fruit = 48
+seed_price = 70
+days = 12
+seasons = "夏秋"
+repeat = 0
+picks = 1
+color = "f49b3d"
+sprawling = true
+
+[resource]
+script = ExtResource("1")
+entries = Array[ExtResource("2")]([SubResource("field_crop_0"), SubResource("field_crop_1"), SubResource("field_crop_2"), SubResource("field_crop_3"), SubResource("field_crop_4"), SubResource("field_crop_5"), SubResource("field_crop_6"), SubResource("field_crop_7")])

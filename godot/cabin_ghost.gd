@@ -38,7 +38,13 @@ func finish():
 	var batch: MultiMesh = batches[int(volume)]
 	if batch.instance_count < transforms.size(): batch.instance_count = maxi(transforms.size(),batch.instance_count*2)
 	for i in transforms.size():
-		batch.set_instance_transform(i,transforms[i])
+		var t = transforms[i]
+		# Paint and replacement previews wrap existing faces rather than sharing their depth.
+		if volume:
+			t.basis.x.x += .008
+			t.basis.y.y += .008
+			t.basis.z.z += .008
+		batch.set_instance_transform(i,t)
 		batch.set_instance_color(i,colors[i])
 	batch.visible_instance_count = transforms.size()
 	transforms.clear()

@@ -1,0 +1,134 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://data/recipes/wild_book.gd" id="1"]
+[ext_resource type="Script" path="res://data/recipes/wild_recipe.gd" id="2"]
+
+[sub_resource type="Resource" id="wild_recipe_0"]
+script = ExtResource("2")
+resource_name = "水壶 · 简易工作台"
+product = "水壶"
+amount = 1
+ingredients = Dictionary[String, int]({"竹材": 2, "绳子": 1})
+station = "简易工作台"
+minutes = 8
+
+[sub_resource type="Resource" id="wild_recipe_1"]
+script = ExtResource("2")
+resource_name = "稻秧 · 随身"
+product = "稻秧"
+amount = 3
+ingredients = Dictionary[String, int]({"水稻种子": 2, "清水": 1})
+station = ""
+minutes = 10
+
+[sub_resource type="Resource" id="wild_recipe_2"]
+script = ExtResource("2")
+resource_name = "灵稻秧 · 随身"
+product = "灵稻秧"
+amount = 3
+ingredients = Dictionary[String, int]({"灵稻种子": 2, "清水": 1})
+station = ""
+minutes = 10
+
+[sub_resource type="Resource" id="wild_recipe_3"]
+script = ExtResource("2")
+resource_name = "水稻 · 晒架"
+product = "水稻"
+amount = 3
+ingredients = Dictionary[String, int]({"稻束": 1})
+station = "晒架"
+minutes = 15
+
+[sub_resource type="Resource" id="wild_recipe_4"]
+script = ExtResource("2")
+resource_name = "灵稻 · 晒架"
+product = "灵稻"
+amount = 3
+ingredients = Dictionary[String, int]({"灵稻束": 1})
+station = "晒架"
+minutes = 15
+
+[sub_resource type="Resource" id="wild_recipe_5"]
+script = ExtResource("2")
+resource_name = "米糠 · 磨坊"
+product = "米糠"
+amount = 2
+ingredients = Dictionary[String, int]({"水稻": 1})
+station = "磨坊"
+minutes = 5
+
+[sub_resource type="Resource" id="wild_recipe_6"]
+script = ExtResource("2")
+resource_name = "稻壳 · 晒架"
+product = "稻壳"
+amount = 2
+ingredients = Dictionary[String, int]({"稻束": 1})
+station = "晒架"
+minutes = 8
+
+[sub_resource type="Resource" id="wild_recipe_7"]
+script = ExtResource("2")
+resource_name = "茶叶 · 晒架"
+product = "茶叶"
+amount = 3
+ingredients = Dictionary[String, int]({"茶树": 2})
+station = "晒架"
+minutes = 12
+
+[sub_resource type="Resource" id="wild_recipe_8"]
+script = ExtResource("2")
+resource_name = "菜籽油 · 磨坊"
+product = "菜籽油"
+amount = 1
+ingredients = Dictionary[String, int]({"油菜": 3})
+station = "磨坊"
+minutes = 12
+
+[sub_resource type="Resource" id="wild_recipe_9"]
+script = ExtResource("2")
+resource_name = "棉线 · 织布机"
+product = "棉线"
+amount = 2
+ingredients = Dictionary[String, int]({"棉花": 2})
+station = "织布机"
+minutes = 8
+
+[sub_resource type="Resource" id="wild_recipe_10"]
+script = ExtResource("2")
+resource_name = "梅干 · 晒架"
+product = "梅干"
+amount = 2
+ingredients = Dictionary[String, int]({"梅子": 3})
+station = "晒架"
+minutes = 16
+
+[sub_resource type="Resource" id="wild_recipe_11"]
+script = ExtResource("2")
+resource_name = "柿饼 · 晒架"
+product = "柿饼"
+amount = 2
+ingredients = Dictionary[String, int]({"柿子": 3})
+station = "晒架"
+minutes = 16
+
+[sub_resource type="Resource" id="wild_recipe_12"]
+script = ExtResource("2")
+resource_name = "草木染料 · 料理台"
+product = "草木染料"
+amount = 2
+ingredients = Dictionary[String, int]({"红叶": 2, "清水": 1})
+station = "料理台"
+minutes = 8
+
+[sub_resource type="Resource" id="wild_recipe_13"]
+script = ExtResource("2")
+resource_name = "菌棒 · 随身"
+product = "菌棒"
+amount = 1
+ingredients = Dictionary[String, int]({"原木": 1, "香菇": 1})
+station = ""
+minutes = 6
+
+[resource]
+script = ExtResource("1")
+entries = Array[ExtResource("2")]([SubResource("wild_recipe_0"), SubResource("wild_recipe_1"), SubResource("wild_recipe_2"), SubResource("wild_recipe_3"), SubResource("wild_recipe_4"), SubResource("wild_recipe_5"), SubResource("wild_recipe_6"), SubResource("wild_recipe_7"), SubResource("wild_recipe_8"), SubResource("wild_recipe_9"), SubResource("wild_recipe_10"), SubResource("wild_recipe_11"), SubResource("wild_recipe_12"), SubResource("wild_recipe_13")])

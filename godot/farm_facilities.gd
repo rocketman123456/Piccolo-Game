@@ -20,16 +20,19 @@ const PLANS = {
 	'recycler': ['自动堆肥器',Vector3i(16,10,4),'清晨空箱自动投入两份残株'],
 	'fence': ['农田围栏',Vector3i(10,0,0),'划出南田边界'],
 }
+# Visual anchors along the two field edges. Upgrades share their host's frame.
+const FIELD_EDGE = {
+	'well': Vector2(2.15,-2.24), 'barrel': Vector2(2.95,-2.24),
+	'compost': Vector2(3.62,-2.24), 'nursery': Vector2(5.46,-2.24),
+	'hive': Vector2(1.46,3.18), 'granary': Vector2(2.55,3.18),
+	'rack': Vector2(5.73,3.18), 'shed': Vector2(6.65,3.18),
+}
 const STAGES = {
 	'sprinkler': [2,'well'],
 	'feeder': [4,'granary'],
 	'recycler': [7,'compost'],
 }
-const RECIPES = [
-	[{Bag.DRIED:1},Bag.FEED,14,0,1],
-	[{Bag.DRIED:1,Bag.HONEY:1},Bag.PICKLES,2,1,2],
-	[{Bag.PICKLES:1,Bag.EGG:1,Bag.MILK:1},Bag.MEAL,2,1,2],
-]
+static var RECIPES = preload('res://data/recipes/town_ferment.tres').fermentation()
 var built := {}
 var scraps := 0
 var water := 0
@@ -65,9 +68,10 @@ func dawn(sky: String):
 		scraps -= 2
 		_start_compost()
 
-func ready_count() -> int:
+func ready_count(include_ferment = true) -> int:
 	var count := honey
 	for id in batches:
+		if id == 'ferment' and not include_ferment: continue
 		if batches[id].ready: count += batches[id].count
 	return count
 
@@ -79,8 +83,8 @@ func _wait_label(id: String) -> String:
 func menu(town,i: int):
 	var farm = town.farm
 	var options = {'建造 / 扩田  ·  储物箱材料也可用':_plans.bind(town),'作物图鉴 / 选种':_guide.bind(town)}
-	var ready := ready_count()
-	if ready: options['一键领取设施成品  ·  共%d件' % ready] = collect_all.bind(town.bag)
+	var ready := ready_count(town.life.kitchen.near_ferment(town))
+	if ready: options['一键领取设施成品  ·  共%d件' % ready] = collect_all.bind(town)
 	if i >= 0 and i < farm.plots.size():
 		var s = farm.plots[i]
 		options['田地%d  ·  ' % (i+1)+farm._detail(i)] = farm._detail.bind(i)
@@ -96,11 +100,14 @@ func menu(town,i: int):
 			'shed': options['农具棚  ·  修理 / 升级'] = _shed.bind(town)
 			'compost','rack','nursery','ferment':
 				var label: String = PLANS[id][0]+'  ·  '
+				if id == 'ferment': label += '田地南侧 · '
 				if id in batches:
 					var b = batches[id]
 					label += ('领取' if b.ready else _wait_label(id)+' · ')+Bag.NAMES[b.item]+'×%d' % b.count
-					options[label] = _collect.bind(town.bag,id)
-				else: options[label+PLANS[id][2]] = _inputs.bind(town,id)
+				else: label += PLANS[id][2]
+				if id == 'ferment': options[label] = town.life.kitchen.ferment.bind(town)
+				elif id in batches: options[label] = _collect.bind(town.bag,id)
+				else: options[label] = _inputs.bind(town,id)
 	town.menu('农场  ·  %d格  ·  %s季  ·  %s' % [farm.plots.size(),farm.season,farm.weather],options,menu.bind(town,i),false)
 
 func _guide(town) -> String:
@@ -182,16 +189,6 @@ func _collect_honey(bag) -> String:
 
 func _inputs(town,id: String) -> String:
 	var options = {}
-	if id == 'ferment':
-		for recipe in RECIPES:
-			var inputs = []
-			for item in recipe[0]:
-				inputs.append('%s×%d' % [Bag.NAMES[item],recipe[0][item]])
-			var quality = Bag.QUALITY[recipe[3]] if recipe[3] else ''
-			var label = '%s → %s%s×%d · %d天' % [' + '.join(inputs),quality,Bag.NAMES[recipe[1]],recipe[2],recipe[4]]
-			options[label] = _ferment.bind(town.bag,recipe)
-		town.menu('发酵缸 · 使用随身未锁定原料',options,_inputs.bind(town,id))
-		return ''
 	if id == 'compost': options['残株×2 → 肥料×2  ·  现有%d' % scraps] = _process_batch.bind(town.bag,id,-1)
 	for fruit in Bag.CROPS:
 		var label = Bag.NAMES[fruit]+'×1 → '
@@ -235,13 +232,15 @@ func _collect(bag,id: String) -> String:
 	batches.erase(id)
 	return '取得%s ×%d' % [Bag.NAMES[b.item],b.count]
 
-func collect_all(bag) -> String:
-	var total := ready_count()
+func collect_all(town) -> String:
+	var near: bool = town.life.kitchen.near_ferment(town)
+	var total := ready_count(near)
 	if not total: return '暂无可领取的成品'
-	if honey: _collect_honey(bag)
+	if honey: _collect_honey(town.bag)
 	for id in batches.keys():
-		if batches[id].ready: _collect(bag,id)
-	var left := ready_count()
+		if id == 'ferment' and not near: continue
+		if batches[id].ready: _collect(town.bag,id)
+	var left := ready_count(near)
 	return '已领取%d件' % (total-left)+(' · 空间不足，保留%d件' % left if left else '')
 
 func _shed(town) -> String:

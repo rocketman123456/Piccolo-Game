@@ -1,0 +1,125 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://data/recipes/wild_book.gd" id="1"]
+[ext_resource type="Script" path="res://data/recipes/wild_recipe.gd" id="2"]
+
+[sub_resource type="Resource" id="wild_recipe_0"]
+script = ExtResource("2")
+resource_name = "竹制水渠 · 随身"
+product = "竹制水渠"
+amount = 4
+ingredients = Dictionary[String, int]({"竹材": 2, "藤蔓": 1})
+station = ""
+minutes = 4
+
+[sub_resource type="Resource" id="wild_recipe_1"]
+script = ExtResource("2")
+resource_name = "石制水渠 · 切石台"
+product = "石制水渠"
+amount = 6
+ingredients = Dictionary[String, int]({"石材": 3, "黏土": 1})
+station = "切石台"
+minutes = 10
+
+[sub_resource type="Resource" id="wild_recipe_2"]
+script = ExtResource("2")
+resource_name = "水闸 · 简易工作台"
+product = "水闸"
+amount = 1
+ingredients = Dictionary[String, int]({"木板": 2, "竹材": 1, "绳子": 1})
+station = "简易工作台"
+minutes = 8
+
+[sub_resource type="Resource" id="wild_recipe_3"]
+script = ExtResource("2")
+resource_name = "水井 · 简易工作台"
+product = "水井"
+amount = 1
+ingredients = Dictionary[String, int]({"石材": 6, "木板": 3, "绳子": 2})
+station = "简易工作台"
+minutes = 30
+
+[sub_resource type="Resource" id="wild_recipe_4"]
+script = ExtResource("2")
+resource_name = "蓄水池 · 简易工作台"
+product = "蓄水池"
+amount = 1
+ingredients = Dictionary[String, int]({"石砖": 4, "黏土": 2})
+station = "简易工作台"
+minutes = 15
+
+[sub_resource type="Resource" id="wild_recipe_5"]
+script = ExtResource("2")
+resource_name = "水车 · 木工工作台"
+product = "水车"
+amount = 1
+ingredients = Dictionary[String, int]({"木板": 6, "原木": 2, "铁锭": 1})
+station = "木工工作台"
+minutes = 35
+
+[sub_resource type="Resource" id="wild_recipe_6"]
+script = ExtResource("2")
+resource_name = "洒水器 · 匠人工作台"
+product = "洒水器"
+amount = 1
+ingredients = Dictionary[String, int]({"铜锭": 2, "铁锭": 1, "竹材": 2})
+station = "匠人工作台"
+minutes = 20
+
+[sub_resource type="Resource" id="wild_recipe_7"]
+script = ExtResource("2")
+resource_name = "田埂 · 随身"
+product = "田埂"
+amount = 4
+ingredients = Dictionary[String, int]({"黏土": 1, "碎石": 2})
+station = ""
+minutes = 4
+
+[sub_resource type="Resource" id="wild_recipe_8"]
+script = ExtResource("2")
+resource_name = "水桶 · 简易工作台"
+product = "水桶"
+amount = 1
+ingredients = Dictionary[String, int]({"木板": 2, "绳子": 1})
+station = "简易工作台"
+minutes = 6
+
+[sub_resource type="Resource" id="wild_recipe_9"]
+script = ExtResource("2")
+resource_name = "鱼饵 · 随身"
+product = "鱼饵"
+amount = 5
+ingredients = Dictionary[String, int]({"小麦": 1})
+station = ""
+minutes = 2
+
+[sub_resource type="Resource" id="wild_recipe_10"]
+script = ExtResource("2")
+resource_name = "鱼饵 · 随身"
+product = "鱼饵"
+amount = 4
+ingredients = Dictionary[String, int]({"蚯蚓": 1})
+station = ""
+minutes = 1
+
+[sub_resource type="Resource" id="wild_recipe_11"]
+script = ExtResource("2")
+resource_name = "鱼篓 · 随身"
+product = "鱼篓"
+amount = 1
+ingredients = Dictionary[String, int]({"竹材": 3, "藤蔓": 2})
+station = ""
+minutes = 6
+
+[sub_resource type="Resource" id="wild_recipe_12"]
+script = ExtResource("2")
+resource_name = "渔网 · 简易工作台"
+product = "渔网"
+amount = 1
+ingredients = Dictionary[String, int]({"绳子": 3, "木棍": 2})
+station = "简易工作台"
+minutes = 8
+
+[resource]
+script = ExtResource("1")
+entries = Array[ExtResource("2")]([SubResource("wild_recipe_0"), SubResource("wild_recipe_1"), SubResource("wild_recipe_2"), SubResource("wild_recipe_3"), SubResource("wild_recipe_4"), SubResource("wild_recipe_5"), SubResource("wild_recipe_6"), SubResource("wild_recipe_7"), SubResource("wild_recipe_8"), SubResource("wild_recipe_9"), SubResource("wild_recipe_10"), SubResource("wild_recipe_11"), SubResource("wild_recipe_12")])

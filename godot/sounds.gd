@@ -56,7 +56,7 @@ func play(cue: String, db := 0.0, pitch := 1.0):
 	voice.volume_db = db
 	var spread := 0.075 if step else 0.027
 	voice.pitch_scale = pitch if cue == "piano" else pitch * variation.randf_range(1.0 - spread, 1.0 + spread)
-	voice.play()
+	if DisplayServer.get_name() != 'headless': voice.play()
 	play_count += 1
 
 # Layer short resonances and filtered transients in a mono mix. Times are milliseconds.

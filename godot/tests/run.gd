@@ -54,12 +54,12 @@ func check_music(town):
 	var full = day.volume_linear
 	var start = town.minutes
 	town.minutes = 1080
-	town._process(0)
+	town.step(0)
 	music._process(0.5)
 	assert(day.volume_linear < full and day.volume_linear > 0)
 	assert(music.players[1].playing and music.players[1].volume_linear > 0)
 	town.minutes = 360
-	town._process(0)
+	town.step(0)
 	music._process(2.0)
 	assert(day.playing and not music.players[1].playing)
 	town.minutes = start
@@ -68,7 +68,7 @@ func check_music(town):
 	assert(not day.playing and music.players[2].playing)
 	var slot = town.story.slot
 	town.story.slot = 3
-	town._process(0)
+	town.step(0)
 	music._process(2.0)
 	assert(music.players[3].playing and not music.players[2].playing)
 	town.story.slot = slot
@@ -80,35 +80,41 @@ func check_music(town):
 	music._process(2.0)
 	assert(day.playing and is_equal_approx(day.volume_linear,full))
 
+func debug_action(town,label: String):
+	town.key(KEY_F12)
+	var index = town.commands.entries.find(label)
+	assert(town.commands.visible and index >= 0)
+	town.commands.list.get_child(index).pressed.emit()
+
 func check_daylight(town):
 	var start = town.minutes
 	var slot = town.story.slot
 	for minute in [270,339,420,720,1010,1053,1080,1128,1155,1200,1410]:
-		town.key(KEY_L)
-		town._process(0)
-		assert(town.light_minute == minute and town.hud.clock.text.contains('预览'))
+		debug_action(town,'光照 · 下一时刻')
+		town.step(0)
+		assert(town.climate.light_minute == minute and town.hud.clock.text.contains('预览'))
 		assert(is_equal_approx(town.world.tree_shadows[0].rotation.y,town.sun.rotation.y))
 		assert(is_equal_approx(town.troupe.shadows[0].rotation.y,town.sun.rotation.y))
 		if minute == 420: assert(town.sun.rotation.y > 0 and town.camera.environment.fog_density > .8)
 		if minute == 720: assert(town.sun.light_energy > 1 and town.camera.environment.fog_density < .6)
 		if minute == 1080: assert(town.sun.rotation.y < 0 and town.world.lamps[0].light_energy > 1)
 		if minute == 1200: assert(town.sun.light_energy < .4 and town.world.lamps[0].light_energy > 3)
-	town.key(KEY_L)
-	town._process(0)
-	assert(town.light_minute == 270)
-	town.key(KEY_K)
+	debug_action(town,'光照 · 下一时刻')
+	town.step(0)
+	assert(town.climate.light_minute == 270)
+	debug_action(town,'光照 · 上一时刻')
 	town.key(KEY_TAB)
-	assert(town.light_minute == 1410 and town.story.slot == slot)
-	town.key(KEY_0)
-	town._process(0)
-	assert(town.light_minute == Street.STOPS[slot] and not town.hud.clock.text.contains('预览'))
+	assert(town.climate.light_minute == 1410 and town.story.slot == slot)
+	debug_action(town,'光照 · 恢复游戏时间')
+	town.step(0)
+	assert(town.climate.light_minute == Street.STOPS[slot] and not town.hud.clock.text.contains('预览'))
 	town.key(KEY_TAB)
-	assert(town.minutes == start and town.light_minute == int(start))
-	town._light_at(1439)
+	assert(town.minutes == start and town.climate.light_minute == int(start))
+	town.climate.light_at(town,1439)
 	var before = town.sun.light_energy
-	town._light_at(0)
+	town.climate.light_at(town,0)
 	assert(absf(town.sun.light_energy-before) < .001)
-	town._process(0)
+	town.step(0)
 
 func check_play_mode(town):
 	var bag = town.bag
@@ -116,8 +122,8 @@ func check_play_mode(town):
 	for code in [KEY_P,KEY_O,KEY_K,KEY_L,KEY_0]:
 		assert(not town.controls.titles.has(code))
 		town.key(code)
-		town._process(0)
-		assert(not town.styling and town.light_minute == int(town.minutes))
+		town.step(0)
+		assert(not town.styling and town.climate.light_minute == int(town.minutes))
 	assert(town.recipes[0] == town.Looks.preset(0) and town.animals[0] == town.Animals.preset(0))
 	town.player = Vector2(-2,1)
 	bag.stock = Vector3i.ZERO
@@ -150,39 +156,40 @@ func check_progress(town):
 	var bag = town.bag
 	var saved = town.journal
 	var path = 'user://test-%d-%d-' % [OS.get_process_id(),Time.get_ticks_usec()]
-	town.journal = preload('res://journal.gd').new(path)
+	town.journal = preload('res://core/save/journal.gd').new(path)
 	town.persistence = true
 	town.journal.base = path+'missing/'
 	town.save_in = 0
-	town._process(0)
+	town.step(0)
 	assert(town.autosave_due and town.save_in <= 0 and town.notice.contains('失败'))
 	town.journal.base = path
-	town._process(4)
+	town.step(4)
 	assert(not FileAccess.file_exists(path+'auto') and town.autosave_due)
-	town._process(1)
+	town.step(1)
 	assert(town.journal.load_slot('auto') and not town.autosave_due and town.save_in == 90)
 	var position = town.player
 	var cash = bag.coins
 	var when = town.minutes
 	var outfit = town.recipes[0].outfit
-	assert(town.save_manual() == '已手动保存')
+	assert(town.saves.save_manual() == '已手动保存')
 	bag.earn(45,'测试交易')
 	town.set_outfit((outfit+1)%4)
 	town.player = Vector2.ZERO
-	assert(town.save_manual() == '已手动保存')
+	assert(town.saves.save_manual() == '已手动保存')
 	town.key(KEY_TAB)
 	assert(not town.mystery)
 	town.wait_hours(48)
-	for i in 4: assert(town.supplies.nearby(town.supplies.POINTS[i]) == i)
-	town._process(0)
+	assert(town.supplies.stage(0) == town.Supplies.SPROUT_DAY and not town.supplies.available(0))
+	for i in range(1,4): assert(town.supplies.nearby(town.supplies.points[i]) == i)
+	town.step(0)
 	assert(town.today() == 2 and town.journal.load_slot('auto').minutes == town.minutes)
 	assert(town.season(0) == '春' and town.season(85) == '夏' and town.season(180) == '秋' and town.season(270) == '冬')
-	assert(town.load_progress('manual') == '已读取存档')
+	assert(town.saves.load_progress('manual') == '已读取存档')
 	assert(town.mystery and town.player == Vector2.ZERO and town.minutes == when and bag.coins == cash+45)
 	var broken = FileAccess.open(path+'manual',FileAccess.WRITE)
 	broken.store_32(0)
 	broken.close()
-	assert(town.load_progress('manual').contains('备份'))
+	assert(town.saves.load_progress('manual').contains('备份'))
 	assert(town.mystery and town.player == position and bag.coins == cash)
 	assert(town.recipes[0].outfit == outfit)
 	for i in 4: assert(town.supplies.nearby(town.supplies.POINTS[i]) == -1)
@@ -202,7 +209,7 @@ func click_plot(town,index: int):
 
 func click_point(town,point: Vector2,height = 0.0):
 	var event = InputEventMouseButton.new()
-	event.position = town.camera.unproject_position(Vector3(point.x,height,point.y))*2
+	event.position = town.camera.unproject_position(Vector3(point.x,height,point.y))
 	event.button_index = MOUSE_BUTTON_LEFT
 	event.pressed = true
 	town._unhandled_input(event)
@@ -214,53 +221,53 @@ func run():
 	preload('res://tests/fields.gd').new().run()
 	preload('res://tests/cabin.gd').new().run()
 	preload('res://tests/construction.gd').new().run()
+	preload('res://tests/crafting.gd').new().run()
+	preload('res://tests/kitchen.gd').new().run()
 	preload('res://tests/production.gd').new().run()
 	preload('res://tests/neighbors.gd').new().run()
 	preload('res://tests/routes.gd').new().run()
 	preload('res://tests/progression.gd').new().run()
+	preload('res://tests/shrine.gd').new().run()
+	preload('res://tests/mountain.gd').new().run()
 	for a in [KEY_1,KEY_2]:
 		for b in [KEY_1,KEY_2]: branch(a,b)
-	var scene = preload('res://town.tscn')
-	var setting = preload('res://development.gd').SETTING
+	var scene = preload('res://tests/fixture.gd')
+	var setting = preload('res://main/development.gd').SETTING
 	var saved = ProjectSettings.get_setting(setting)
 	ProjectSettings.set_setting(setting,false)
-	var play = scene.instantiate()
+	var play = scene.new()
 	play.persistence = false
 	root.add_child(play)
 	ProjectSettings.set_setting(setting,true)
-	var town = scene.instantiate()
+	var town = scene.new()
 	town.persistence = false
 	root.add_child(town)
 	ProjectSettings.set_setting(setting,saved)
-	var desk = town.Development.DESK
-	var approach = desk+Vector2.DOWN
-	assert(play.passable(desk,approach,play.cabin) and not town.passable(desk,approach,town.cabin))
+	play.key(KEY_F12)
+	assert(not play.commands.visible and not play.development)
+	assert(town.development and KEY_P not in town.controls.titles)
 	var legacy = play.bag.snapshot()
 	legacy.unlimited = true
 	play.bag.restore(legacy)
 	check_play_mode(play)
 	play.free()
 	town.set_process(false)
+	town.set_physics_process(false)
 	check_music(town)
 	check_daylight(town)
 	var bag = town.bag
-	click_point(town,desk,.6)
-	assert(not town.commands.visible and town.notice.contains('靠近'))
-	var spawn = town.player
-	town.player = approach
-	click_point(town,desk,.6)
+	town.key(KEY_F12)
 	assert(town.commands.visible)
 	var inventory = bag.snapshot()
 	var stock = bag.stock
 	town.commands.list.get_child(1).pressed.emit()
 	assert(bag.stock == stock+Vector3i(99,99,99))
-	town.key(KEY_F)
+	town.key(KEY_F12)
 	town.commands.list.get_child(2).pressed.emit()
 	town.commands.list.get_child(1).pressed.emit()
 	town.commands.list.get_child(0).pressed.emit()
 	assert(bag.items[bag.RADISH_SEED] == 18)
 	bag.restore(inventory)
-	town.player = spawn
 	town.key(KEY_1)
 	click_plot(town,12)
 	assert(town.session.pending.is_valid() and town.farm.target_point(town.player) == town.farm.point(12))
@@ -274,10 +281,10 @@ func run():
 	assert(not town.session.pending.is_valid() and not town.farm.has_selection(town.player))
 	town.key(KEY_F)
 	assert(town.session.motion == 'hoe' and bag.selected == bag.HOE)
-	town._process(.24)
+	town.step(.24)
 	assert(town.session.motion == 'hoe' and bag.items[bag.HOE] == bag.USES)
 	town.key(KEY_ESCAPE)
-	town._process(0)
+	town.step(0)
 	assert(not town.farm.plots[18].tilled and bag.items[bag.HOE] == bag.USES)
 	town.key(KEY_3)
 	town.key(KEY_SPACE)
@@ -286,7 +293,7 @@ func run():
 	town.key(KEY_LEFT)
 	town.key(KEY_SPACE)
 	assert(town.session.pending.is_valid() and bag.selected == bag.HOE)
-	town._process(6)
+	town.step(6)
 	assert(is_equal_approx(town.minutes,936+6.24*1.2) and town.farm.plots[18].tilled)
 	var start = town.player
 	assert(bag.items[bag.HOE] == bag.USES-1)
@@ -297,7 +304,7 @@ func run():
 	town.key(KEY_I)
 	town.player = town.Fields.CHESTS[1]
 	town.key(KEY_F)
-	town._process(.6)
+	town.step(.6)
 	assert(town.pack.chest == bag.storage)
 	town.pack.focus_slot(bag.find_slot(bag.RADISH_SEED))
 	town.key(KEY_Z)
@@ -307,12 +314,22 @@ func run():
 	town.key(KEY_I)
 	assert(bag.items[bag.RADISH_SEED] == 8)
 	town.player = Vector2(-2,1)
-	town._process(0)
+	town.step(0)
 	var initial = bag.stock
+	for i in 120: town.camera.update_camera(town,.016)
 	var previous = town.camera.transform
 	town.key(KEY_B)
-	town._process(0)
+	town.step(.016)
+	assert(town.cabin.editing)
+	for i in 60: town.camera.update_camera(town,.016)
+	assert(town.camera.position.distance_to(town.camera.focus) > town.camera.base_distance*1.3)
+	var wide = town.camera.transform
+	town.key(KEY_ESCAPE)
+	assert(not town.cabin.editing)
+	for i in 60: town.camera.update_camera(town,.016)
 	assert(town.camera.transform.is_equal_approx(previous))
+	town.key(KEY_B)
+	town.step(0)
 	assert(town.hotbar.visible and bag.selected == bag.BOARD)
 	town.key(KEY_I)
 	town.pack.swap_slots(0,9)
@@ -330,17 +347,18 @@ func run():
 	town.key(KEY_UP)
 	town.key(KEY_LEFT)
 	town.key(KEY_F)
-	town._process(.016)
-	assert(town.camera.position.distance_to(previous.origin) < .5)
-	for i in 60: town.update_camera(.016)
+	town.step(.016)
+	for i in 60: town.camera.update_camera(town,.016)
+	assert(town.camera.transform.is_equal_approx(wide))
 	var base = town.camera.position
 	town.key(KEY_PAGEUP)
-	town._process(.016)
+	town.step(.016)
 	assert(town.camera.position.y > base.y and town.camera.position.y < base.y+.3)
-	for i in 60: town.update_camera(.016)
-	assert(town.camera.basis.is_equal_approx(previous.basis) and absf(town.camera.position.y-base.y-town.Cabin.RISE) < .01)
+	for i in 60: town.camera.update_camera(town,.016)
+	assert(town.camera.basis.is_equal_approx(previous.basis))
+	assert(town.camera.position.distance_to(base+Vector3.UP*town.Cabin.RISE) < .01)
 	town.key(KEY_ESCAPE)
-	town._process(0)
+	town.step(0)
 	assert(town.hotbar.visible and town.shadows[0].rotation.y == town.sun.rotation.y)
 	assert(bag.selected == bag.RADISH_SEED and bag.slots[0] == bag.HOE)
 	assert(town.shadows[0].mesh.material.get_shader_parameter('mask') == town.actors[0].texture)
@@ -351,7 +369,7 @@ func run():
 		town.key(KEY_F)
 		assert(bag.selected == bag.GATHER_TOOLS[i] and town.supplies.nearby(town.player) == i)
 		assert(town.session.motion == 'gather')
-		town._process(.6)
+		town.step(.6)
 		assert(town.supplies.nearby(town.player) < 0)
 	assert(bag.stock == initial+bag.YIELD and bag.items[bag.FEED] == feed+1)
 	town.player = Vector2(-2,1)
@@ -371,20 +389,20 @@ func run():
 	assert(town.cabin.parts.is_empty() and bag.stock == materials)
 	town.key(KEY_ESCAPE)
 	town.player = start
-	town._process(1)
+	town.step(1)
 	var daylight = town.sun.light_energy
 	var lamp = town.world.lamps[0].light_energy
 	town.minutes = 1200
-	town._process(0)
+	town.step(0)
 	assert(town.sun.light_energy < daylight and town.world.lamps[0].light_energy > lamp)
 	for direction in [Vector2.RIGHT,Vector2.UP,Vector2.LEFT,Vector2.DOWN]:
 		town.walk(Vector2.RIGHT,.1)
 		assert(town.player.is_equal_approx(start + direction*.37))
 		town.walk(Vector2.LEFT,.1)
 		town.key(KEY_E)
-		town._process(.05)
+		town.step(.05)
 		check_portraits(town)
-		town._process(.95)
+		town.step(.95)
 		check_portraits(town)
 	assert(town.quarter == 0 and town.player.is_equal_approx(start))
 	var paused = town.minutes
@@ -393,12 +411,12 @@ func run():
 	assert(town.session.motion == 'sow')
 	town.key(KEY_TAB)
 	town.walk(Vector2.LEFT,.1)
-	town._process(120)
+	town.step(120)
 	assert(not town.session.motion and not town.session.pending.is_valid())
 	assert(town.story.slot == 1 and town.story.day == 0)
 	check_portraits(town)
 	town.key(KEY_F)
-	town._process(.2)
+	town.step(.2)
 	assert(town.story.choice)
 	town.key(KEY_1)
 	town.key(KEY_F)
@@ -418,22 +436,26 @@ func run():
 	town.key(KEY_5)
 	town.key(KEY_F)
 	town.key(KEY_B)
-	town._process(.7)
+	town.step(.7)
 	town.player = Vector2(-4.5,-.08)
-	town._process(0)
+	town.step(0)
 	assert(town.hud.action.text.contains('查看矮桌') and town.hud.support.text.contains('改建房屋'))
 	town.key(KEY_F)
 	var table = town.cabin.nearby(town.player)
 	assert(town.session.motion == 'inspect' and town.heading.is_equal_approx(town.player.direction_to(table.bounds().get_center())))
-	town._process(.7)
+	town.step(.7)
 	assert(not town.cabin.editing and town.notice.contains('传单'))
 	assert(town.hud.support.text.contains('拆除模式'))
+	for i in 120: town.camera.update_camera(town,.016)
+	var before_removal = town.camera.transform
 	town.key(KEY_X)
-	town._process(0)
+	town.step(0)
+	for i in 60: town.camera.update_camera(town,.016)
+	assert(town.camera.position.distance_to(town.camera.focus) > before_removal.origin.distance_to(town.camera.focus))
 	assert(town.cabin.demolishing and town.hud.action.text.contains('拆除矮桌'))
 	assert(town.cabin.parts.size() == 2 and town.hotbar.visible and town.hotbar.tool == KEY_DELETE)
 	town.key(KEY_F)
-	town._process(0)
+	town.step(0)
 	assert(town.cabin.parts.size() == 1 and town.cabin.reason == '律站在这里')
 	town.key(KEY_F)
 	assert(town.cabin.parts.size() == 1)
@@ -444,12 +466,12 @@ func run():
 	town.key(KEY_ESCAPE)
 	assert(town.cabin.parts.size() == 2 and not town.cabin.demolishing)
 	town.player = Vector2(-.99,2)
-	town._process(0)
+	town.step(0)
 	assert('改建房屋' not in town.controls.titles.values() and KEY_X not in town.controls.titles)
 	town.key(KEY_B)
 	assert(not town.cabin.editing)
 	town.walk(Vector2.LEFT,.1)
-	town._process(0)
+	town.step(0)
 	assert(town.hud.action.text.contains('改建房屋'))
 	town.key(KEY_X)
 	town.key(KEY_F)
@@ -459,10 +481,12 @@ func run():
 	town.key(KEY_RIGHT)
 	town.key(KEY_F)
 	assert(town.cabin.demolishing and town.cabin.removal.kind == town.cabin.BOARD)
+	var uses = bag.items[bag.AXE]
+	assert(town.hotbar.durability == uses and town.cabin.status.contains('手斧'))
 	town.key(KEY_F)
-	assert(town.cabin.parts.is_empty())
+	assert(town.cabin.parts.is_empty() and town.hotbar.durability == uses-1)
 	town.key(KEY_Z)
-	assert(town.cabin.parts.size() == 1)
+	assert(town.cabin.parts.size() == 1 and town.hotbar.durability == uses)
 	town.key(town.Interaction.PICK_TOOL)
 	town.key(KEY_LEFT)
 	town.key(KEY_F)

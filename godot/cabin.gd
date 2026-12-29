@@ -16,7 +16,13 @@ enum { BOARD, WALL, WINDOW, DOOR, TABLE, BED, ROOF, STAIRS, CHAIR, CABINET,
 	BOOKCASE, SOFA, TV, DESK, STOVE, SINK, FRIDGE, PLANT, LAMP, SCREEN, BENCH, PLANTER, FENCE, LANTERN }
 const Bag = preload('res://bag.gd')
 static var NAMES = Bag.NAMES.slice(Bag.BOARD,Bag.LANTERN+1)
-const TOOLS = {KEY_L:'直线墙 / 栅栏',KEY_U:'矩形地板 / 屋顶',KEY_O:'绘制房间',KEY_J:'沿楼板铺顶',
+const HOUSE = KEY_F6
+const FURNISH = KEY_F7
+const WALL_VIEW = KEY_F8
+enum { AUTO_WALLS, HALF_WALLS, FULL_WALLS }
+const WALL_VIEWS = ['自动','半墙','全墙']
+const ROOM_SIZE = Vector2i(12,12)
+const TOOLS = {HOUSE:'整屋落成',KEY_L:'直线墙 / 栅栏',KEY_U:'矩形地板 / 屋顶',KEY_O:'绘制房间',KEY_J:'沿楼板铺顶',
 	KEY_K:'区域拆除',KEY_P:'区域涂装',KEY_EQUAL:'区域替换材质',KEY_M:'移动构件',KEY_9:'复制构件',KEY_C:'吸管取样',
 	KEY_HOME:'框选移动',KEY_INSERT:'框选复制',KEY_T:'房间模板 · 切换户型',KEY_0:'切换楼层显示',
 	KEY_N:'切换自动吸附',KEY_BACKSPACE:'取消选区 · 单件放置'}
@@ -27,7 +33,12 @@ const WIDER = -11
 const SHORTER = -12
 const LONGER = -13
 const GATE = 5
-const FINISHES = {BOARD:['松木','榻榻米','青石'], WALL:['米白','深木','白灰'], ROOF:['青瓦','赤瓦','墨瓦'],
+const PANEL_START = 3
+const PROTECTED = '原有构件不能改动或复制'
+const RESERVED = '请留出通道与互动区域'
+const FINISHES = {BOARD:['松木','榻榻米','青石'], WALL:['米白','深木','白灰','拼板木墙','砌石墙','朱漆格墙'], ROOF:['青瓦','赤瓦','墨瓦','神社歇山顶'],
+	TABLE:['木桌','残旧供奉箱','供奉箱','铃绳供奉台','长明供奉台','手水钵','御神镜','月井','祭坛'],
+	SCREEN:['屏风','绘马架','风铃架'], FENCE:['木栅栏','朱栏','朱柱','注连绳'],
 	DOOR:['木格','茶绿暖帘','绛红暖帘','靛青暖帘','琥珀暖帘','朱漆鸟居'], WINDOW:['透空','灯纸','烟蓝玻璃'], LANTERN:['石灯笼','朱提灯']}
 const SIZES = [Vector2i(4,4),Vector2i(4,1),Vector2i(8,1),Vector2i(8,1),Vector2i(4,3),
 	Vector2i(4,7),Vector2i(4,4),Vector2i(8,HEIGHT),Vector2i(2,2),Vector2i(4,2),
@@ -43,6 +54,8 @@ const FURNITURE_HEIGHT = { TABLE:.72, BED:.55, CHAIR:.91, CABINET:1.9,
 	PLANT:.91, LAMP:1.5, SCREEN:1.6, BENCH:.47, PLANTER:.65, FENCE:.82, LANTERN:1.1 }
 
 class Piece:
+	var lot_origin = ORIGIN
+	var fixed = false
 	var kind: int
 	var rect: Rect2i
 	var turn: int
@@ -63,7 +76,7 @@ class Piece:
 		return strip
 	func landing(size: Vector2i,p: Vector2) -> Vector2i:
 		var delta = Vector2i(UPHILL[turn])
-		var origin = Vector2i(((p-ORIGIN)/CELL).floor())
+		var origin = Vector2i(((p-lot_origin)/CELL).floor())
 		for axis in 2:
 			if delta[axis] < 0: origin[axis] = rect.position[axis]-size[axis]
 			elif delta[axis] > 0: origin[axis] = rect.end[axis]
@@ -78,7 +91,7 @@ class Piece:
 		if size == Vector2i.ZERO: size = SIZES[k]
 		rect = Rect2i(cell,Vector2i(size.y,size.x) if turn%2 else size)
 	func bounds() -> Rect2:
-		return Rect2(ORIGIN+Vector2(rect.position)*.25,Vector2(rect.size)*.25)
+		return Rect2(lot_origin+Vector2(rect.position)*CELL,Vector2(rect.size)*CELL)
 	func progress(p: Vector2) -> float:
 		# A 45° stair runs one horizontal cell per vertical cell.
 		return .5+(p-bounds().get_center()).dot(UPHILL[turn])/RISE
@@ -86,12 +99,16 @@ class Piece:
 		if not FURNITURE_HEIGHT.has(furniture.kind): return false
 		var overlap = bounds().intersection(furniture.bounds())
 		var start = minf(progress(overlap.position),progress(overlap.end))
-		return start*RISE >= FURNITURE_HEIGHT[furniture.kind]+.25
+		var height = FURNITURE_HEIGHT[furniture.kind]
+		if furniture.kind == TABLE: height = [.72,.56,.56,1.7,1.7,1.0,1.21,.66,1.13][furniture.finish]
+		elif furniture.kind == FENCE: height = [.82,.82,2.0,1.74][furniture.finish]
+		return start*RISE >= height+.25
 
 	func size_local() -> Vector2i:
 		return Vector2i(rect.size.y,rect.size.x) if turn%2 else rect.size
 	func copy_at(pos: Vector2i,rotation: int) -> Piece:
 		var other = Piece.new(kind,pos,rotation,level,size_local())
+		other.lot_origin = lot_origin
 		other.opened = opened
 		other.inscription = inscription
 		other.finish = finish
@@ -102,10 +119,12 @@ class Piece:
 # A gesture is one transaction. Moves and finish changes replace pieces, never
 # mutate the objects retained by earlier commands.
 class Change:
+	var equipment = Bag.HAMMER
 	var added = []
 	var removed = []
 	var positions = {}
 	var cost = Vector3i.ZERO
+	var panels = Vector2i.ZERO
 	var stock = {}
 	var error = ''
 	var conflict: Piece
@@ -113,7 +132,13 @@ class Change:
 		get: return added[0] if added else removed[0]
 
 var bag = Bag.new()
-var finishes = {BOARD:0,WALL:0,ROOF:0,DOOR:0,WINDOW:0,LANTERN:0}
+var lot_origin = ORIGIN
+var lot = SITE
+var lot_bounds = SITE_BOUNDS
+var reserved: Array[Rect2] = []
+var _layout_count = 0
+var _layout_switches = {}
+var finishes = {BOARD:0,WALL:0,ROOF:0,DOOR:0,WINDOW:0,LANTERN:0,TABLE:0,SCREEN:0,FENCE:0}
 var parts: Array[Piece] = []
 var history: Array[Change] = []
 var redo: Array[Change] = []
@@ -149,20 +174,70 @@ var group_bounds = Rect2i()
 var source: Piece
 var room = 0
 var visibility = ADJACENT
+var wall_view = AUTO_WALLS
 var snap = false
 var draft: Change
 var selection = Rect2i()
 var renderer = preload('res://cabin_art.gd').new()
 
+func configure_lot(origin: Vector2,size: Vector2i):
+	lot_origin = origin
+	lot = Rect2i(Vector2i.ZERO,size)
+	lot_bounds = Rect2(origin,Vector2(size)*CELL)
+	cursor = cursor.clamp(Vector2i.ZERO,size-Vector2i.ONE)
+	for item in parts:
+		item.lot_origin = origin
+		dirty[chunk(item)] = true
+
+func piece(type: int,pos: Vector2i,rotation = 0,floor_index = 0,size = Vector2i.ZERO) -> Piece:
+	var item = Piece.new(type,pos,rotation,floor_index,size)
+	item.lot_origin = lot_origin
+	return item
+
+func add_layout(item: Piece) -> String:
+	var error = geometry_error(item,Vector2.INF,true)
+	if error: return error
+	parts.append(item)
+	index.update(item,true,item.kind == ROOF)
+	if renderer.chunks: touch_piece(item)
+	else: dirty[chunk(item)] = true
+	revision += 1
+	return ''
+
+# Fixed pieces stay at the front of parts through every edit and undo.
+func protect_layout():
+	reset_tool()
+	history.clear()
+	redo.clear()
+	for i in range(_layout_count,parts.size()): _protect(parts[i])
+
+func _protect(item: Piece):
+	_layout_count += 1
+	item.fixed = true
+	if item.kind in [DOOR,LAMP,LANTERN]: _layout_switches[item] = item.opened
+
+func protect_piece(item: Piece):
+	if item.fixed: return
+	reset_tool()
+	history.clear()
+	redo.clear()
+	var i = parts.find(item,_layout_count)
+	parts[i] = parts[_layout_count]
+	parts[_layout_count] = item
+	_protect(item)
+
+func is_protected(item: Piece) -> bool:
+	return item != null and item.fixed
+
 func focus_bounds() -> Rect2:
-	if tool: return Rect2(ORIGIN+Vector2(selection.position)*CELL,Vector2(selection.size)*CELL)
+	if tool: return Rect2(lot_origin+Vector2(selection.position)*CELL,Vector2(selection.size)*CELL)
 	if not demolishing: return preview().bounds()
 	if removal: return removal.bounds()
-	return Rect2(ORIGIN+Vector2(cursor)*CELL,Vector2.ONE*CELL)
+	return Rect2(lot_origin+Vector2(cursor)*CELL,Vector2.ONE*CELL)
 
 func preview(type = -1) -> Piece:
 	if type < 0: type = kind
-	var item = Piece.new(type,cursor,turn,level,sizes[type])
+	var item = piece(type,cursor,turn,level,sizes[type])
 	item.panes = panes
 	item.finish = finishes.get(type,0)
 	item.opened = type == DOOR and item.finish == GATE
@@ -174,14 +249,17 @@ func touches(p: Vector2, item: Piece) -> bool:
 	return p.distance_squared_to(p.clamp(b.position,b.end)) < .19*.19
 
 func cell_at(p: Vector2) -> Vector2i:
-	return Vector2i(((p-ORIGIN)/CELL).floor())
+	return Vector2i(((p-lot_origin)/CELL).floor())
 
 func floor_at(p: Vector2, layer: int) -> bool:
 	return index.find_kind(cell_at(p),layer,BOARD) != null
 
 func stairs_at(cell: Vector2i,layer: int) -> Piece:
 	var stair = index.find_kind(cell,layer,STAIRS)
-	return stair if stair or not layer else index.find_kind(cell,layer-1,STAIRS)
+	# On a shared landing the approach end selects the flight, not its height.
+	if not layer or (stair and stair.exit_strip(false).has_point(cell_at(last_position))): return stair
+	var below = index.find_kind(cell,layer-1,STAIRS)
+	return below if below else stair
 
 # The stair strip has exactly two exits. Landing support is tested at the
 # destination, not inferred from the existence of a staircase or edit grid.
@@ -190,7 +268,7 @@ func destination(p: Vector2) -> int:
 	if ramp.bounds().has_point(p): return ramp.level
 	var upper = ramp.progress(p) >= 1
 	var cell = cell_at(p)
-	if not SITE.has_point(cell) or not ramp.exit_strip(upper).has_point(cell): return -1
+	if not lot.has_point(cell) or not ramp.exit_strip(upper).has_point(cell): return -1
 	var layer = ramp.level+int(upper)
 	if layer and not index.find_kind(cell,layer,BOARD): return -1
 	return layer
@@ -204,7 +282,7 @@ func blocked(p: Vector2) -> bool:
 	if stair:
 		return not stair.exit_strip(layer > stair.level).has_point(cell_at(last_position))
 	if not ramp and layer and not index.find_kind(cell,layer,BOARD): return true
-	if not SITE.grow(1).has_point(cell): return false
+	if not lot.grow(1).has_point(cell): return false
 	var low = cell_at(p-Vector2.ONE*.19)
 	var high = cell_at(p+Vector2.ONE*.19)
 	for y in range(low.y,high.y+1):
@@ -222,10 +300,10 @@ func step_to(p: Vector2):
 		if layer < 0: return
 		storey = layer
 		ramp = null
-	last_position = p
 	if not ramp:
 		ramp = stairs_at(cell_at(p),storey)
 		if ramp: storey = ramp.level
+	last_position = p
 	ground = DECK+storey*RISE
 	if ramp: ground += ramp.progress(p)*RISE
 	elif not storey and not floor_at(p,0): ground = .07
@@ -240,7 +318,7 @@ func update_view(p: Vector2) -> bool:
 	return changed
 
 func near_site(p: Vector2) -> bool:
-	return p.distance_squared_to(p.clamp(SITE_BOUNDS.position,SITE_BOUNDS.end)) < REACH*REACH
+	return p.distance_squared_to(p.clamp(lot_bounds.position,lot_bounds.end)) < REACH*REACH
 
 func nearby(p: Vector2):
 	if ramp: return null
@@ -282,48 +360,59 @@ func covers_exit(rect: Rect2i,layer: int) -> bool:
 			var cell = rect.position
 			cell[axis] = edge
 			for i in rect.size[1-axis]:
-				var stair = stairs_at(cell,layer)
-				if stair and stair.exit_strip(stair.level < layer).intersects(rect): return true
+				var stair = index.find_kind(cell,layer,STAIRS)
+				if stair and stair.exit_strip(false).intersects(rect): return true
+				if layer:
+					var below = index.find_kind(cell,layer-1,STAIRS)
+					if below and below.exit_strip(true).intersects(rect): return true
 				cell[1-axis] += 1
 	return false
 
 func exit_error(stair: Piece,upper: bool) -> String:
 	var strip = stair.exit_strip(upper)
-	if not SITE.encloses(strip): return '请给楼梯出口留一格'
+	if not lot.encloses(strip): return '请给楼梯出口留一格'
 	for other in index.query(strip,stair.level+int(upper)):
 		if other != moving and other.kind not in [BOARD,ROOF]: return '楼梯出口被挡住了'
 	return ''
 
 # Each wall cell must rest on a board on this floor, including across board seams.
-func wall_error(cell: Vector2i, layer: int, p: Vector2) -> String:
-	if not SITE.has_point(cell): return '越过宅地边界'
+func wall_error(cell: Vector2i, layer: int, p: Vector2,layout = false) -> String:
+	if not lot.has_point(cell): return '越过宅地边界'
 	var supported = false
 	for part in index.at(cell,layer):
 		if part.kind == BOARD: supported = true
 		elif part.kind != ROOF: return '已占用：'+NAMES[part.kind]
 	if covers_exit(Rect2i(cell,Vector2i.ONE),layer): return '请留出楼梯出口'
 	if not supported: return '需要地板'
-	if layer == storey:
-		var corner = ORIGIN+Vector2(cell)*.25
-		if p.distance_squared_to(p.clamp(corner,corner+Vector2(.25,.25))) < .19*.19: return '律站在这里'
+	var corner = lot_origin+Vector2(cell)*CELL
+	if not layout and not layer and _reserved(Rect2(corner,Vector2.ONE*CELL)): return RESERVED
+	if layer == storey and p.distance_squared_to(p.clamp(corner,corner+Vector2.ONE*CELL)) < .19*.19: return '律站在这里'
 	return ''
 
 func check(item: Piece,p: Vector2) -> String:
 	if snap and item.kind == DOOR: return placement(item,p).error
 	var error = geometry_error(item,p)
-	return error if error else material_error(price(item))
+	return error if error else material_error(price(item),Bag.HAMMER,panel_price(item))
 
 func finish_error(item: Piece) -> String:
 	if item.kind == DOOR and item.finish == GATE and 'torii' not in bag.unlocked: return '尚未解锁朱漆鸟居图纸'
 	if item.kind == LANTERN and item.finish == 1 and 'lantern' not in bag.unlocked: return '尚未解锁朱提灯图纸'
 	return ''
 
-func geometry_error(item: Piece,p: Vector2) -> String:
-	var locked = finish_error(item)
-	if locked: return locked
+func _reserved(bounds: Rect2) -> bool:
+	for area in reserved:
+		if area.intersects(bounds): return true
+	return false
+
+func geometry_error(item: Piece,p: Vector2,layout = false) -> String:
+	item.lot_origin = lot_origin
+	if not layout:
+		var locked = finish_error(item)
+		if locked: return locked
+		if reserved and not item.level and item.kind not in [BOARD,ROOF,WINDOW,WALL] and _reserved(item.bounds()): return RESERVED
 	if item.level < 0 or item.level >= LEVELS: return '楼层超出范围'
 	if item.kind == WINDOW and (item.sill < 1 or item.panes < MIN_WINDOW or item.sill+item.panes >= HEIGHT): return '窗框超出墙面'
-	if not SITE.encloses(item.rect): return '越过宅地边界'
+	if not lot.encloses(item.rect): return '越过宅地边界'
 	if item.kind == STAIRS and item.level == LEVELS-1: return '已到顶层'
 	if item.kind == STAIRS:
 		for upper in [false,true]:
@@ -332,16 +421,26 @@ func geometry_error(item: Piece,p: Vector2) -> String:
 	if item.kind == WALL:
 		for i in item.rect.get_area():
 			var cell = item.rect.position+Vector2i(i%item.rect.size.x,i/item.rect.size.x)
-			var error = wall_error(cell,item.level,p)
+			var error = wall_error(cell,item.level,p,layout)
 			if error: return error
 		return ''
 	if item.kind not in [BOARD,ROOF,WINDOW] and covers_exit(item.rect,item.level): return '请留出楼梯出口'
 	var support = 0
+	if item.kind == STAIRS and item.level:
+		for below in index.query(item.rect,item.level-1):
+			if below.kind != STAIRS: continue
+			if below.rect != item.rect or below.turn != item.turn: return '请与下层楼梯同向、同宽并对齐'
+			support = item.rect.get_area()
 	if item.kind == BOARD and item.level:
 		for other in index.query(item.rect,item.level-1):
 			if other.kind == ROOF: return '下层已有屋顶'
 			if other.kind == STAIRS: return '请留出梯井'
 			if other.kind == BOARD: support += item.rect.intersection(other.rect).get_area()
+	# The top landing has no floorboards across its stairwell. Its ceiling
+	# may span the opening, but a flight on this level still needs headroom.
+	if layout and item.kind == ROOF and item.level:
+		for below in index.query(item.rect,item.level-1):
+			if below.kind == STAIRS: support += item.rect.intersection(below.rect).get_area()
 	if item.kind in [ROOF,STAIRS]:
 		for other in index.query(item.rect,item.level+1):
 			if other.kind == BOARD: return '上层已有楼板' if item.kind == ROOF else '先腾出上层梯井'
@@ -349,6 +448,7 @@ func geometry_error(item: Piece,p: Vector2) -> String:
 		if item.kind == WINDOW:
 			if other.kind == WINDOW: return '已有格窗'
 			if other.kind == WALL and other.turn%2 == item.turn%2:
+				if other.fixed and not layout: return PROTECTED
 				support += item.rect.intersection(other.rect).get_area()
 		elif other.kind == BOARD:
 			if item.kind == BOARD: return '已有地板'
@@ -373,20 +473,32 @@ func price(item: Piece) -> Vector3i:
 	match item.kind:
 		BOARD: return Vector3i(0,units,0) if item.finish == 2 else Vector3i(units,0,0)
 		ROOF: return Vector3i(0,units,0)
-		WALL: return Vector3i(area,units,0)
+		WALL: return Vector3i.ZERO if item.finish >= PANEL_START and item.finish < PANEL_START+Bag.PANELS.size() else Vector3i(area,units,0)
 		FENCE: return Vector3i(area,0,0)
 		WINDOW: return Vector3i(units,0,ceili(area*item.panes/8.0))
 		STAIRS: return Vector3i(ceili(area*6.0/64),ceili(area*3.0/64),0)
 	return COST[item.kind]
 
-func material_error(cost: Vector3i) -> String:
+func panel_price(item: Piece) -> Vector2i:
+	var panels = Vector2i.ZERO
+	if item.kind == WALL and item.finish >= PANEL_START and item.finish < PANEL_START+Bag.PANELS.size():
+		panels[item.finish-PANEL_START] = item.rect.get_area()
+	return panels
+
+func material_error(cost: Vector3i,equipment = Bag.HAMMER,panels := Vector2i.ZERO) -> String:
 	var left = bag.available_stock()-cost
 	if left.x < 0: return '木材不足'
 	if left.y < 0: return '石材不足'
 	if left.z < 0: return '玻璃不足'
-	if bag.items[Bag.HAMMER] < 1: return '木槌损坏，请先修理'
-	if (cost.x < 0 or cost.y < 0 or cost.z < 0) and not bag.can_change_stock(-cost): return NO_REFUND_SPACE
+	if bag.items[equipment] < 1: return equipment_error(equipment)
+	for i in 2:
+		if panels[i] > 0 and panels[i] > bag.available_panel(i): return Bag.NAMES[Bag.PANELS[i]]+'不足，请在北山制作'
+	if (cost.x < 0 or cost.y < 0 or cost.z < 0 or panels.x < 0 or panels.y < 0) and not bag.can_change_stock(-cost,-panels): return NO_REFUND_SPACE
 	return ''
+
+func equipment_error(equipment: int) -> String:
+	if bag.find_slot(equipment) < 0: return '请先取回'+Bag.NAMES[equipment]
+	return Bag.NAMES[equipment]+'损坏，请先修理'
 
 func touch_piece(item: Piece):
 	dirty[chunk(item)] = true
@@ -394,11 +506,14 @@ func touch_piece(item: Piece):
 		for wall in index.query(item.rect,item.level):
 			if wall.kind == WALL: dirty[chunk(wall)] = true
 	elif item.kind == ROOF:
+		if item.finish == 3:
+			for tile in parts:
+				if tile.kind == ROOF and tile.level == item.level and tile.finish == 3: dirty[chunk(tile)] = true
 		# Only roof runs parallel to this tile's slope can change height.
 		var strip = item.rect
 		var axis = 1-item.turn%2
 		strip.position[axis] = 0
-		strip.size[axis] = SITE.size[axis]
+		strip.size[axis] = lot.size[axis]
 		for tile in index.query(strip,item.level):
 			if tile.kind == ROOF and tile.turn%2 == item.turn%2: dirty[chunk(tile)] = true
 
@@ -438,10 +553,10 @@ func apply_change(change: Change,reverse=false):
 func commit(change: Change) -> String:
 	if change.error: return change.error
 	var before = bag.stock_snapshot()
-	if change.cost != Vector3i.ZERO and not bag.change_stock(-change.cost): return NO_REFUND_SPACE
-	if not bag.wear(Bag.HAMMER):
+	if (change.cost != Vector3i.ZERO or change.panels != Vector2i.ZERO) and not bag.change_stock(-change.cost,-change.panels): return NO_REFUND_SPACE
+	if not bag.wear(change.equipment):
 		bag.restore_stock(before)
-		return '木槌损坏，请先修理'
+		return equipment_error(change.equipment)
 	apply_change(change)
 	change.stock = before
 	history.append(change)
@@ -457,6 +572,7 @@ func removal_target() -> Piece:
 		elif item.kind == STAIRS: rank = 1
 		elif item.kind == ROOF: rank = 3 if demolishing or kind == ROOF else 1
 		elif item.kind == WINDOW: rank = 4
+		if not item.fixed: rank += 5
 		if rank > priority:
 			priority = rank
 			target = item
@@ -464,12 +580,16 @@ func removal_target() -> Piece:
 
 func removal_error(target: Piece,p: Vector2,removed = {}) -> String:
 	if not target: return '光标处没有构件'
+	if target.fixed: return PROTECTED
 	if target == ramp or (target.kind == BOARD and target.level == storey and touches(p,target)): return '律站在这里'
 	if target.kind == BOARD:
 		for item in index.query(target.rect,target.level):
 			if item != target and not removed.has(item): return '先拆除地板上的构件'
 		for item in index.query(target.rect,target.level+1):
 			if item.kind == BOARD: return '先拆除上层楼板'
+	elif target.kind == STAIRS:
+		var above = index.find_kind(target.rect.position,target.level+1,STAIRS)
+		if above and not removed.has(above): return '先拆除上层楼梯'
 	elif target.kind == WALL:
 		for item in index.query(target.rect,target.level):
 			if item.kind == WINDOW and not removed.has(item): return '先拆除格窗'
@@ -477,6 +597,7 @@ func removal_error(target: Piece,p: Vector2,removed = {}) -> String:
 
 func demolition(target: Piece,p: Vector2) -> Change:
 	var change = Change.new()
+	change.equipment = Bag.build_tool(KEY_DELETE)
 	if target:
 		change.removed.append(target)
 		validate(change,p)
@@ -549,9 +670,16 @@ func place(item: Piece,p: Vector2) -> String:
 func validate(change: Change,p: Vector2,painting = false):
 	var removed = {}
 	for item in change.removed:
+		if item.fixed:
+			change.error = PROTECTED
+			change.conflict = item
+			return
 		removed[item] = true
 		change.cost -= price(item)
-	for item in change.added: change.cost += price(item)
+		change.panels -= panel_price(item)
+	for item in change.added:
+		change.cost += price(item)
+		change.panels += panel_price(item)
 	if not painting:
 		for item in removed:
 			change.error = removal_error(item,p,removed)
@@ -573,17 +701,17 @@ func validate(change: Change,p: Vector2,painting = false):
 			var item = change.added[i]
 			index.update(item,false,item.kind == ROOF)
 		for item in removed: index.update(item,true,item.kind == ROOF)
-	if not change.error: change.error = material_error(change.cost)
+	if not change.error: change.error = material_error(change.cost,change.equipment,change.panels)
 
 func _placing_stair() -> bool:
 	return moving.kind == STAIRS if moving else not tool and not demolishing and kind == STAIRS
 
 func point(cell: Vector2i):
-	cursor = cell.clamp(Vector2i.ZERO,SITE.size-Vector2i.ONE)
+	cursor = cell.clamp(Vector2i.ZERO,lot.size-Vector2i.ONE)
 	if _placing_stair():
 		cursor = cursor / SIZES[BOARD] * SIZES[BOARD]
 		return
-	if not snap or demolishing or tool in [KEY_K,KEY_C,KEY_P,KEY_EQUAL,KEY_J,KEY_INSERT,KEY_HOME,KEY_T] or (tool in [KEY_M,KEY_9] and not moving): return
+	if not snap or demolishing or tool in [KEY_K,KEY_C,KEY_P,KEY_EQUAL,KEY_J,KEY_INSERT,KEY_HOME,KEY_T,HOUSE] or (tool in [KEY_M,KEY_9] and not moving): return
 	var item = moving.copy_at(cursor,turn) if moving else preview(drawing_kind())
 	var footprint = item.rect
 	if tool in [KEY_L,KEY_O,KEY_U]: footprint.size = Vector2i.ONE
@@ -618,7 +746,7 @@ func point(cell: Vector2i):
 					options.append(origin)
 		for pos in options:
 			var distance = (pos-cursor).length_squared()
-			if distance < best and SITE.has_point(pos):
+			if distance < best and lot.has_point(pos):
 				dest = pos
 				best = distance
 				rotation = align
@@ -646,6 +774,7 @@ func action_title() -> String:
 			if group: return '放置组合'
 			if anchor.x >= 0: return '选取框内构件'
 		KEY_T: return '建造'+ROOMS[room]
+		HOUSE: return '整屋落成 · 接着摆家具'
 		KEY_EQUAL:
 			if not source: return '吸取待替换材质'
 		KEY_J: return '确认铺顶'
@@ -664,14 +793,14 @@ func line(change: Change,type: int,start: Vector2i,length: int,axis: int):
 	for i in range(0,length,4):
 		var pos = start
 		pos[axis] += i
-		var item = Piece.new(type,pos,axis,level,Vector2i(mini(4,length-i),1))
+		var item = piece(type,pos,axis,level,Vector2i(mini(4,length-i),1))
 		item.finish = finishes.get(type,0)
 		change.added.append(item)
 
 func pave_rect(change: Change,type: int,rect: Rect2i):
 	for y in range(rect.position.y,rect.end.y,4):
 		for x in range(rect.position.x,rect.end.x,4):
-			var item = Piece.new(type,Vector2i(x,y),turn,level)
+			var item = piece(type,Vector2i(x,y),turn,level)
 			item.rect.size = Vector2i(mini(4,rect.end.x-x),mini(4,rect.end.y-y))
 			item.finish = finishes[type]
 			change.added.append(item)
@@ -739,31 +868,36 @@ func transform_piece(item: Piece,bounds: Rect2i,rotation: int):
 	item.level = level
 
 func furnish(change: Change):
-	var bounds = Rect2i(0,0,12,12)
+	var bounds = Rect2i(Vector2i.ZERO,ROOM_SIZE)
 	selection = Rect2i(cursor,bounds.size)
 	pave_rect(change,BOARD,bounds)
 	line(change,WALL,Vector2i.ZERO,12,0)
 	for x in [0,11]: line(change,WALL,Vector2i(x,1),10,1)
 	for x in [0,10]: line(change,WALL,Vector2i(x,11),2,0)
 	var layout = [[DOOR,2,11],[WINDOW,2,0]]
-	match room:
-		0: layout.append_array([[BED,1,2],[CABINET,6,1],[LAMP,8,5]])
-		1: layout.append_array([[BOOKCASE,1,1],[DESK,5,4],[CHAIR,6,7],[PLANT,9,1]])
-		2: layout.append_array([[SINK,1,1],[STOVE,5,1],[TABLE,3,6],[CHAIR,7,6]])
+	if tool == HOUSE:
+		pave_rect(change,ROOF,bounds)
+	else:
+		match room:
+			0: layout.append_array([[BED,1,2],[CABINET,6,1],[LAMP,8,5]])
+			1: layout.append_array([[BOOKCASE,1,1],[DESK,5,4],[CHAIR,6,7],[PLANT,9,1]])
+			2: layout.append_array([[SINK,1,1],[STOVE,5,1],[TABLE,3,6],[CHAIR,7,6]])
 	for entry in layout:
-		var item = Piece.new(entry[0],Vector2i(entry[1],entry[2]))
-		item.finish = finishes.get(item.kind,0)
-		item.opened = item.kind == DOOR and item.finish == GATE
+		var item = piece(entry[0],Vector2i(entry[1],entry[2]))
+		if tool != HOUSE:
+			item.finish = finishes.get(item.kind,0)
+			item.opened = item.kind == DOOR and item.finish == GATE
 		change.added.append(item)
 	for item in change.added:
-		if item.kind == BOARD: item.turn = 0
+		if tool == HOUSE: item.finish = 0
+		if item.kind in [BOARD,ROOF]: item.turn = 0
 		transform_piece(item,bounds,turn)
 
 func collect_group(change: Change,p: Vector2):
 	var selected = {}
 	var windows = []
 	for item in index.query(selection,level):
-		if item.kind in [BOARD,ROOF] or not selection.has_point(item.rect.get_center()): continue
+		if item.fixed or item.kind in [BOARD,ROOF] or not selection.has_point(item.rect.get_center()): continue
 		selected[item] = true
 		if item.kind == WINDOW: windows.append(item)
 		else: change.removed.append(item)
@@ -783,7 +917,7 @@ func paint(change: Change):
 		change.error = '请选择带材质的构件'
 		return
 	for old in index.query(selection,level):
-		if old.kind != type or old.finish == finishes[type]: continue
+		if old.fixed or old.kind != type or old.finish == finishes[type]: continue
 		if source and old.finish != source.finish: continue
 		var item = old.copy_at(old.rect.position,old.turn)
 		item.finish = finishes[type]
@@ -799,12 +933,14 @@ func picking() -> bool:
 
 func plan(p: Vector2) -> Change:
 	var change = Change.new()
+	change.equipment = Bag.build_tool(tool)
 	selection = Rect2i(cursor,Vector2i.ONE)
 	if picking():
 		var target = removal_target()
 		if target:
 			selection = target.rect
 			if tool == KEY_M: change.error = removal_error(target,p)
+			if tool == KEY_9 and target.fixed: change.error = PROTECTED
 			if tool == KEY_EQUAL and target.kind not in FINISHES: change.error = '该构件没有可替换的材质'
 		else: change.error = '光标处没有构件'
 		return change
@@ -825,7 +961,7 @@ func plan(p: Vector2) -> Change:
 			transform_piece(item,group_bounds,turn)
 			selection = selection.merge(item.rect)
 			change.added.append(item)
-	elif tool == KEY_T: furnish(change)
+	elif tool in [KEY_T,HOUSE]: furnish(change)
 	elif tool == KEY_J: connected_roof(change)
 	elif anchor.x < 0: return change
 	else:
@@ -846,7 +982,8 @@ func plan(p: Vector2) -> Change:
 					for y in [start.y,selection.end.y-1]: line(change,WALL,Vector2i(start.x,y),size.x,0)
 					for x in [start.x,selection.end.x-1]: line(change,WALL,Vector2i(x,start.y+1),size.y-2,1)
 			KEY_K:
-				change.removed = index.query(selection,level).keys()
+				for item in index.query(selection,level):
+					if not item.fixed: change.removed.append(item)
 				if not change.removed: change.error = '选区没有构件'
 			KEY_P,KEY_EQUAL: paint(change)
 			KEY_INSERT,KEY_HOME:
@@ -866,7 +1003,7 @@ func use_tool(p: Vector2) -> String:
 			source = item
 			finishes[item.kind] = (item.finish+1)%FINISHES[item.kind].size()
 		else: moving = item
-	elif anchor.x < 0 and tool not in [KEY_M,KEY_9,KEY_J,KEY_T]: anchor = cursor
+	elif anchor.x < 0 and tool not in [KEY_M,KEY_9,KEY_J,KEY_T,HOUSE]: anchor = cursor
 	elif tool in [KEY_INSERT,KEY_HOME] and not group:
 		group.assign(change.removed)
 		group_bounds = group[0].rect
@@ -876,18 +1013,38 @@ func use_tool(p: Vector2) -> String:
 	else:
 		var error = commit(change)
 		if error: return error
-		if tool not in [KEY_9,KEY_INSERT]: reset_tool(tool)
+		if tool == HOUSE:
+			cursor += (ROOM_SIZE-SIZES[TABLE])/2
+			reset_tool()
+			turn = 0
+			bag.equip(bag.find_slot(Bag.TABLE))
+		elif tool not in [KEY_9,KEY_INSERT]: reset_tool(tool)
 	return ''
+
+func focus_furniture(p: Vector2):
+	turn = 0
+	var item = preview()
+	if not geometry_error(item,p): return
+	var nearest = INF
+	for board in parts:
+		if board.kind != BOARD or board.level != level: continue
+		item.rect.position = board.rect.get_center()-item.rect.size/2
+		var distance = item.bounds().get_center().distance_squared_to(p)
+		if distance < nearest and not geometry_error(item,p):
+			nearest = distance
+			cursor = item.rect.position
 
 # Pick a footprint on the player's floor, not a stale construction cursor.
 func focus_removal(p: Vector2):
 	var nearest = nearby(p)
-	if not nearest:
+	if not nearest or nearest.fixed:
+		nearest = null
 		var best = INF
 		for item in parts:
+			if item.fixed: continue
 			var bounds = item.bounds()
 			var distance = p.distance_squared_to(p.clamp(bounds.position,bounds.end))
-			if item.level != storey: distance += SITE_BOUNDS.size.length_squared()
+			if item.level != storey: distance += lot_bounds.size.length_squared()
 			if distance < best:
 				nearest = item
 				best = distance
@@ -912,11 +1069,11 @@ func key(code: int,p: Vector2,quarter: int) -> String:
 			# A narrow gap at the site edge needs a shorter platform, not a
 			# clamped board overlapping the stairwell.
 			var axis = 1-ramp.turn%2
-			var space = SITE.size[axis]-ramp.rect.end[axis] if UPHILL[ramp.turn][axis] > 0 else ramp.rect.position[axis]
+			var space = lot.size[axis]-ramp.rect.end[axis] if UPHILL[ramp.turn][axis] > 0 else ramp.rect.position[axis]
 			var local_axis = axis if turn%2 == 0 else 1-axis
 			sizes[BOARD][local_axis] = mini(sizes[BOARD][local_axis],maxi(space,1))
 			var size = preview().rect.size
-			cursor = ramp.landing(size,p).clamp(Vector2i.ZERO,SITE.size-size)
+			cursor = ramp.landing(size,p).clamp(Vector2i.ZERO,lot.size-size)
 		repeat = false
 	elif code in [KEY_B,KEY_ESCAPE]:
 		if code == KEY_ESCAPE:
@@ -928,6 +1085,18 @@ func key(code: int,p: Vector2,quarter: int) -> String:
 		return '改建已确认' if code == KEY_B else '已放弃本次改建'
 	if code in TOOLS:
 		if code == KEY_0: visibility = (visibility+1)%VIEWS.size()
+		elif code == HOUSE:
+			reset_tool(HOUSE)
+			turn = 0
+			if not parts:
+				# Face the entrance toward the player and keep the approach clear.
+				var cell = cell_at(p)
+				cursor.x = clampi(cell.x-ROOM_SIZE.x/2,1,lot.size.x-ROOM_SIZE.x-1)
+				if cell.y < lot.size.y/2:
+					cursor.y = cell.y+3
+					turn = 2
+				else: cursor.y = cell.y-ROOM_SIZE.y-3
+			else: cursor = cursor.min(lot.size-ROOM_SIZE)
 		elif code == KEY_T:
 			room = (room+1)%ROOMS.size() if tool == KEY_T else 0
 			reset_tool(KEY_T)
@@ -949,7 +1118,7 @@ func key(code: int,p: Vector2,quarter: int) -> String:
 		return ''
 	var result = ''
 	if tool and code in [KEY_X,KEY_G,KEY_Z,KEY_Y]: reset_tool()
-	if tool and code in [KEY_PAGEUP,KEY_PAGEDOWN] and not moving and not group and tool != KEY_T: reset_tool()
+	if tool and code in [KEY_PAGEUP,KEY_PAGEDOWN] and not moving and not group and tool not in [KEY_T,HOUSE]: reset_tool()
 	match code:
 		KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN:
 			var move = {KEY_LEFT:Vector2.LEFT,KEY_RIGHT:Vector2.RIGHT,KEY_UP:Vector2.UP,KEY_DOWN:Vector2.DOWN}[code]
@@ -965,7 +1134,7 @@ func key(code: int,p: Vector2,quarter: int) -> String:
 					point(cursor+delta*SIZES[BOARD])
 				else:
 					point(cursor+delta)
-					if cursor == old: cursor = (old+delta).clamp(Vector2i.ZERO,SITE.size-Vector2i.ONE)
+					if cursor == old: cursor = (old+delta).clamp(Vector2i.ZERO,lot.size-Vector2i.ONE)
 		KEY_G:
 			repeat = not repeat
 			if repeat: result = '放置起点后，用方向键向相邻位置连续铺设'
@@ -982,7 +1151,7 @@ func key(code: int,p: Vector2,quarter: int) -> String:
 			var delta = -1 if code == KEY_MINUS else 1
 			if kind == STAIRS:
 				var step = SIZES[BOARD].x
-				sizes[kind].x = clampi(sizes[kind].x+delta*step,step,SITE.size[turn%2]/step*step)
+				sizes[kind].x = clampi(sizes[kind].x+delta*step,step,lot.size[turn%2]/step*step)
 			elif kind == WINDOW: sizes[kind].x = clampi(sizes[kind].x+delta,2,8)
 			elif kind in [BOARD,WALL,ROOF]: sizes[kind].x = clampi(sizes[kind].x+delta,1,4)
 		SHORTER,LONGER:
@@ -1000,7 +1169,7 @@ func key(code: int,p: Vector2,quarter: int) -> String:
 			elif kind == STAIRS and code == KEY_COMMA:
 				var step = SIZES[BOARD].x
 				var wider = sizes[kind].x+step
-				sizes[kind].x = wider if wider <= SITE.size[turn%2] else step
+				sizes[kind].x = wider if wider <= lot.size[turn%2] else step
 			elif kind in [BOARD,WALL,ROOF]:
 				if code == KEY_COMMA: sizes[kind].x = sizes[kind].x%4+1
 				elif kind != WALL: sizes[kind].y = sizes[kind].y%4+1
@@ -1024,17 +1193,19 @@ func key(code: int,p: Vector2,quarter: int) -> String:
 	refresh(p)
 	return result
 
-func estimate(cost: Vector3i) -> String:
+func estimate(cost: Vector3i,equipment = Bag.HAMMER,panels := Vector2i.ZERO) -> String:
 	var have = bag.available_stock()
 	var result = ''
 	for i in 3:
 		if not cost[i]: continue
 		result += '%s%s%d/%d ' % [['木','石','玻'][i],'返' if cost[i] < 0 else '',absi(cost[i]),have[i]]
-	return result+'槌1/'+str(bag.items[Bag.HAMMER])
+	for i in 2:
+		if panels[i]: result += '%s%s%d/%d ' % [Bag.NAMES[Bag.PANELS[i]],'返' if panels[i] < 0 else '',absi(panels[i]),bag.available_panel(i)]
+	return result+Bag.NAMES[equipment]+'1/'+str(bag.items[equipment])
 
 func refresh(p: Vector2):
 	if _placing_stair(): point(cursor)
-	var prefix = '%d/%d层 %s %s' % [level+1,LEVELS,VIEWS[visibility],'吸附 ' if snap else '']
+	var prefix = '%d/%d层 %s · %s %s' % [level+1,LEVELS,VIEWS[visibility],WALL_VIEWS[wall_view],'吸附 ' if snap else '']
 	if tool:
 		draft = plan(p)
 		reason = draft.error
@@ -1048,7 +1219,7 @@ func refresh(p: Vector2):
 			if type in FINISHES: label += '·'+FINISHES[type][finishes[type]]
 		var count = maxi(draft.added.size(),draft.removed.size())
 		status = prefix+label+' %d×%d  %d件\n' % [selection.size.x,selection.size.y,count]
-		if count and (draft.added or tool == KEY_K): status += estimate(draft.cost)+'  '
+		if count and (draft.added or tool == KEY_K): status += estimate(draft.cost,draft.equipment,draft.panels)+'  '
 		status += reason if reason else action_title()
 		return
 	if demolishing:
@@ -1056,15 +1227,17 @@ func refresh(p: Vector2):
 		var change = demolition(removal,p)
 		reason = change.error
 		status = prefix+'拆除模式  ·  '+(NAMES[removal.kind] if removal else '空格')+'\n'
-		if removal: status += estimate(change.cost)+'  '
+		if removal: status += estimate(change.cost,change.equipment,change.panels)+'  '
 		status += reason
 		return
 	var next = preview()
 	var cost = price(next)
+	var panels = panel_price(next)
 	if snap and kind == DOOR:
 		var change = placement(next,p)
 		reason = change.error
 		cost = change.cost
+		panels = change.panels
 		if change.removed: prefix += '开门洞 '
 	else: reason = check(next,p)
 	var shape = '%d×%d' % [next.rect.size.x,next.rect.size.y]
@@ -1072,15 +1245,33 @@ func refresh(p: Vector2):
 	elif kind == WALL: shape = '宽%d 高%d格' % [sizes[kind].x,HEIGHT]
 	elif kind == STAIRS: shape = '宽%d 长%d格 · 4格对齐' % [sizes[kind].x,HEIGHT]
 	if kind in FINISHES: shape += ' · '+FINISHES[kind][next.finish]
-	status = prefix+'%s %s  %d,%d\n%s  %s' % [NAMES[kind],shape,cursor.x,cursor.y,estimate(cost),reason if reason else '可放置']
+	status = prefix+'%s %s  %d,%d\n%s  %s' % [NAMES[kind],shape,cursor.x,cursor.y,estimate(cost,Bag.HAMMER,panels),reason if reason else '可放置']
 
 func snapshot() -> Dictionary:
+	return _snapshot(0)
+
+func layout_snapshot() -> Dictionary:
+	var data = _snapshot(_layout_count)
+	var switches = {}
+	for item in _layout_switches:
+		if item.opened != _layout_switches[item]: switches[_switch_key(item)] = item.opened
+	data.switches = switches
+	if ramp and ramp.fixed: data.layout_ramp = _switch_key(ramp)
+	return data
+
+func _switch_key(item: Piece) -> Vector3i:
+	return Vector3i(item.rect.position.x,item.rect.position.y,item.level)
+
+func _snapshot(first: int) -> Dictionary:
 	var pieces = []
-	for item in parts:
+	var flight = -1
+	for i in range(first,parts.size()):
+		var item = parts[i]
+		if item == ramp: flight = pieces.size()
 		pieces.append({'kind':item.kind,'rect':item.rect,'turn':item.turn,'level':item.level,'opened':item.opened,
 			'finish':item.finish,'sill':item.sill,'panes':item.panes,'inscription':item.inscription})
 	return {'stair_grid':true,'pieces':pieces,'finishes':finishes.duplicate(),'sizes':sizes.duplicate(),'panes':panes,'sill':sill,
-		'cursor':cursor,'turn':turn,'level':level,'snap':snap,'storey':storey,'position':last_position,'ramp':parts.find(ramp)}
+		'cursor':cursor,'turn':turn,'level':level,'snap':snap,'storey':storey,'position':last_position,'ramp':flight}
 
 # Old stairs could end a few cells short of a tiled landing. Only shift uphill
 # into an empty gap, never detach a working exit or move the player off the run.
@@ -1101,21 +1292,34 @@ func _align_old_stair(stair: Piece,p: Vector2):
 	var aligned = stair.copy_at(stair.rect.position+direction*gap,stair.turn)
 	if stair == ramp and not aligned.bounds().has_point(p): return
 	index.update(stair,false,false)
-	var error = geometry_error(aligned,Vector2.ZERO if stair == ramp else p)
+	var error = geometry_error(aligned,Vector2.INF if stair == ramp else p)
 	if not error:
 		stair.rect = aligned.rect
 		dirty[chunk(stair)] = true
 	index.update(stair,true,false)
 
 func restore(data: Dictionary):
+	_layout_count = 0
+	_layout_switches.clear()
+	restore_layout(data)
+
+func restore_layout(data: Dictionary):
 	reset_tool()
 	history.clear()
 	redo.clear()
-	for item in parts: dirty[chunk(item)] = true
-	parts.clear()
-	index = preload('res://cabin_index.gd').new()
-	for record in data.pieces:
-		var item = Piece.new(record.kind,record.rect.position,record.turn,record.level)
+	for i in range(_layout_count,parts.size()):
+		var item = parts[i]
+		index.update(item,false,item.kind == ROOF)
+		touch_piece(item)
+	parts.resize(_layout_count)
+	var switches = data.get('switches',{})
+	for item in _layout_switches:
+		var opened = switches.get(_switch_key(item),_layout_switches[item])
+		if opened != item.opened:
+			item.opened = opened
+			touch_piece(item)
+	for record in data.get('pieces',[]):
+		var item = piece(record.kind,record.rect.position,record.turn,record.level)
 		item.rect = record.rect
 		item.opened = record.opened
 		item.finish = record.finish
@@ -1124,21 +1328,26 @@ func restore(data: Dictionary):
 		item.inscription = record.inscription
 		parts.append(item)
 		index.update(item,true,item.kind == ROOF)
-		dirty[chunk(item)] = true
-	finishes = data.finishes.duplicate()
-	sizes = data.sizes.duplicate()
-	panes = data.panes
-	sill = data.sill
-	cursor = data.cursor
-	turn = data.turn
-	level = data.level
-	snap = data.snap
-	storey = data.storey
-	ramp = parts[data.ramp] if data.ramp >= 0 else null
-	if not data.has('stair_grid'):
+		touch_piece(item)
+	var saved_finishes = data.get('finishes',{})
+	for type in FINISHES: finishes[type] = saved_finishes.get(type,0)
+	sizes = data.get('sizes',SIZES).duplicate()
+	panes = data.get('panes',4)
+	sill = data.get('sill',2)
+	cursor = data.get('cursor',Vector2i(8,16)).clamp(Vector2i.ZERO,lot.size-Vector2i.ONE)
+	turn = data.get('turn',0)
+	level = data.get('level',0)
+	snap = data.get('snap',false)
+	storey = data.get('storey',0)
+	var flight = data.get('ramp',-1)
+	ramp = parts[_layout_count+flight] if flight >= 0 else null
+	if data.has('layout_ramp'):
+		var key = data.layout_ramp
+		ramp = index.find_kind(Vector2i(key.x,key.y),key.z,STAIRS)
+	if data and not data.has('stair_grid'):
 		for item in parts:
-			if item.kind == STAIRS: _align_old_stair(item,data.position)
-	update_view(data.position)
+			if not item.fixed and item.kind == STAIRS: _align_old_stair(item,data.position)
+	update_view(data.get('position',Vector2.ZERO))
 	revision += 1
 
 func draw(art):

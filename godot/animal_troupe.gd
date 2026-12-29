@@ -7,14 +7,16 @@ const Animals = preload('res://animals.gd')
 const HILL = [
 	[Vector2(-.55,-4.45),Vector2(1.35,-4.45)],
 	[Vector2(-.48,3.7),Vector2(1.1,3.7)],
-	[Vector2(.38,-3.25),Vector2(.38,-1.25)],
-	[Vector2(2.25,-4.85),Vector2(4.1,-4.85)],
+	[Vector2(-4.2,15),Vector2(-2.1,15)],
+	[Vector2(-16,-3.4),Vector2(-16,-1.2)],
 	[Vector2(4.95,-4.65),Vector2(5.95,-4.65)],
-	[Vector2(7.4,-4.75),Vector2(7.4,-3.05)]
+	[Vector2(16,1.5),Vector2(16,3.4)]
 ]
 const STREET = [
 	[Vector2(-4.65,.65),Vector2(-1.9,.65)],
-	[Vector2(.6,.18),Vector2(3.85,.18)]
+	[Vector2(.6,.18),Vector2(3.85,.18)],
+	[Vector2(11.4,2.5),Vector2(13.2,2.5)],
+	[Vector2(-8.8,8),Vector2(-6.6,8)]
 ]
 var routes: Array
 var artists = []

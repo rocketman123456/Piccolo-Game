@@ -1,0 +1,40 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://data/recipes/town_book.gd" id="1"]
+[ext_resource type="Script" path="res://data/recipes/town_recipe.gd" id="2"]
+
+[sub_resource type="Resource" id="town_recipe_0"]
+script = ExtResource("2")
+resource_name = "饲料 · 白萝卜"
+ingredients = Dictionary[int, int]({11: 1})
+product = 54
+amount = 5
+level = 0
+
+[sub_resource type="Resource" id="town_recipe_1"]
+script = ExtResource("2")
+resource_name = "饲料 · 胡萝卜"
+ingredients = Dictionary[int, int]({12: 1})
+product = 54
+amount = 8
+level = 0
+
+[sub_resource type="Resource" id="town_recipe_2"]
+script = ExtResource("2")
+resource_name = "肥料 · 干菜"
+ingredients = Dictionary[int, int]({57: 1})
+product = 51
+amount = 4
+level = 0
+
+[sub_resource type="Resource" id="town_recipe_3"]
+script = ExtResource("2")
+resource_name = "饲料 · 南瓜"
+ingredients = Dictionary[int, int]({48: 1})
+product = 54
+amount = 28
+level = 0
+
+[resource]
+script = ExtResource("1")
+entries = Array[ExtResource("2")]([SubResource("town_recipe_0"), SubResource("town_recipe_1"), SubResource("town_recipe_2"), SubResource("town_recipe_3")])

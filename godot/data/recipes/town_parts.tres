@@ -1,0 +1,80 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://data/recipes/town_book.gd" id="1"]
+[ext_resource type="Script" path="res://data/recipes/town_recipe.gd" id="2"]
+
+[sub_resource type="Resource" id="town_recipe_0"]
+script = ExtResource("2")
+resource_name = "木板 · 木材"
+ingredients = Dictionary[int, int]({8: 2})
+product = 58
+amount = 2
+level = 0
+
+[sub_resource type="Resource" id="town_recipe_1"]
+script = ExtResource("2")
+resource_name = "石砖 · 石材"
+ingredients = Dictionary[int, int]({9: 2})
+product = 59
+amount = 2
+level = 1
+
+[sub_resource type="Resource" id="town_recipe_2"]
+script = ExtResource("2")
+resource_name = "木墙板 · 木板"
+ingredients = Dictionary[int, int]({58: 4})
+product = 60
+amount = 4
+level = 1
+
+[sub_resource type="Resource" id="town_recipe_3"]
+script = ExtResource("2")
+resource_name = "石墙块 · 石砖"
+ingredients = Dictionary[int, int]({59: 4})
+product = 61
+amount = 4
+level = 2
+
+[sub_resource type="Resource" id="town_recipe_4"]
+script = ExtResource("2")
+resource_name = "玻璃 · 木材、石材"
+ingredients = Dictionary[int, int]({8: 2, 9: 3})
+product = 10
+amount = 2
+level = 0
+
+[sub_resource type="Resource" id="town_recipe_5"]
+script = ExtResource("2")
+resource_name = "木墙板 · 木板"
+ingredients = Dictionary[int, int]({58: 8})
+product = 60
+amount = 12
+level = 3
+
+[sub_resource type="Resource" id="town_recipe_6"]
+script = ExtResource("2")
+resource_name = "石墙块 · 石砖"
+ingredients = Dictionary[int, int]({59: 8})
+product = 61
+amount = 12
+level = 3
+
+[sub_resource type="Resource" id="town_recipe_7"]
+script = ExtResource("2")
+resource_name = "木材 · 木板"
+ingredients = Dictionary[int, int]({58: 2})
+product = 8
+amount = 1
+level = 0
+
+[sub_resource type="Resource" id="town_recipe_8"]
+script = ExtResource("2")
+resource_name = "石材 · 石砖"
+ingredients = Dictionary[int, int]({59: 2})
+product = 9
+amount = 1
+level = 0
+
+[resource]
+script = ExtResource("1")
+entries = Array[ExtResource("2")]([SubResource("town_recipe_0"), SubResource("town_recipe_1"), SubResource("town_recipe_2"), SubResource("town_recipe_3"), SubResource("town_recipe_4"), SubResource("town_recipe_5"), SubResource("town_recipe_6"), SubResource("town_recipe_7"), SubResource("town_recipe_8")])

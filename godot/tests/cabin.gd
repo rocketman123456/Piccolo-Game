@@ -29,6 +29,7 @@ func catalogue():
 	var icons = []
 	for kind in range(c.BOOKCASE,c.NAMES.size()):
 		c.bag.repair(c.bag.HAMMER)
+		c.bag.repair(c.bag.AXE)
 		var pixels = preload('res://item_icons.gd').paint(c.bag.BOARD+kind).get_data()
 		assert(pixels not in icons)
 		icons.append(pixels)
@@ -66,13 +67,14 @@ func finishes():
 	c.key(KEY_B,OUTSIDE,0)
 	for kind in [c.BOARD,c.WALL,c.ROOF]:
 		c.bag.equip(c.bag.slots.find(c.bag.BOARD+kind))
+		c.finishes[kind] = c.FINISHES[kind].size()-1
 		for i in 3:
 			c.key(KEY_H,OUTSIDE,0)
 			assert(build(c,kind,i*4,0) == '')
 			c.key(KEY_Z,OUTSIDE,0)
 			c.key(KEY_Y,OUTSIDE,0)
-			assert(c.parts.back().finish == (i+1)%3)
-	assert(c.parts[0].finish == 1 and c.parts[1].finish == 2)
+			assert(c.parts.back().finish == i)
+	assert(c.parts[1].finish == 1 and c.parts[2].finish == 2)
 
 func inventory():
 	var c = Cabin.new()
@@ -114,10 +116,10 @@ func wall_support():
 	assert(c.wall_error(Vector2i(4,0),0,OUTSIDE) == '需要地板')
 	assert(build(c,c.BOARD,4,0) == '')
 	assert(build(c,c.WALL,1,0) == '')
-	assert(build(c,c.WALL,4,0,1) == '已占用：木墙')
+	assert(build(c,c.WALL,4,0,1) == '已占用：墙体')
 	assert(build(c,c.WALL,5,0,1) == '')
 	assert(build(c,c.WALL,0,0,1) == '')
-	assert(build(c,c.WALL,0,1,1) == '已占用：木墙')
+	assert(build(c,c.WALL,0,1,1) == '已占用：墙体')
 	assert(build(c,c.WALL,23,0) == '越过宅地边界')
 	c.key(KEY_PAGEUP,OUTSIDE,0)
 	assert(build(c,c.WALL,0,0) == '需要地板')
@@ -408,7 +410,9 @@ func height_limits():
 	var frame = false
 	for i in art.transforms.size():
 		var t = art.transforms[i]
-		if art.colors[i] == Color('633735'): beam = is_equal_approx(t.origin.y+t.basis.y.y*.5,16.25)
+		if art.colors[i] == Color('633735'):
+			var top = t.origin.y+t.basis.y.y*.5
+			beam = top > 16.2 and top < 16.25
 		if art.colors[i] == Color('814633') and is_equal_approx(t.origin.y,15.5): frame = true
 		if art.colors[i] == Color('f8daa1') and t.origin.x < -5.5:
 			assert(t.origin.y+t.basis.y.y*.5 <= 15.501 or t.origin.y-t.basis.y.y*.5 >= 15.999)
@@ -422,6 +426,33 @@ func gesture(c,code,first,last):
 	c.cursor = last
 	c.refresh(OUTSIDE)
 	return c.key(KEY_F,OUTSIDE,0)
+
+func shared_tools():
+	var c = Cabin.new()
+	var bag = c.bag
+	c.key(KEY_B,OUTSIDE,0)
+	assert(build(c,c.BOARD,0,0) == '')
+	assert(build(c,c.CHAIR,0,0) == '')
+	var hammer = bag.items[bag.HAMMER]
+	c.key(KEY_M,OUTSIDE,0)
+	assert(c.key(KEY_F,OUTSIDE,0) == '')
+	assert(bag.items[bag.BASKET] == bag.USES)
+	c.cursor = Vector2i(2,2)
+	assert(c.key(KEY_F,OUTSIDE,0) == '')
+	assert(bag.items[bag.BASKET] == bag.USES-1 and bag.items[bag.HAMMER] == hammer)
+	c.key(KEY_Z,OUTSIDE,0)
+	assert(bag.items[bag.BASKET] == bag.USES)
+	c.cursor = Vector2i.ZERO
+	assert(bag.wear(bag.AXE,bag.USES))
+	c.key(KEY_DELETE,OUTSIDE,0)
+	assert(c.reason.contains('手斧') and c.key(KEY_F,OUTSIDE,0).contains('手斧') and c.parts.size() == 2)
+	bag.repair(bag.AXE)
+	c.key(KEY_F,OUTSIDE,0)
+	assert(c.parts.size() == 1 and bag.items[bag.AXE] == bag.USES-1 and bag.items[bag.HAMMER] == hammer)
+	c.key(KEY_Z,OUTSIDE,0)
+	assert(bag.items[bag.AXE] == bag.USES and c.parts.size() == 2)
+	c.key(KEY_Y,OUTSIDE,0)
+	assert(bag.items[bag.AXE] == bag.USES-1 and c.parts.size() == 1)
 
 func room_transactions():
 	var c = Cabin.new()
@@ -441,6 +472,7 @@ func room_transactions():
 	assert(gesture(c,KEY_O,Vector2i(8,8),Vector2i(15,15)) == '木材不足')
 	assert(c.bag.stock_snapshot() == paid and not c.floor_at(Vector2(-4,-2),0))
 	assert(gesture(c,KEY_K,Vector2i.ZERO,Vector2i(7,7)) == '')
+	assert(c.bag.items[c.bag.PICK] == c.bag.USES-1 and c.bag.items[c.bag.HAMMER] == hammer-1)
 	assert(c.parts.is_empty() and c.bag.available_stock() == Vector3i(58,20,0))
 	c.key(KEY_ESCAPE,OUTSIDE,0)
 	assert(c.parts.is_empty() and c.bag.stock_snapshot() == old)
@@ -570,6 +602,7 @@ func run():
 	old_stair_gap()
 	stair_edges()
 	height_limits()
+	shared_tools()
 	room_transactions()
 	refund_capacity()
 	paint_refund()

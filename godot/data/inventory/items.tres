@@ -1,0 +1,503 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://data/inventory/catalog.gd" id="1"]
+[ext_resource type="Script" path="res://data/inventory/item.gd" id="2"]
+
+[sub_resource type="Resource" id="item_0"]
+script = ExtResource("2")
+resource_name = "锄头"
+id = 0
+label = "锄头"
+category = 1
+stack_limit = 1
+
+[sub_resource type="Resource" id="item_1"]
+script = ExtResource("2")
+resource_name = "水壶"
+id = 1
+label = "水壶"
+category = 1
+stack_limit = 1
+
+[sub_resource type="Resource" id="item_2"]
+script = ExtResource("2")
+resource_name = "白萝卜种"
+id = 2
+label = "白萝卜种"
+category = 2
+
+[sub_resource type="Resource" id="item_3"]
+script = ExtResource("2")
+resource_name = "胡萝卜种"
+id = 3
+label = "胡萝卜种"
+category = 2
+
+[sub_resource type="Resource" id="item_4"]
+script = ExtResource("2")
+resource_name = "手斧"
+id = 4
+label = "手斧"
+category = 1
+stack_limit = 1
+
+[sub_resource type="Resource" id="item_5"]
+script = ExtResource("2")
+resource_name = "铁镐"
+id = 5
+label = "铁镐"
+category = 1
+stack_limit = 1
+
+[sub_resource type="Resource" id="item_6"]
+script = ExtResource("2")
+resource_name = "木槌"
+id = 6
+label = "木槌"
+category = 1
+stack_limit = 1
+
+[sub_resource type="Resource" id="item_7"]
+script = ExtResource("2")
+resource_name = "采收篮"
+id = 7
+label = "采收篮"
+category = 1
+stack_limit = 1
+
+[sub_resource type="Resource" id="item_8"]
+script = ExtResource("2")
+resource_name = "木材"
+id = 8
+label = "木材"
+category = 3
+
+[sub_resource type="Resource" id="item_9"]
+script = ExtResource("2")
+resource_name = "石材"
+id = 9
+label = "石材"
+category = 3
+
+[sub_resource type="Resource" id="item_10"]
+script = ExtResource("2")
+resource_name = "玻璃"
+id = 10
+label = "玻璃"
+category = 3
+
+[sub_resource type="Resource" id="item_11"]
+script = ExtResource("2")
+resource_name = "白萝卜"
+id = 11
+label = "白萝卜"
+category = 4
+sale_price = 36
+
+[sub_resource type="Resource" id="item_12"]
+script = ExtResource("2")
+resource_name = "胡萝卜"
+id = 12
+label = "胡萝卜"
+category = 4
+sale_price = 58
+
+[sub_resource type="Resource" id="item_13"]
+script = ExtResource("2")
+resource_name = "地板"
+id = 13
+label = "地板"
+category = 6
+
+[sub_resource type="Resource" id="item_14"]
+script = ExtResource("2")
+resource_name = "墙体"
+id = 14
+label = "墙体"
+category = 6
+
+[sub_resource type="Resource" id="item_15"]
+script = ExtResource("2")
+resource_name = "格窗"
+id = 15
+label = "格窗"
+category = 6
+
+[sub_resource type="Resource" id="item_16"]
+script = ExtResource("2")
+resource_name = "推门"
+id = 16
+label = "推门"
+category = 6
+
+[sub_resource type="Resource" id="item_17"]
+script = ExtResource("2")
+resource_name = "矮桌"
+id = 17
+label = "矮桌"
+category = 6
+
+[sub_resource type="Resource" id="item_18"]
+script = ExtResource("2")
+resource_name = "床铺"
+id = 18
+label = "床铺"
+category = 6
+
+[sub_resource type="Resource" id="item_19"]
+script = ExtResource("2")
+resource_name = "瓦顶"
+id = 19
+label = "瓦顶"
+category = 6
+
+[sub_resource type="Resource" id="item_20"]
+script = ExtResource("2")
+resource_name = "直梯"
+id = 20
+label = "直梯"
+category = 6
+
+[sub_resource type="Resource" id="item_21"]
+script = ExtResource("2")
+resource_name = "木椅"
+id = 21
+label = "木椅"
+category = 6
+
+[sub_resource type="Resource" id="item_22"]
+script = ExtResource("2")
+resource_name = "衣柜"
+id = 22
+label = "衣柜"
+category = 6
+
+[sub_resource type="Resource" id="item_23"]
+script = ExtResource("2")
+resource_name = "书架"
+id = 23
+label = "书架"
+category = 6
+
+[sub_resource type="Resource" id="item_24"]
+script = ExtResource("2")
+resource_name = "双人沙发"
+id = 24
+label = "双人沙发"
+category = 6
+
+[sub_resource type="Resource" id="item_25"]
+script = ExtResource("2")
+resource_name = "显像管电视"
+id = 25
+label = "显像管电视"
+category = 6
+
+[sub_resource type="Resource" id="item_26"]
+script = ExtResource("2")
+resource_name = "写字台"
+id = 26
+label = "写字台"
+category = 6
+
+[sub_resource type="Resource" id="item_27"]
+script = ExtResource("2")
+resource_name = "燃气灶"
+id = 27
+label = "燃气灶"
+category = 6
+
+[sub_resource type="Resource" id="item_28"]
+script = ExtResource("2")
+resource_name = "洗菜池"
+id = 28
+label = "洗菜池"
+category = 6
+
+[sub_resource type="Resource" id="item_29"]
+script = ExtResource("2")
+resource_name = "双门冰箱"
+id = 29
+label = "双门冰箱"
+category = 6
+
+[sub_resource type="Resource" id="item_30"]
+script = ExtResource("2")
+resource_name = "盆栽"
+id = 30
+label = "盆栽"
+category = 6
+
+[sub_resource type="Resource" id="item_31"]
+script = ExtResource("2")
+resource_name = "落地灯"
+id = 31
+label = "落地灯"
+category = 6
+
+[sub_resource type="Resource" id="item_32"]
+script = ExtResource("2")
+resource_name = "竹屏风"
+id = 32
+label = "竹屏风"
+category = 6
+
+[sub_resource type="Resource" id="item_33"]
+script = ExtResource("2")
+resource_name = "长凳"
+id = 33
+label = "长凳"
+category = 6
+
+[sub_resource type="Resource" id="item_34"]
+script = ExtResource("2")
+resource_name = "花箱"
+id = 34
+label = "花箱"
+category = 6
+
+[sub_resource type="Resource" id="item_35"]
+script = ExtResource("2")
+resource_name = "木栅栏"
+id = 35
+label = "木栅栏"
+category = 6
+
+[sub_resource type="Resource" id="item_36"]
+script = ExtResource("2")
+resource_name = "石灯笼"
+id = 36
+label = "石灯笼"
+category = 6
+
+[sub_resource type="Resource" id="item_37"]
+script = ExtResource("2")
+resource_name = "马铃薯种"
+id = 37
+label = "马铃薯种"
+category = 2
+
+[sub_resource type="Resource" id="item_38"]
+script = ExtResource("2")
+resource_name = "卷心菜种"
+id = 38
+label = "卷心菜种"
+category = 2
+
+[sub_resource type="Resource" id="item_39"]
+script = ExtResource("2")
+resource_name = "草莓种"
+id = 39
+label = "草莓种"
+category = 2
+
+[sub_resource type="Resource" id="item_40"]
+script = ExtResource("2")
+resource_name = "番茄种"
+id = 40
+label = "番茄种"
+category = 2
+
+[sub_resource type="Resource" id="item_41"]
+script = ExtResource("2")
+resource_name = "黄瓜种"
+id = 41
+label = "黄瓜种"
+category = 2
+
+[sub_resource type="Resource" id="item_42"]
+script = ExtResource("2")
+resource_name = "南瓜种"
+id = 42
+label = "南瓜种"
+category = 2
+
+[sub_resource type="Resource" id="item_43"]
+script = ExtResource("2")
+resource_name = "马铃薯"
+id = 43
+label = "马铃薯"
+category = 4
+sale_price = 85
+
+[sub_resource type="Resource" id="item_44"]
+script = ExtResource("2")
+resource_name = "卷心菜"
+id = 44
+label = "卷心菜"
+category = 4
+sale_price = 140
+
+[sub_resource type="Resource" id="item_45"]
+script = ExtResource("2")
+resource_name = "草莓"
+id = 45
+label = "草莓"
+category = 4
+sale_price = 65
+
+[sub_resource type="Resource" id="item_46"]
+script = ExtResource("2")
+resource_name = "番茄"
+id = 46
+label = "番茄"
+category = 4
+sale_price = 70
+
+[sub_resource type="Resource" id="item_47"]
+script = ExtResource("2")
+resource_name = "黄瓜"
+id = 47
+label = "黄瓜"
+category = 4
+sale_price = 55
+
+[sub_resource type="Resource" id="item_48"]
+script = ExtResource("2")
+resource_name = "南瓜"
+id = 48
+label = "南瓜"
+category = 4
+sale_price = 240
+
+[sub_resource type="Resource" id="item_49"]
+script = ExtResource("2")
+resource_name = "鸡蛋"
+id = 49
+label = "鸡蛋"
+category = 5
+sale_price = 32
+
+[sub_resource type="Resource" id="item_50"]
+script = ExtResource("2")
+resource_name = "牛奶"
+id = 50
+label = "牛奶"
+category = 5
+sale_price = 64
+
+[sub_resource type="Resource" id="item_51"]
+script = ExtResource("2")
+resource_name = "肥料"
+id = 51
+label = "肥料"
+category = 6
+
+[sub_resource type="Resource" id="item_52"]
+script = ExtResource("2")
+resource_name = "便当"
+id = 52
+label = "便当"
+category = 5
+stack_limit = 20
+sale_price = 145
+
+[sub_resource type="Resource" id="item_53"]
+script = ExtResource("2")
+resource_name = "腌菜"
+id = 53
+label = "腌菜"
+category = 5
+stack_limit = 20
+sale_price = 105
+
+[sub_resource type="Resource" id="item_54"]
+script = ExtResource("2")
+resource_name = "饲料"
+id = 54
+label = "饲料"
+category = 6
+
+[sub_resource type="Resource" id="item_55"]
+script = ExtResource("2")
+resource_name = "工作服"
+id = 55
+label = "工作服"
+category = 7
+stack_limit = 1
+
+[sub_resource type="Resource" id="item_56"]
+script = ExtResource("2")
+resource_name = "蜂蜜"
+id = 56
+label = "蜂蜜"
+category = 5
+stack_limit = 20
+sale_price = 95
+
+[sub_resource type="Resource" id="item_57"]
+script = ExtResource("2")
+resource_name = "干菜"
+id = 57
+label = "干菜"
+category = 5
+stack_limit = 20
+sale_price = 90
+
+[sub_resource type="Resource" id="item_58"]
+script = ExtResource("2")
+resource_name = "木板"
+id = 58
+label = "木板"
+category = 3
+
+[sub_resource type="Resource" id="item_59"]
+script = ExtResource("2")
+resource_name = "石砖"
+id = 59
+label = "石砖"
+category = 3
+
+[sub_resource type="Resource" id="item_60"]
+script = ExtResource("2")
+resource_name = "木墙板"
+id = 60
+label = "木墙板"
+category = 3
+
+[sub_resource type="Resource" id="item_61"]
+script = ExtResource("2")
+resource_name = "石墙块"
+id = 61
+label = "石墙块"
+category = 3
+
+[sub_resource type="Resource" id="item_62"]
+script = ExtResource("2")
+resource_name = "山菜汤"
+id = 62
+label = "山菜汤"
+category = 5
+stack_limit = 20
+sale_price = 180
+
+[sub_resource type="Resource" id="item_63"]
+script = ExtResource("2")
+resource_name = "厚蛋烧"
+id = 63
+label = "厚蛋烧"
+category = 5
+stack_limit = 20
+sale_price = 145
+
+[sub_resource type="Resource" id="item_64"]
+script = ExtResource("2")
+resource_name = "奶油炖菜"
+id = 64
+label = "奶油炖菜"
+category = 5
+stack_limit = 20
+sale_price = 325
+
+[sub_resource type="Resource" id="item_65"]
+script = ExtResource("2")
+resource_name = "神馔"
+id = 65
+label = "神馔"
+category = 5
+stack_limit = 20
+sale_price = 460
+
+[resource]
+script = ExtResource("1")
+entries = Array[ExtResource("2")]([SubResource("item_0"), SubResource("item_1"), SubResource("item_2"), SubResource("item_3"), SubResource("item_4"), SubResource("item_5"), SubResource("item_6"), SubResource("item_7"), SubResource("item_8"), SubResource("item_9"), SubResource("item_10"), SubResource("item_11"), SubResource("item_12"), SubResource("item_13"), SubResource("item_14"), SubResource("item_15"), SubResource("item_16"), SubResource("item_17"), SubResource("item_18"), SubResource("item_19"), SubResource("item_20"), SubResource("item_21"), SubResource("item_22"), SubResource("item_23"), SubResource("item_24"), SubResource("item_25"), SubResource("item_26"), SubResource("item_27"), SubResource("item_28"), SubResource("item_29"), SubResource("item_30"), SubResource("item_31"), SubResource("item_32"), SubResource("item_33"), SubResource("item_34"), SubResource("item_35"), SubResource("item_36"), SubResource("item_37"), SubResource("item_38"), SubResource("item_39"), SubResource("item_40"), SubResource("item_41"), SubResource("item_42"), SubResource("item_43"), SubResource("item_44"), SubResource("item_45"), SubResource("item_46"), SubResource("item_47"), SubResource("item_48"), SubResource("item_49"), SubResource("item_50"), SubResource("item_51"), SubResource("item_52"), SubResource("item_53"), SubResource("item_54"), SubResource("item_55"), SubResource("item_56"), SubResource("item_57"), SubResource("item_58"), SubResource("item_59"), SubResource("item_60"), SubResource("item_61"), SubResource("item_62"), SubResource("item_63"), SubResource("item_64"), SubResource("item_65")])

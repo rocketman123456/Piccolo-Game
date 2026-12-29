@@ -4,10 +4,11 @@ const Bag = preload('res://bag.gd')
 const Cabin = preload('res://cabin.gd')
 
 func run():
-	var town = preload('res://town.tscn').instantiate()
+	var town = preload('res://tests/fixture.gd').new()
 	town.persistence = false
 	Engine.get_main_loop().root.add_child(town)
 	town.set_process(false)
+	town.set_physics_process(false)
 	var life = town.life
 	var bag = town.bag
 	var plan = life.planner
@@ -36,21 +37,23 @@ func run():
 	special.locked = false
 	assert(bag.give(Bag.CARROT,1,1))
 	for i in 2: town.run_option(life._premium.bind(town,Bag.CARROT,1,200))
-	town._process(0)
+	town.step(0)
 	assert(town.hud.mission.text.contains('1 / 5'))
 	assert(bag.coins == coins+200 and bag.carried.available(Bag.CARROT,2) == 1 and bag.carried.available(Bag.CARROT) >= 2)
 	bag.earn(-30,'种苗')
 	town.advance(7*1440)
 	assert(plan.reports.size() == 7 and plan.reports[6].flow == Vector2i(200,30))
 	assert(plan.reports[6].orders == 1 and plan.reports[0].flow == Vector2i.ZERO and bag.flow == Vector2i.ZERO)
-	var recipe = life.STOVE_RECIPES[0]
-	for id in recipe[0]: assert(bag.fridge.add(id,1))
+	preload('res://tests/kitchen.gd').build_stove(town)
+	for id in [Bag.DRIED,Bag.PICKLES,Bag.EGG]: assert(bag.fridge.add(id,1))
 	bag.fridge.stacks[0].locked = true
-	life._craft(bag,recipe,true)
+	life.kitchen.menu(town)
+	town.key(KEY_ENTER)
 	assert(bag.items[Bag.MEAL] == 0 and bag.fridge.available(Bag.EGG) == 1)
 	bag.fridge.stacks[0].locked = false
-	life._craft(bag,recipe,true)
+	town.key(KEY_ENTER)
 	assert(bag.items[Bag.MEAL] == 3 and bag.fridge.available(Bag.EGG) == 0)
+	town.key(KEY_ESCAPE)
 	assert(bag.give(Bag.HONEY,2))
 	life.feast(town)
 	life.feast(town)

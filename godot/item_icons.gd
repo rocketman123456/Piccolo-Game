@@ -13,8 +13,71 @@ static func draw(canvas: Control, p: Vector2, id: int):
 	if not textures.has(id): textures[id] = ImageTexture.create_from_image(paint(id))
 	canvas.draw_texture_rect(textures[id],Rect2(p,Vector2(42,42)),false)
 
+# Negative keys keep building actions separate from inventory and save IDs.
+static func build_icon(mode: int) -> int:
+	return Bag.HAMMER if mode == 0 else ~mode
+
 static func paint(id: int) -> Image:
 	var im = Image.create(21,21,false,Image.FORMAT_RGBA8)
+	var pieces = building_parts(~id) if id < 0 else item_parts(id)
+	for r in pieces: im.fill_rect(Rect2i(r[0]-1,r[1]-1,r[2]+2,r[3]+2),Color('352739'))
+	for r in pieces: im.fill_rect(Rect2i(r[0],r[1],r[2],r[3]),Color(r[4]))
+	return im
+
+static func building_parts(mode: int) -> Array:
+	var pieces = []
+	var coral = 'ff695e'
+	var mint = '96e8c0'
+	var blue = '437aa0'
+	match mode:
+		KEY_F6:
+			pieces = [[4,9,13,10,LIGHT],[6,12,4,4,blue],[12,12,3,7,WOOD]]
+			for i in 8: pieces.append([9-i,2+i,3+2*i,2,coral])
+		KEY_F7:
+			pieces = item_parts(Bag.SOFA)
+		KEY_DELETE,KEY_K:
+			pieces = item_parts(Bag.build_tool(mode))
+			for i in 6:
+				pieces += [[12+i,13+i,2,2,coral],[17-i,13+i,2,2,coral]]
+		KEY_L:
+			# Folding ruler with alternating long and short ticks.
+			for i in 13:
+				pieces += [[2+i,14-i,5,5,WOOD],[2+i,14-i,4,4,GOLD]]
+			for i in range(0,13,2): pieces.append([2+i,14-i,1,1 if i%4 else 3,DARK])
+		KEY_U:
+			pieces = [[3,2,5,16,GOLD],[3,13,15,5,GOLD],[3,17,15,1,WOOD],[4,14,2,2,DARK]]
+			for i in range(3,13,3): pieces += [[6,i,2,1,DARK],[19-i,13,1,2,DARK]]
+		KEY_O,KEY_T:
+			pieces = [[3,3,15,15,blue],[2,2,2,17,LIGHT],[17,2,2,17,LIGHT],[6,6,9,1,mint],[6,6,1,9,mint],[14,6,1,9,mint],[6,14,3,1,mint],[12,14,3,1,mint]]
+			if mode == KEY_O:
+				for i in 9: pieces += [[9+i,15-i,2,3,WOOD],[9+i,15-i,1,2,GOLD]]
+				pieces += [[8,17,2,2,LIGHT],[17,6,2,2,coral]]
+			else: pieces += [[10,6,1,5,LIGHT],[6,10,5,1,LIGHT],[12,10,3,1,LIGHT],[10,13,1,2,LIGHT]]
+		KEY_J:
+			pieces = item_parts(Bag.ROOF)
+			pieces += [[15,1,2,7,LIGHT],[12,4,8,1,LIGHT],[14,3,4,3,GOLD],[15,4,2,1,LIGHT]]
+		KEY_M,KEY_HOME:
+			pieces = item_parts(Bag.BASKET)
+			pieces += [[10,6,9,2,LIGHT],[14,3,1,8,mint],[15,4,1,6,mint],[16,5,1,4,mint],[17,6,2,2,mint]]
+		KEY_9,KEY_INSERT:
+			for i in [0,5]:
+				pieces += [[3+i,2+i,10,12,LIGHT],[4+i,3+i,8,10,blue if not i else JADE],[6+i,5+i,4,1,LIGHT],[6+i,8+i,4,1,LIGHT]]
+		KEY_P:
+			pieces = [[4,3,12,6,JADE],[4,3,12,2,mint],[16,5,3,2,STEEL],[17,6,2,6,STEEL],[9,10,9,2,STEEL],[9,11,2,4,STEEL],[8,14,4,5,WOOD],[8,14,1,4,GOLD],[6,8,2,4,JADE]]
+		KEY_EQUAL:
+			pieces = [[2,3,8,7,WOOD],[2,3,8,2,GOLD],[4,6,4,1,GOLD],[11,11,8,7,JADE],[11,11,8,2,mint],[13,14,4,1,mint]]
+			pieces += [[12,4,6,2,LIGHT],[16,5,2,4,LIGHT],[14,7,2,1,LIGHT],[3,15,6,2,LIGHT],[3,12,2,4,LIGHT],[5,13,2,1,LIGHT]]
+		KEY_C:
+			for i in 12: pieces += [[4+i,14-i,3,3,LIGHT],[5+i,15-i,2,2,JADE if i < 6 else STEEL]]
+			pieces += [[12,3,6,5,JADE],[14,2,4,2,mint],[10,6,2,3,GOLD],[12,8,3,2,GOLD],[2,17,2,2,mint]]
+	if mode in [KEY_K,KEY_HOME,KEY_INSERT]:
+		for x in [1,19]:
+			for y in [1,19]:
+				var edge = coral if mode == KEY_K else GOLD
+				pieces += [[mini(x,16),y,4,1,edge],[x,mini(y,16),1,4,edge]]
+	return pieces
+
+static func item_parts(id: int) -> Array:
 	var pieces = []
 	match id:
 		Bag.HOE,Bag.AXE,Bag.PICK,Bag.HAMMER:
@@ -138,6 +201,23 @@ static func paint(id: int) -> Image:
 			pieces = [[2,6,17,11,'b54838'],[3,5,15,10,DARK],[4,6,8,8,LIGHT],[7,9,2,2,'b54838'],[13,6,4,4,GOLD],[13,11,4,3,JADE]]
 		Bag.PICKLES,Bag.HONEY:
 			pieces = [[5,5,11,13,LIGHT],[4,7,13,9,JADE if id == Bag.PICKLES else 'dc8533'],[5,3,11,3,GOLD],[7,10,7,4,LIGHT]]
+		Bag.PLANK:
+			for i in 3: pieces += [[3,4+i*5,15,3,WOOD],[4,4+i*5,13,1,GOLD]]
+		Bag.BLOCK:
+			pieces = [[3,6,15,10,'57627a'],[3,5,15,7,STEEL],[4,5,13,2,LIGHT]]
+		Bag.WOOD_PANEL:
+			for i in 4: pieces.append([3+i*4,3,3,15,WOOD])
+			for y in [6,13]: pieces.append([2,y,17,2,GOLD])
+		Bag.STONE_PANEL:
+			for i in 3:
+				var seam = 6 if i == 1 else 10
+				pieces += [[2,4+5*i,seam-2,4,STEEL],[seam+1,4+5*i,18-seam,4,'697284']]
+		Bag.SOUP,Bag.STEW:
+			pieces = [[7,3,1,4,LIGHT],[12,2,1,4,LIGHT],[3,9,15,5,DARK],[5,14,11,3,'b54838'],[4,8,13,3,LIGHT if id == Bag.STEW else GOLD],[7,8,3,2,JADE],[12,9,2,2,WOOD]]
+		Bag.OMELET:
+			pieces = [[2,11,17,5,STEEL],[4,7,13,7,WOOD],[4,6,13,5,GOLD],[8,7,1,6,LIGHT],[12,7,1,6,LIGHT]]
+		Bag.OFFERING:
+			pieces = [[7,13,7,5,WOOD],[2,11,17,3,'b54838'],[5,7,11,4,LIGHT],[8,4,5,3,LIGHT],[9,2,3,3,GOLD],[3,9,4,2,JADE]]
 		Bag.DRIED:
 			pieces = [[3,5,15,2,DARK],[5,7,3,11,WOOD],[10,7,3,9,GOLD],[15,7,2,12,WOOD]]
 		Bag.COAT:
@@ -160,6 +240,4 @@ static func paint(id: int) -> Image:
 					pieces += [[6,5,3,3,'4f9048'],[9,7,3,3,'4f9048'],[11,4,4,4,'85bf50'],[10,9,2,9,DARK]]
 					var root = 'f47c38' if crop == Bag.CARROT else LIGHT
 					for i in 4: pieces += [[6+i,9+i*2,9-2*i,2,root],[7+i,9+i*2,1,1,'fffad8']]
-	for r in pieces: im.fill_rect(Rect2i(r[0]-1,r[1]-1,r[2]+2,r[3]+2),Color('352739'))
-	for r in pieces: im.fill_rect(Rect2i(r[0],r[1],r[2],r[3]),Color(r[4]))
-	return im
+	return pieces

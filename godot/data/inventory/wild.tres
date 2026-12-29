@@ -1,0 +1,370 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://data/inventory/consumables.gd" id="1"]
+[ext_resource type="Script" path="res://data/inventory/consumable.gd" id="2"]
+
+[sub_resource type="Resource" id="consumable_0"]
+script = ExtResource("2")
+resource_name = "苹果"
+id = "苹果"
+satiety = 9
+energy = 5
+
+[sub_resource type="Resource" id="consumable_1"]
+script = ExtResource("2")
+resource_name = "胡萝卜"
+id = "胡萝卜"
+satiety = 6
+energy = 3
+
+[sub_resource type="Resource" id="consumable_2"]
+script = ExtResource("2")
+resource_name = "黄瓜"
+id = "黄瓜"
+satiety = 5
+energy = 4
+
+[sub_resource type="Resource" id="consumable_3"]
+script = ExtResource("2")
+resource_name = "番茄"
+id = "番茄"
+satiety = 6
+energy = 5
+
+[sub_resource type="Resource" id="consumable_4"]
+script = ExtResource("2")
+resource_name = "葡萄"
+id = "葡萄"
+satiety = 9
+energy = 5
+
+[sub_resource type="Resource" id="consumable_5"]
+script = ExtResource("2")
+resource_name = "牛奶"
+id = "牛奶"
+satiety = 8
+energy = 8
+
+[sub_resource type="Resource" id="consumable_6"]
+script = ExtResource("2")
+resource_name = "羊奶"
+id = "羊奶"
+satiety = 8
+energy = 8
+
+[sub_resource type="Resource" id="consumable_7"]
+script = ExtResource("2")
+resource_name = "蜂蜜"
+id = "蜂蜜"
+satiety = 5
+energy = 10
+
+[sub_resource type="Resource" id="consumable_8"]
+script = ExtResource("2")
+resource_name = "梅干"
+id = "梅干"
+satiety = 5
+energy = 8
+
+[sub_resource type="Resource" id="consumable_9"]
+script = ExtResource("2")
+resource_name = "柿饼"
+id = "柿饼"
+satiety = 9
+energy = 8
+
+[sub_resource type="Resource" id="consumable_10"]
+script = ExtResource("2")
+resource_name = "腌菜"
+id = "腌菜"
+satiety = 8
+energy = 5
+
+[sub_resource type="Resource" id="consumable_11"]
+script = ExtResource("2")
+resource_name = "凉拌菜"
+id = "凉拌菜"
+satiety = 12
+energy = 8
+
+[sub_resource type="Resource" id="consumable_12"]
+script = ExtResource("2")
+resource_name = "鱼干"
+id = "鱼干"
+satiety = 12
+energy = 6
+
+[sub_resource type="Resource" id="consumable_13"]
+script = ExtResource("2")
+resource_name = "腌萝卜"
+id = "腌萝卜"
+satiety = 10
+energy = 7
+
+[sub_resource type="Resource" id="consumable_14"]
+script = ExtResource("2")
+resource_name = "蜜渍腌菜"
+id = "蜜渍腌菜"
+satiety = 13
+energy = 12
+
+[sub_resource type="Resource" id="consumable_15"]
+script = ExtResource("2")
+resource_name = "米饭"
+id = "米饭"
+satiety = 16
+energy = 4
+
+[sub_resource type="Resource" id="consumable_16"]
+script = ExtResource("2")
+resource_name = "饭团"
+id = "饭团"
+satiety = 11
+energy = 5
+
+[sub_resource type="Resource" id="consumable_17"]
+script = ExtResource("2")
+resource_name = "简易饭团"
+id = "简易饭团"
+satiety = 21
+energy = 13
+
+[sub_resource type="Resource" id="consumable_18"]
+script = ExtResource("2")
+resource_name = "杂粮饭团"
+id = "杂粮饭团"
+satiety = 18
+energy = 12
+
+[sub_resource type="Resource" id="consumable_19"]
+script = ExtResource("2")
+resource_name = "便当"
+id = "便当"
+satiety = 24
+energy = 14
+
+[sub_resource type="Resource" id="consumable_20"]
+script = ExtResource("2")
+resource_name = "牧场便当"
+id = "牧场便当"
+satiety = 33
+energy = 24
+
+[sub_resource type="Resource" id="consumable_21"]
+script = ExtResource("2")
+resource_name = "茶泡饭"
+id = "茶泡饭"
+satiety = 22
+energy = 14
+
+[sub_resource type="Resource" id="consumable_22"]
+script = ExtResource("2")
+resource_name = "烤鱼"
+id = "烤鱼"
+satiety = 18
+energy = 24
+
+[sub_resource type="Resource" id="consumable_23"]
+script = ExtResource("2")
+resource_name = "烤红薯"
+id = "烤红薯"
+satiety = 18
+energy = 10
+
+[sub_resource type="Resource" id="consumable_24"]
+script = ExtResource("2")
+resource_name = "烤玉米"
+id = "烤玉米"
+satiety = 17
+energy = 10
+
+[sub_resource type="Resource" id="consumable_25"]
+script = ExtResource("2")
+resource_name = "烤肉"
+id = "烤肉"
+satiety = 23
+energy = 13
+
+[sub_resource type="Resource" id="consumable_26"]
+script = ExtResource("2")
+resource_name = "炊饭"
+id = "炊饭"
+satiety = 27
+energy = 15
+
+[sub_resource type="Resource" id="consumable_27"]
+script = ExtResource("2")
+resource_name = "粥"
+id = "粥"
+satiety = 12
+energy = 13
+effect = "保暖"
+minutes = 60
+
+[sub_resource type="Resource" id="consumable_28"]
+script = ExtResource("2")
+resource_name = "团子"
+id = "团子"
+satiety = 13
+energy = 8
+
+[sub_resource type="Resource" id="consumable_29"]
+script = ExtResource("2")
+resource_name = "年糕"
+id = "年糕"
+satiety = 15
+energy = 8
+
+[sub_resource type="Resource" id="consumable_30"]
+script = ExtResource("2")
+resource_name = "味噌汤"
+id = "味噌汤"
+satiety = 16
+energy = 27
+effect = "保暖"
+minutes = 150
+
+[sub_resource type="Resource" id="consumable_31"]
+script = ExtResource("2")
+resource_name = "厚蛋烧"
+id = "厚蛋烧"
+satiety = 24
+energy = 17
+
+[sub_resource type="Resource" id="consumable_32"]
+script = ExtResource("2")
+resource_name = "山菜汤"
+id = "山菜汤"
+satiety = 17
+energy = 17
+effect = "保暖"
+minutes = 90
+
+[sub_resource type="Resource" id="consumable_33"]
+script = ExtResource("2")
+resource_name = "山菜荞麦面"
+id = "山菜荞麦面"
+satiety = 34
+energy = 28
+effect = "登山"
+minutes = 240
+
+[sub_resource type="Resource" id="consumable_34"]
+script = ExtResource("2")
+resource_name = "咖喱"
+id = "咖喱"
+satiety = 19
+energy = 16
+effect = "保暖"
+minutes = 120
+
+[sub_resource type="Resource" id="consumable_35"]
+script = ExtResource("2")
+resource_name = "咖喱饭"
+id = "咖喱饭"
+satiety = 48
+energy = 38
+effect = "勤作"
+minutes = 240
+
+[sub_resource type="Resource" id="consumable_36"]
+script = ExtResource("2")
+resource_name = "炖菜"
+id = "炖菜"
+satiety = 29
+energy = 19
+
+[sub_resource type="Resource" id="consumable_37"]
+script = ExtResource("2")
+resource_name = "奶油炖菜"
+id = "奶油炖菜"
+satiety = 30
+energy = 23
+effect = "保暖"
+minutes = 120
+
+[sub_resource type="Resource" id="consumable_38"]
+script = ExtResource("2")
+resource_name = "照烧鱼"
+id = "照烧鱼"
+satiety = 30
+energy = 28
+
+[sub_resource type="Resource" id="consumable_39"]
+script = ExtResource("2")
+resource_name = "面包"
+id = "面包"
+satiety = 15
+energy = 8
+
+[sub_resource type="Resource" id="consumable_40"]
+script = ExtResource("2")
+resource_name = "饼干"
+id = "饼干"
+satiety = 10
+energy = 10
+
+[sub_resource type="Resource" id="consumable_41"]
+script = ExtResource("2")
+resource_name = "蛋糕"
+id = "蛋糕"
+satiety = 20
+energy = 22
+
+[sub_resource type="Resource" id="consumable_42"]
+script = ExtResource("2")
+resource_name = "参拜便当"
+id = "参拜便当"
+satiety = 38
+energy = 30
+effect = "耐力"
+minutes = 160
+
+[sub_resource type="Resource" id="consumable_43"]
+script = ExtResource("2")
+resource_name = "祭典便当"
+id = "祭典便当"
+satiety = 45
+energy = 45
+effect = "耐力"
+minutes = 360
+
+[sub_resource type="Resource" id="consumable_44"]
+script = ExtResource("2")
+resource_name = "供奉年糕"
+id = "供奉年糕"
+satiety = 27
+energy = 20
+effect = "护佑"
+minutes = 90
+
+[sub_resource type="Resource" id="consumable_45"]
+script = ExtResource("2")
+resource_name = "神馔"
+id = "神馔"
+satiety = 65
+energy = 65
+effect = "护佑"
+minutes = 480
+
+[sub_resource type="Resource" id="consumable_46"]
+script = ExtResource("2")
+resource_name = "护手"
+id = "护手"
+effect = "勤作"
+minutes = 360
+charm = true
+
+[sub_resource type="Resource" id="consumable_47"]
+script = ExtResource("2")
+resource_name = "御守"
+id = "御守"
+effect = "护佑"
+minutes = 360
+charm = true
+
+[resource]
+script = ExtResource("1")
+effects = Dictionary[String, String]({"保暖": "抵御寒冷", "勤作": "节省劳动体力", "登山": "登山加速", "耐力": "长途耐力", "护佑": "抵御里界侵蚀"})
+fuels = Dictionary[String, int]({"木屑": 3, "树枝": 2, "木炭": 1, "煤炭": 1, "原木": 1})
+entries = Array[ExtResource("2")]([SubResource("consumable_0"), SubResource("consumable_1"), SubResource("consumable_2"), SubResource("consumable_3"), SubResource("consumable_4"), SubResource("consumable_5"), SubResource("consumable_6"), SubResource("consumable_7"), SubResource("consumable_8"), SubResource("consumable_9"), SubResource("consumable_10"), SubResource("consumable_11"), SubResource("consumable_12"), SubResource("consumable_13"), SubResource("consumable_14"), SubResource("consumable_15"), SubResource("consumable_16"), SubResource("consumable_17"), SubResource("consumable_18"), SubResource("consumable_19"), SubResource("consumable_20"), SubResource("consumable_21"), SubResource("consumable_22"), SubResource("consumable_23"), SubResource("consumable_24"), SubResource("consumable_25"), SubResource("consumable_26"), SubResource("consumable_27"), SubResource("consumable_28"), SubResource("consumable_29"), SubResource("consumable_30"), SubResource("consumable_31"), SubResource("consumable_32"), SubResource("consumable_33"), SubResource("consumable_34"), SubResource("consumable_35"), SubResource("consumable_36"), SubResource("consumable_37"), SubResource("consumable_38"), SubResource("consumable_39"), SubResource("consumable_40"), SubResource("consumable_41"), SubResource("consumable_42"), SubResource("consumable_43"), SubResource("consumable_44"), SubResource("consumable_45"), SubResource("consumable_46"), SubResource("consumable_47")])

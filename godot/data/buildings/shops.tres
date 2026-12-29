@@ -1,0 +1,308 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://data/buildings/block.gd" id="1"]
+[ext_resource type="Script" path="res://data/buildings/shop.gd" id="2"]
+
+[sub_resource type="Resource" id="shop_0"]
+script = ExtResource("2")
+resource_name = "茶  房"
+id = 0
+title = "茶  房"
+floors = 2
+plaster = 0
+door = 1
+window = 0
+full_height_window = false
+ground = 0
+roof = 0
+service_roof = false
+fluorescent = false
+
+[sub_resource type="Resource" id="shop_1"]
+script = ExtResource("2")
+resource_name = "鳴坂レコード"
+id = 1
+title = "鳴坂レコード"
+floors = 3
+plaster = 1
+door = 2
+window = 0
+full_height_window = false
+ground = 0
+roof = 2
+service_roof = true
+fluorescent = false
+
+[sub_resource type="Resource" id="shop_2"]
+script = ExtResource("2")
+resource_name = "氷 みずき"
+id = 2
+title = "氷 みずき"
+floors = 2
+plaster = 2
+door = 3
+window = 0
+full_height_window = false
+ground = 2
+roof = 0
+service_roof = true
+fluorescent = true
+
+[sub_resource type="Resource" id="shop_3"]
+script = ExtResource("2")
+resource_name = "川 口 屋"
+id = 3
+title = "川 口 屋"
+floors = 3
+plaster = 3
+door = 4
+window = 0
+full_height_window = true
+ground = 2
+roof = 1
+service_roof = true
+fluorescent = true
+
+[sub_resource type="Resource" id="shop_4"]
+script = ExtResource("2")
+resource_name = "鳴坂郵便局"
+id = 4
+title = "鳴坂郵便局"
+floors = 2
+plaster = 4
+door = 2
+window = 0
+full_height_window = false
+ground = 2
+roof = 2
+service_roof = true
+fluorescent = true
+
+[sub_resource type="Resource" id="shop_5"]
+script = ExtResource("2")
+resource_name = "花の店"
+id = 5
+title = "花の店"
+floors = 2
+plaster = 0
+door = 1
+window = 0
+full_height_window = false
+ground = 0
+roof = 1
+service_roof = false
+fluorescent = false
+
+[sub_resource type="Resource" id="shop_6"]
+script = ExtResource("2")
+resource_name = "朝日一号楼"
+id = 6
+title = "朝日一号楼"
+floors = 3
+plaster = 0
+door = 1
+window = 1
+full_height_window = false
+ground = -1
+roof = 2
+service_roof = true
+fluorescent = false
+
+[sub_resource type="Resource" id="shop_7"]
+script = ExtResource("2")
+resource_name = "朝日二号楼"
+id = 7
+title = "朝日二号楼"
+floors = 3
+plaster = 2
+door = 3
+window = 1
+full_height_window = false
+ground = -1
+roof = 2
+service_roof = true
+fluorescent = false
+
+[sub_resource type="Resource" id="shop_8"]
+script = ExtResource("2")
+resource_name = "朝日三号楼"
+id = 8
+title = "朝日三号楼"
+floors = 3
+plaster = 0
+door = 4
+window = 1
+full_height_window = false
+ground = -1
+roof = 2
+service_roof = true
+fluorescent = false
+
+[sub_resource type="Resource" id="shop_9"]
+script = ExtResource("2")
+resource_name = "麦穗面包房"
+id = 9
+title = "麦穗面包房"
+floors = 2
+plaster = 3
+door = 2
+window = 0
+full_height_window = false
+ground = -1
+roof = 1
+service_roof = true
+fluorescent = false
+
+[sub_resource type="Resource" id="shop_10"]
+script = ExtResource("2")
+resource_name = "青空果蔬店"
+id = 10
+title = "青空果蔬店"
+floors = 2
+plaster = 0
+door = 1
+window = 0
+full_height_window = false
+ground = -1
+roof = 0
+service_roof = true
+fluorescent = true
+
+[sub_resource type="Resource" id="shop_11"]
+script = ExtResource("2")
+resource_name = "白鸥洗衣房"
+id = 11
+title = "白鸥洗衣房"
+floors = 2
+plaster = 2
+door = 3
+window = 0
+full_height_window = false
+ground = -1
+roof = 2
+service_roof = true
+fluorescent = true
+
+[sub_resource type="Resource" id="shop_12"]
+script = ExtResource("2")
+resource_name = "朝日四号楼"
+id = 12
+title = "朝日四号楼"
+floors = 3
+plaster = 2
+door = 3
+window = 1
+full_height_window = false
+ground = -1
+roof = 2
+service_roof = true
+fluorescent = false
+
+[sub_resource type="Resource" id="shop_13"]
+script = ExtResource("2")
+resource_name = "朝日五号楼"
+id = 13
+title = "朝日五号楼"
+floors = 3
+plaster = 0
+door = 4
+window = 1
+full_height_window = false
+ground = -1
+roof = 2
+service_roof = true
+fluorescent = false
+
+[sub_resource type="Resource" id="shop_14"]
+script = ExtResource("2")
+resource_name = "朝日六号楼"
+id = 14
+title = "朝日六号楼"
+floors = 3
+plaster = 4
+door = 2
+window = 1
+full_height_window = false
+ground = -1
+roof = 2
+service_roof = true
+fluorescent = false
+
+[sub_resource type="Resource" id="shop_15"]
+script = ExtResource("2")
+resource_name = "朝日七号楼"
+id = 15
+title = "朝日七号楼"
+floors = 3
+plaster = 2
+door = 1
+window = 1
+full_height_window = false
+ground = -1
+roof = 2
+service_roof = true
+fluorescent = false
+
+[sub_resource type="Resource" id="shop_16"]
+script = ExtResource("2")
+resource_name = "朝日八号楼"
+id = 16
+title = "朝日八号楼"
+floors = 3
+plaster = 0
+door = 4
+window = 1
+full_height_window = false
+ground = -1
+roof = 2
+service_roof = true
+fluorescent = false
+
+[sub_resource type="Resource" id="shop_17"]
+script = ExtResource("2")
+resource_name = "朝日九号楼"
+id = 17
+title = "朝日九号楼"
+floors = 3
+plaster = 2
+door = 3
+window = 1
+full_height_window = false
+ground = -1
+roof = 2
+service_roof = true
+fluorescent = false
+
+[sub_resource type="Resource" id="shop_18"]
+script = ExtResource("2")
+resource_name = "朝日十号楼"
+id = 18
+title = "朝日十号楼"
+floors = 3
+plaster = 0
+door = 2
+window = 1
+full_height_window = false
+ground = -1
+roof = 2
+service_roof = true
+fluorescent = false
+
+[sub_resource type="Resource" id="shop_19"]
+script = ExtResource("2")
+resource_name = "朝日十一号楼"
+id = 19
+title = "朝日十一号楼"
+floors = 3
+plaster = 4
+door = 1
+window = 1
+full_height_window = false
+ground = -1
+roof = 2
+service_roof = true
+fluorescent = false
+
+[resource]
+script = ExtResource("1")
+entries = Array[ExtResource("2")]([SubResource("shop_0"), SubResource("shop_1"), SubResource("shop_2"), SubResource("shop_3"), SubResource("shop_4"), SubResource("shop_5"), SubResource("shop_6"), SubResource("shop_7"), SubResource("shop_8"), SubResource("shop_9"), SubResource("shop_10"), SubResource("shop_11"), SubResource("shop_12"), SubResource("shop_13"), SubResource("shop_14"), SubResource("shop_15"), SubResource("shop_16"), SubResource("shop_17"), SubResource("shop_18"), SubResource("shop_19")])

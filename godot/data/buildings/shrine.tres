@@ -1,0 +1,21 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://data/buildings/shrine.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+inscription = "北山神社"
+gate_paving = 2
+lantern = 1
+walkway = 0
+central_floor = 0
+wing_floor = 1
+entrance = 2
+passage = 0
+wall = 5
+partition = 2
+window = 1
+roof = 3
+cabinets = Array[Vector2i]([Vector2i(8, 7), Vector2i(8, 31), Vector2i(76, 7), Vector2i(76, 31)])
+benches = Array[Vector2i]([Vector2i(8, 23), Vector2i(8, 44), Vector2i(76, 23), Vector2i(76, 44)])
+altar_cell = Vector2i(42, 6)

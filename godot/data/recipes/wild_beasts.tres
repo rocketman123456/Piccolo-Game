@@ -1,0 +1,152 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://data/recipes/wild_book.gd" id="1"]
+[ext_resource type="Script" path="res://data/recipes/wild_recipe.gd" id="2"]
+
+[sub_resource type="Resource" id="wild_recipe_0"]
+script = ExtResource("2")
+resource_name = "饲料 · 随身"
+product = "饲料"
+amount = 4
+ingredients = Dictionary[String, int]({"小麦": 1, "杂草": 2})
+station = ""
+minutes = 3
+
+[sub_resource type="Resource" id="wild_recipe_1"]
+script = ExtResource("2")
+resource_name = "饲料 · 磨坊"
+product = "饲料"
+amount = 5
+ingredients = Dictionary[String, int]({"米糠": 2, "牧草": 1})
+station = "磨坊"
+minutes = 5
+
+[sub_resource type="Resource" id="wild_recipe_2"]
+script = ExtResource("2")
+resource_name = "牵引绳 · 随身"
+product = "牵引绳"
+amount = 1
+ingredients = Dictionary[String, int]({"绳子": 2, "木棍": 1})
+station = ""
+minutes = 4
+
+[sub_resource type="Resource" id="wild_recipe_3"]
+script = ExtResource("2")
+resource_name = "捕虫网 · 随身"
+product = "捕虫网"
+amount = 1
+ingredients = Dictionary[String, int]({"木棍": 2, "藤蔓": 3})
+station = ""
+minutes = 6
+
+[sub_resource type="Resource" id="wild_recipe_4"]
+script = ExtResource("2")
+resource_name = "昆虫箱 · 简易工作台"
+product = "昆虫箱"
+amount = 1
+ingredients = Dictionary[String, int]({"竹材": 3, "玻璃": 1})
+station = "简易工作台"
+minutes = 8
+
+[sub_resource type="Resource" id="wild_recipe_5"]
+script = ExtResource("2")
+resource_name = "奶桶 · 简易工作台"
+product = "奶桶"
+amount = 1
+ingredients = Dictionary[String, int]({"木板": 2, "铁锭": 1})
+station = "简易工作台"
+minutes = 8
+
+[sub_resource type="Resource" id="wild_recipe_6"]
+script = ExtResource("2")
+resource_name = "剪毛剪 · 铁砧"
+product = "剪毛剪"
+amount = 1
+ingredients = Dictionary[String, int]({"铁锭": 2})
+station = "铁砧"
+minutes = 7
+
+[sub_resource type="Resource" id="wild_recipe_7"]
+script = ExtResource("2")
+resource_name = "马鞍 · 木工工作台"
+product = "马鞍"
+amount = 1
+ingredients = Dictionary[String, int]({"羊毛": 2, "绳子": 2, "木板": 2})
+station = "木工工作台"
+minutes = 18
+
+[sub_resource type="Resource" id="wild_recipe_8"]
+script = ExtResource("2")
+resource_name = "驮袋 · 织布机"
+product = "驮袋"
+amount = 1
+ingredients = Dictionary[String, int]({"棉花": 3, "绳子": 2})
+station = "织布机"
+minutes = 12
+
+[sub_resource type="Resource" id="wild_recipe_9"]
+script = ExtResource("2")
+resource_name = "蜂箱 · 简易工作台"
+product = "蜂箱"
+amount = 1
+ingredients = Dictionary[String, int]({"木板": 4, "花瓣": 2})
+station = "简易工作台"
+minutes = 12
+
+[sub_resource type="Resource" id="wild_recipe_10"]
+script = ExtResource("2")
+resource_name = "饲料槽 · 简易工作台"
+product = "饲料槽"
+amount = 1
+ingredients = Dictionary[String, int]({"木板": 3, "木棍": 2})
+station = "简易工作台"
+minutes = 8
+
+[sub_resource type="Resource" id="wild_recipe_11"]
+script = ExtResource("2")
+resource_name = "饮水槽 · 简易工作台"
+product = "饮水槽"
+amount = 1
+ingredients = Dictionary[String, int]({"石材": 3, "黏土": 2})
+station = "简易工作台"
+minutes = 8
+
+[sub_resource type="Resource" id="wild_recipe_12"]
+script = ExtResource("2")
+resource_name = "鸡窝 · 随身"
+product = "鸡窝"
+amount = 1
+ingredients = Dictionary[String, int]({"稻草": 3, "树枝": 2})
+station = ""
+minutes = 5
+
+[sub_resource type="Resource" id="wild_recipe_13"]
+script = ExtResource("2")
+resource_name = "干草堆 · 随身"
+product = "干草堆"
+amount = 1
+ingredients = Dictionary[String, int]({"牧草": 5})
+station = ""
+minutes = 3
+
+[sub_resource type="Resource" id="wild_recipe_14"]
+script = ExtResource("2")
+resource_name = "孵化箱 · 木工工作台"
+product = "孵化箱"
+amount = 1
+ingredients = Dictionary[String, int]({"木板": 3, "稻草": 3, "玻璃": 1})
+station = "木工工作台"
+minutes = 15
+
+[sub_resource type="Resource" id="wild_recipe_15"]
+script = ExtResource("2")
+resource_name = "蜂蜜 · 随身"
+product = "蜂蜜"
+amount = 2
+ingredients = Dictionary[String, int]({"百花蜜": 1})
+station = ""
+minutes = 1
+
+[resource]
+script = ExtResource("1")
+entries = Array[ExtResource("2")]([SubResource("wild_recipe_0"), SubResource("wild_recipe_1"), SubResource("wild_recipe_2"), SubResource("wild_recipe_3"), SubResource("wild_recipe_4"), SubResource("wild_recipe_5"), SubResource("wild_recipe_6"), SubResource("wild_recipe_7"), SubResource("wild_recipe_8"), SubResource("wild_recipe_9"), SubResource("wild_recipe_10"), SubResource("wild_recipe_11"), SubResource("wild_recipe_12"), SubResource("wild_recipe_13"), SubResource("wild_recipe_14"), SubResource("wild_recipe_15")])

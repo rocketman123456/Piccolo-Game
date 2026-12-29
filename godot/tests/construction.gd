@@ -110,6 +110,52 @@ func templates():
 		press(c,KEY_Z)
 		assert(c.parts.is_empty() and c.bag.stock_snapshot() == before)
 
+func starter_house():
+	var c = Cabin.new()
+	var person = c.ORIGIN+Vector2(1,8)
+	c.key(KEY_B,person,0)
+	c.finishes[c.BOARD] = 2
+	c.finishes[c.DOOR] = c.GATE
+	c.key(c.HOUSE,person,0)
+	var before = c.bag.stock_snapshot()
+	var stock = c.bag.stock
+	var uses = c.bag.items[c.bag.HAMMER]
+	var cost = c.draft.cost
+	assert(not c.reason and c.draft.added and c.index.cells.is_empty() and c.index.roofs.is_empty())
+	assert(place(c,20,38) == '越过宅地边界' and c.bag.stock_snapshot() == before)
+	press(c,KEY_R)
+	assert(place(c,4,8) == '' and c.history.size() == 1)
+	assert(c.kind == c.TABLE and not c.tool and not c.reason)
+	assert(c.bag.stock == stock-cost and c.bag.items[c.bag.HAMMER] == uses-1)
+	var door = c.index.find_kind(Vector2i(4,12),0,c.DOOR)
+	assert(door and c.blocked(door.bounds().get_center()))
+	assert(c.index.find_kind(Vector2i(15,12),0,c.WINDOW))
+	for x in range(4,16):
+		for y in range(8,20):
+			assert(c.index.find_kind(Vector2i(x,y),0,c.BOARD) and c.index.find_kind(Vector2i(x,y),0,c.ROOF))
+	press(c,KEY_Z)
+	assert(c.parts.is_empty() and c.index.roofs.is_empty() and c.bag.stock_snapshot() == before)
+	press(c,KEY_Y)
+	assert(press(c,KEY_F) == '' and c.parts.back().kind == c.TABLE)
+	press(c,KEY_B)
+	var world = Art.new()
+	var layer = c.redraw(world,null)
+	var chunk = c.renderer.chunks[c.chunk(door)]
+	var full = chunk.batches[c.renderer.WALLS]
+	assert(full.visible and chunk.batches[c.renderer.SOLID].visible)
+	c.wall_view = c.HALF_WALLS
+	layer = c.redraw(world,layer)
+	assert(not full.visible and not chunk.batches[c.renderer.SOLID].visible and chunk.batches[c.renderer.LOW_WALLS].visible)
+	assert(c.blocked(door.bounds().get_center()))
+	c.update_view(c.ORIGIN+Vector2(6.5,10.5)*c.CELL)
+	c.wall_view = c.FULL_WALLS
+	layer = c.redraw(world,layer)
+	assert(full.visible and chunk.batches[c.renderer.SOLID].visible and not chunk.batches[c.renderer.LOW_WALLS].visible)
+	c.wall_view = c.AUTO_WALLS
+	layer = c.redraw(world,layer)
+	assert(full.visible and not chunk.batches[c.renderer.SOLID].visible)
+	world.free()
+
 func views():
 	var c = Cabin.new()
 	press(c,KEY_B)
@@ -153,9 +199,46 @@ func views():
 	assert(layer.lamps == [lamp])
 	world.free()
 
+func surface_depths():
+	var c = Cabin.new()
+	var art = Art.new()
+	c.renderer.art = art
+	for turn in 4:
+		for finish in 3:
+			var floor_piece = Cabin.Piece.new(c.BOARD,Vector2i.ZERO,turn,1,Vector2i(4,2))
+			floor_piece.finish = finish
+			var wall_piece = Cabin.Piece.new(c.WALL,Vector2i.ZERO,turn,0)
+			wall_piece.finish = finish
+			for view in [c.FULL_WALLS,c.HALF_WALLS]:
+				c.wall_view = view
+				c.renderer.draw_item(c,floor_piece)
+				var area = 0.0
+				for t in art.transforms:
+					var top = t.origin.y+t.basis.y.y*.5
+					assert(top <= floor_piece.elevation()+.0001)
+					if is_equal_approx(top,floor_piece.elevation()): area += t.basis.x.x*t.basis.z.z
+				assert(is_equal_approx(area,floor_piece.bounds().get_area()))
+				c.renderer.draw_item(c,wall_piece)
+				var boxes = []
+				for t in art.transforms:
+					var size = t.basis.get_scale()
+					var box = AABB(t.origin-size*.5,size)
+					for other in boxes:
+						var overlap = box.intersection(other).size
+						if overlap[overlap.min_axis_index()] < .0001: continue
+						for axis in 3:
+							assert(not is_equal_approx(box.position[axis],other.position[axis]),str(box,other))
+							assert(not is_equal_approx(box.end[axis],other.end[axis]),str(box,other))
+					boxes.append(box)
+				art.transforms.clear()
+				art.colors.clear()
+	art.free()
+
 func run():
+	surface_depths()
 	copies()
 	replace_material()
 	groups()
 	templates()
+	starter_house()
 	views()

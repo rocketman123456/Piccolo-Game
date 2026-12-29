@@ -14,10 +14,8 @@ var sounds
 const DIRECTIONS = ['正面','右侧','背面','左侧']
 const ACTIONS = ['','walk','run','hoe','sow','water','harvest','hammer','gather','reach']
 const MOTIONS = ['站立','行走','跑步','锄地','播种','浇水','收获','敲打','采集','伸手']
-const INK = Color('242435')
-const GOLD = Color('d6a568')
-const PAPER = Color('ffe3ac')
-const MINT = Color('a6e4cb')
+const Paper = preload('res://paper.gd')
+var photo = Paper.box(Paper.SHEET.lerp(Paper.BLUE,.25),Paper.TAN,6,2)
 
 var original: Array
 var drafts: Array
@@ -37,17 +35,11 @@ var people: Array[Button] = []
 var motions: Array[Button] = []
 var choices = {}
 
-func _style(fill: Color, edge: Color, thickness: int) -> StyleBoxFlat:
-	var box = StyleBoxFlat.new()
-	box.bg_color = fill
-	box.border_color = edge
-	box.set_border_width_all(thickness)
-	box.set_corner_radius_all(3)
-	return box
-
 func _button(text: String, x: int, y: int, w: int, h: int, callback: Callable) -> Button:
 	var b = Button.new()
 	b.text = text
+	b.clip_text = true
+	b.add_theme_font_size_override('font_size',15 if w < 50 else 17)
 	b.position = Vector2(x,y)
 	b.size = Vector2(w,h)
 	b.focus_mode = FOCUS_NONE
@@ -66,21 +58,12 @@ func _init(animals = false):
 func _ready():
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	size = Vector2(1280,720)
-	var font = SystemFont.new()
-	font.font_names = PackedStringArray(['PingFang SC','Microsoft YaHei','Noto Sans CJK SC'])
-	theme = Theme.new()
-	theme.default_font = font
-	theme.default_font_size = 16
-	theme.set_stylebox('normal','Button',_style(Color('393a4d'),Color('525268'),1))
-	theme.set_stylebox('hover','Button',_style(Color('4c5364'),GOLD,1))
-	theme.set_stylebox('pressed','Button',_style(Color('654738'),GOLD,2))
-	theme.set_stylebox('hover_pressed','Button',_style(Color('765441'),PAPER,2))
-	theme.set_color('font_color','Button',Color('dedce3'))
-	theme.set_color('font_pressed_color','Button',PAPER)
+	theme = Paper.theme()
 	var width = 648/subjects.size()
 	for i in subjects.size():
 		var b = _button(subjects[i],566+i*width,56,width-8,40,_select.bind(i))
 		b.toggle_mode = true
+		b.add_theme_stylebox_override('normal',Paper.box([Paper.SAGE,Paper.TAN,Paper.SHEET.lerp(Paper.BLUE,.28)][i%3],Paper.INK))
 		people.append(b)
 	preview.position = Vector2(76,132)
 	preview.size = Vector2(448,336)
@@ -110,8 +93,8 @@ func _ready():
 	_button('还原当前'+category,314,625,210,42,_reset)
 	_button('取消',900,625,126,42,hide)
 	var apply = _button('确认全部',1040,625,166,42,_apply)
-	apply.add_theme_stylebox_override('normal',_style(GOLD,PAPER,1))
-	apply.add_theme_color_override('font_color',INK)
+	apply.add_theme_stylebox_override('normal',Paper.box(Paper.RUST,Paper.INK,6,1,2))
+	apply.add_theme_color_override('font_color',Paper.SHEET)
 	# Group the actual controls by screen row, including colour swatches.
 	var lines = {}
 	for child in get_children():
@@ -127,7 +110,7 @@ func _ready():
 			line[i].button_down.connect(_focus_button.bind(rows.size(),i))
 		rows.append(line)
 	cursor_frame.mouse_filter = MOUSE_FILTER_IGNORE
-	cursor_frame.add_theme_stylebox_override('panel',_style(Color.TRANSPARENT,Color.WHITE,2))
+	cursor_frame.add_theme_stylebox_override('panel',Paper.box(Color.TRANSPARENT,Paper.RUST,8,2))
 	add_child(cursor_frame)
 	if drafts.is_empty(): hide()
 	else: _select(person)
@@ -142,11 +125,14 @@ func _add_row(field: String, y: int):
 		b.toggle_mode = true
 		if swatches:
 			var dye = Color(catalog.PALETTE[field][i])
-			b.add_theme_stylebox_override('normal',_style(dye,Color('656476'),1))
-			b.add_theme_stylebox_override('hover',_style(dye,PAPER,2))
-			var selected = _style(dye,MINT,3)
+			b.tooltip_text = options[i]
+			b.add_theme_stylebox_override('normal',Paper.box(dye,Paper.TAN))
+			b.add_theme_stylebox_override('hover',Paper.box(dye,Paper.RUST,6,2))
+			var selected = Paper.box(dye,Paper.INK,6,2)
 			b.add_theme_stylebox_override('pressed',selected)
 			b.add_theme_stylebox_override('hover_pressed',selected)
+			b.add_theme_color_override('font_pressed_color',Paper.INK if dye.get_luminance() > .38 else Paper.SHEET)
+			b.add_theme_color_override('font_hover_pressed_color',b.get_theme_color('font_pressed_color'))
 		choices[field].append(b)
 
 func _focus_button(line: int,index: int):
@@ -195,7 +181,9 @@ func _select(index: int):
 	for i in people.size(): people[i].set_pressed_no_signal(i == person)
 	for field in choices:
 		for i in choices[field].size():
-			choices[field][i].set_pressed_no_signal(i == drafts[person][field])
+			var selected = i == drafts[person][field]
+			choices[field][i].set_pressed_no_signal(selected)
+			if field in catalog.PALETTE: choices[field][i].text = '●' if selected else ''
 	pixels = Animals.new(drafts[person]) if catalog == Animals else Pixels.new(drafts[person])
 	if catalog == Animals:
 		preview.scale = Vector2.ONE * pixels.preview_scale()
@@ -281,22 +269,37 @@ func _text(x: int, y: int, value: String, px: int, color: Color):
 
 func _draw():
 	if drafts.is_empty(): return
-	draw_rect(Rect2(0,0,1280,720),Color('101221ba'))
-	var panel = Rect2(42,30,1196,660)
-	draw_rect(panel,INK)
-	draw_rect(panel,GOLD,false,2)
-	_text(76,85,'北山   /   '+category+'造型',25,PAPER)
-	_text(400,83,'预览  ·  '+subjects[person],17,MINT)
-	draw_rect(Rect2(76,132,448,344),Color('324552'))
-	draw_rect(Rect2(76,425,448,51),Color('41565b'))
-	draw_rect(Rect2(203,460,194,12),Color('20243988'))
-	draw_rect(Rect2(76,132,448,344),GOLD,false,1)
-	_text(282,517,DIRECTIONS[direction],18,PAPER)
+	Paper.page(self,Rect2(28,18,1224,684))
+	draw_line(Vector2(545,52),Vector2(545,590),Paper.TAN,2)
+	for y in range(75,590,72):
+		draw_circle(Vector2(545,y),6,Paper.TAN)
+		draw_circle(Vector2(545,y),4,Paper.INK)
+	draw_rect(Rect2(76,55,42,42),Paper.RUST)
+	draw_rect(Rect2(79,58,36,36),Paper.SHEET,false,1)
+	_text(85,85,'绘',24,Paper.SHEET)
+	_text(132,85,category+'造型手帐',26,Paper.INK)
+	_text(394,83,'试绘  ·  '+subjects[person],18,Paper.PINE)
+	_draw_landscape()
+	_text(282,517,DIRECTIONS[direction],18,Paper.PINE)
 	var y = 142
 	for field in catalog.FIELDS:
-		_text(566,y,catalog.LABELS[field],16,PAPER)
-		if field in catalog.PALETTE:
-			_text(1098,y,catalog.FIELDS[field][drafts[person][field]],16,MINT)
+		var dye = field in catalog.PALETTE
+		draw_rect(Rect2(567,y-17,5,17),Paper.GOLD if dye else Paper.SAGE)
+		_text(584,y,catalog.LABELS[field],17,Paper.INK)
+		if dye:
+			_text(1098,y,catalog.FIELDS[field][drafts[person][field]],17,Paper.PINE)
 		y += spacing
-	draw_line(Vector2(76,606),Vector2(1206,606),GOLD)
-	_text(548,652,'方向键选择   A 确认   B 返回' if gamepad else '方向键选择   Enter 确认   Esc 返回',16,MINT)
+	draw_line(Vector2(76,606),Vector2(1206,606),Paper.TAN,2)
+	_text(564,652,'方向键选择   A 确认   B 返回' if gamepad else '方向键选择   Enter 确认   Esc 返回',16,Paper.PINE)
+
+func _draw_landscape():
+	draw_style_box(photo,Rect2(76,118,448,358))
+	draw_circle(Vector2(445,186),32,Paper.GOLD)
+	draw_line(Vector2(113,194),Vector2(216,194),Paper.SHEET,4)
+	draw_line(Vector2(148,185),Vector2(198,185),Paper.SHEET,3)
+	draw_line(Vector2(411,207),Vector2(489,207),Paper.SHEET,4)
+	draw_colored_polygon(PackedVector2Array([Vector2(78,344),Vector2(170,252),Vector2(337,362),Vector2(430,283),Vector2(522,339),Vector2(522,432),Vector2(78,432)]),Paper.SHEET.lerp(Paper.BLUE,.46))
+	draw_colored_polygon(PackedVector2Array([Vector2(78,329),Vector2(203,384),Vector2(409,371),Vector2(522,315),Vector2(522,473),Vector2(78,473)]),Paper.SAGE)
+	draw_rect(Rect2(78,425,444,48),Paper.TAN)
+	draw_line(Vector2(78,425),Vector2(522,425),Paper.PINE)
+	draw_rect(Rect2(203,458,194,9),Color(Paper.INK,.17))

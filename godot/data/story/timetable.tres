@@ -1,0 +1,109 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://data/story/timetable.gd" id="1"]
+[ext_resource type="Script" path="res://data/story/street_stop.gd" id="2"]
+[ext_resource type="Script" path="res://data/story/schedule.gd" id="3"]
+
+[sub_resource type="Resource" id="stop_0"]
+script = ExtResource("2")
+resource_name = "唱片店"
+position = Vector2(-4, -1.8)
+label = "唱片店"
+activity = "替店里理唱片"
+dialogue = "进了几张二手唱片。封套上还有前任主人的名字呢。"
+
+[sub_resource type="Resource" id="stop_1"]
+script = ExtResource("2")
+resource_name = "会所木廊"
+position = Vector2(0, 2.4)
+label = "会所木廊"
+activity = "在木廊听新买的磁带"
+dialogue = "耳机分你一边。这里的风刚好。"
+
+[sub_resource type="Resource" id="stop_2"]
+script = ExtResource("2")
+resource_name = "北山站牌"
+position = Vector2(5, 1.7)
+label = "北山站牌"
+activity = "等北山行的巴士"
+dialogue = "再晚一班，就赶不上家里的晚饭了。"
+
+[sub_resource type="Resource" id="stop_3"]
+script = ExtResource("2")
+resource_name = "木廊西侧"
+position = Vector2(-6, 1.8)
+label = "木廊西侧"
+activity = "给灯笼换灯芯"
+dialogue = "会所那段木廊，是从山上的旧分校搬来的。"
+
+[sub_resource type="Resource" id="stop_4"]
+script = ExtResource("2")
+resource_name = "茶房"
+position = Vector2(-7, -1.6)
+label = "茶房"
+activity = "送还茶壶"
+dialogue = "茶房的婆婆借了把大壶，挂灯的人都有热茶喝了。"
+
+[sub_resource type="Resource" id="stop_5"]
+script = ExtResource("2")
+resource_name = "西廊灯下"
+position = Vector2(-2.4, 2.45)
+label = "西廊灯下"
+activity = "校对挂灯表"
+dialogue = "挂灯得从西头开始，不然暗下来就看不清钉子了。"
+
+[sub_resource type="Resource" id="stop_6"]
+script = ExtResource("2")
+resource_name = "刨冰店东侧"
+position = Vector2(6, -1.6)
+label = "刨冰店东侧"
+activity = "买一杯柠檬冰"
+dialogue = "跑完第二圈，这杯冰就化得正好。"
+
+[sub_resource type="Resource" id="stop_7"]
+script = ExtResource("2")
+resource_name = "木廊东侧"
+position = Vector2(2.55, 2.3)
+label = "木廊东侧"
+activity = "沿着木廊折返跑"
+dialogue = "木廊这一头是折返点。再跑一圈就回去。"
+
+[sub_resource type="Resource" id="stop_8"]
+script = ExtResource("2")
+resource_name = "唱片店东侧"
+position = Vector2(-1.1, -1.5)
+label = "唱片店东侧"
+activity = "给跑步计时"
+dialogue = "从这儿跑到木廊，看看今天能不能快一点。"
+
+[sub_resource type="Resource" id="schedule_0"]
+script = ExtResource("3")
+resource_name = "奈绪"
+resident = "奈绪"
+saturday = PackedInt32Array(0, 0, 1, 2)
+sunday = PackedInt32Array(1, 1, 0, 2)
+school_days = PackedInt32Array(2, 0, 0, 1)
+rendezvous = -1
+
+[sub_resource type="Resource" id="schedule_1"]
+script = ExtResource("3")
+resource_name = "源叔"
+resident = "源叔"
+saturday = PackedInt32Array(4, 3, 5, 4)
+sunday = PackedInt32Array(3, 4, 5, 3)
+school_days = PackedInt32Array(5, 4, 3, 5)
+rendezvous = 5
+
+[sub_resource type="Resource" id="schedule_2"]
+script = ExtResource("3")
+resource_name = "秋"
+resident = "秋"
+saturday = PackedInt32Array(7, 6, 8, 7)
+sunday = PackedInt32Array(8, 7, 6, 8)
+school_days = PackedInt32Array(6, 8, 7, 6)
+rendezvous = 7
+
+[resource]
+script = ExtResource("1")
+stops = Array[ExtResource("2")]([SubResource("stop_0"), SubResource("stop_1"), SubResource("stop_2"), SubResource("stop_3"), SubResource("stop_4"), SubResource("stop_5"), SubResource("stop_6"), SubResource("stop_7"), SubResource("stop_8")])
+schedules = Array[ExtResource("3")]([SubResource("schedule_0"), SubResource("schedule_1"), SubResource("schedule_2")])

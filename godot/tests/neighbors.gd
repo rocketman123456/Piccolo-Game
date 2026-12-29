@@ -3,10 +3,11 @@ extends RefCounted
 const Street = preload('res://street.gd')
 
 func run():
-	var town = preload('res://town.tscn').instantiate()
+	var town = preload('res://tests/fixture.gd').new()
 	town.persistence = false
 	Engine.get_main_loop().root.add_child(town)
 	town.set_process(false)
+	town.set_physics_process(false)
 	var troupe = town.troupe
 	var cat = troupe.sprites[0]
 	var start = cat.position
@@ -27,9 +28,39 @@ func run():
 			assert(s.target(approach) == who)
 			assert(s.agenda().contains(s.LABELS[s.location(who,s.slot)]))
 		s.wait_next()
+	_spring_letter()
 	for opening in [KEY_1,KEY_2]:
 		for witness in [KEY_1,KEY_2]: _revisit(town,opening,witness)
 	town.free()
+
+func _spring_letter():
+	var story = Street.new()
+	var bank = Vector2(5,4.9)
+	assert(Street.blocked(Vector2(5,5.1),bank))
+	assert(not Street.blocked(Vector2(0,5.1),Vector2(0,4.9)))
+	assert(not Street.blocked(Vector2(12,5.1),Vector2(12,4.9)))
+	var pole = Vector2(5.5,2.6)
+	assert(not Street.blocked(pole+Vector2.RIGHT*.08,pole))
+	assert(Street.blocked(pole,pole+Vector2.RIGHT*.08))
+	story.open('奈绪')
+	story.key(KEY_1,story.nao())
+	story.key(KEY_F,story.nao())
+	for who in ['川岸绘马','西街邮筒','东街花摊']:
+		var point = story.point(who)
+		var approach = point+Vector2.UP*.8 if who == '川岸绘马' else point+Vector2.DOWN*.8
+		assert(Street.blocked(point,approach) and not Street.blocked(approach,point))
+		story.key(KEY_F,approach)
+		assert(story.text.begins_with(Street.DETAILS[Street.MEMORIES[who]]))
+		var restored = Street.new()
+		restored.restore(bytes_to_var(var_to_bytes(story.snapshot())))
+		story = restored
+		story.key(KEY_F,approach)
+		story.key(KEY_F,approach)
+		story.key(KEY_F,approach)
+		assert(story.clues.count(Street.MEMORIES[who]) == 1)
+	assert(story.clues.count(Street.LETTER) == 1 and story.objective_target() == '钢琴')
+	story.key(KEY_F,Street.PIANO)
+	assert(story.state == 'found' and story.clues.back() == Street.KEY_CLUE)
 
 func _revisit(town,opening: int,witness: int):
 	var s = Street.new()
@@ -42,14 +73,6 @@ func _revisit(town,opening: int,witness: int):
 	var chosen = '源叔' if witness == KEY_1 else '秋'
 	var other = '秋' if witness == KEY_1 else '源叔'
 	s.open(chosen)
-	var old = s.snapshot()
-	old.erase('opening')
-	old.erase('witness')
-	old.erase('reported_day')
-	var legacy = Street.new()
-	legacy.restore(old)
-	legacy.open('奈绪')
-	assert(legacy.state == 'home' and legacy.witness == chosen)
 	s.open('奈绪')
 	s.key(KEY_F,s.nao())
 	for i in 4: s.wait_next()

@@ -1,0 +1,50 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://data/recipes/tool_book.gd" id="1"]
+[ext_resource type="Script" path="res://data/recipes/tool_grade.gd" id="2"]
+
+[sub_resource type="Resource" id="tool_grade_0"]
+script = ExtResource("2")
+resource_name = "木"
+prefix = "木"
+material = "木板"
+amount = 1
+station = ""
+minutes = 0
+
+[sub_resource type="Resource" id="tool_grade_1"]
+script = ExtResource("2")
+resource_name = "石"
+prefix = "石"
+material = "碎石"
+amount = 2
+station = "简易工作台"
+minutes = 8
+handcraft = ["斧", "镐"]
+
+[sub_resource type="Resource" id="tool_grade_2"]
+script = ExtResource("2")
+resource_name = "铁"
+prefix = "铁"
+material = "铁锭"
+amount = 2
+station = "铁砧"
+minutes = 11
+
+[sub_resource type="Resource" id="tool_grade_3"]
+script = ExtResource("2")
+resource_name = "灵"
+prefix = "灵"
+material = "灵石"
+amount = 1
+station = "神匠工作台"
+minutes = 14
+extra = Dictionary[String, int]({"灵木": 1})
+
+[resource]
+script = ExtResource("1")
+kinds = Array[String](["斧", "镐", "铲", "锄", "镰刀", "钓竿"])
+base_cost = Dictionary[String, int]({"木棍": 1})
+corded = Array[String](["钓竿"])
+cord_cost = Dictionary[String, int]({"绳子": 1})
+entries = Array[ExtResource("2")]([SubResource("tool_grade_0"), SubResource("tool_grade_1"), SubResource("tool_grade_2"), SubResource("tool_grade_3")])
