@@ -25,6 +25,15 @@ static func box(fill: Color,edge: Color,radius=6,weight=1,shadow=0) -> StyleBoxF
 	tile.shadow_offset = Vector2(1,2)
 	return tile
 
+# Shared insets keep each line aligned when keyboard focus or hover moves.
+static func entry(fill: Color,accent: Color) -> StyleBoxFlat:
+	var tile = box(fill,accent,4,0)
+	tile.border_width_bottom = 1
+	tile.border_width_left = 4
+	tile.content_margin_left = 16
+	tile.content_margin_right = 16
+	return tile
+
 static func theme() -> Theme:
 	return THEME
 

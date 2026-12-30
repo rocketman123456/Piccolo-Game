@@ -41,29 +41,29 @@ horizontal_alignment = 1
 [node name="Title" type="Label" parent="Field"]
 offset_left = 28.0
 offset_top = 24.0
-offset_right = 386.0
-offset_bottom = 72.0
+offset_right = 342.0
+offset_bottom = 64.0
 theme_type_variation = &"HeadingLabel"
-theme_override_font_sizes/font_size = 22
+theme_override_font_sizes/font_size = 19
 vertical_alignment = 1
 
 [node name="Mission" type="Label" parent="Field"]
 offset_left = 28.0
-offset_top = 80.0
-offset_right = 386.0
-offset_bottom = 80.0
+offset_top = 70.0
+offset_right = 342.0
+offset_bottom = 70.0
 theme_type_variation = &"PaperLabel"
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 16
 autowrap_mode = 3
 
 [node name="Clock" type="Label" parent="Field"]
-offset_left = 852.0
+offset_left = 882.0
 offset_top = 24.0
 offset_right = 1252.0
-offset_bottom = 72.0
+offset_bottom = 64.0
 grow_horizontal = 0
 theme_type_variation = &"HeadingLabel"
-theme_override_font_sizes/font_size = 19
+theme_override_font_sizes/font_size = 17
 horizontal_alignment = 1
 vertical_alignment = 1
 
@@ -80,7 +80,7 @@ autowrap_mode = 3
 [node name="Action" type="Label" parent="Field"]
 visible = false
 theme_type_variation = &"HeadingLabel"
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 18
 horizontal_alignment = 1
 
 [node name="Support" type="Label" parent="Field"]
@@ -95,8 +95,8 @@ theme_override_font_sizes/font_size = 16
 
 [node name="More" type="Button" parent="Field"]
 offset_left = 28.0
-offset_top = 651.0
-offset_right = 218.0
+offset_top = 653.0
+offset_right = 162.0
 offset_bottom = 693.0
 focus_mode = 0
 theme_type_variation = &"UseButton"

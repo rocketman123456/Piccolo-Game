@@ -12,6 +12,7 @@ var center: Vector2i
 var other: bool
 var flame: String
 var gold: String
+var gilt: String
 var lots := {}
 var active: TrailLot
 var deck: TrailLot
@@ -31,6 +32,7 @@ func draw(a,precinct):
 	obstacles.clear()
 	flame = '78ffea11' if other else 'ffbd5922'
 	gold = 'c7dafa' if other else 'e7aa51'
+	gilt = '@'+gold
 	if a.trees.is_empty():
 		var orchard = Orchard.new()
 		for i in 6: a.trees.append(orchard.paint(i>=4,71+i))
@@ -153,7 +155,7 @@ class TrailLot:
 
 	func box(x,y,z,w,h,d,color):
 		art.transforms.append(frame*Transform3D(Basis.from_scale(Vector3(w,h,d)),Vector3(x,y,z)))
-		art.colors.append(Color(color))
+		art.colors.append(preload('res://art.gd').pigment(color))
 
 	func sign_text(text,pos,size,yaw):
 		art.sign_text(text,frame*pos,size,yaw+inverse.get_rotation())
@@ -255,16 +257,16 @@ func _gate(a,p: Vector2,label: String,yaw := 0.0):
 	# Clamp the lantern brackets to the projecting ends of the crossbeam.
 	for side in [-1,1]:
 		var x = side*1.192
-		lot.box(x,2.061,0,.103,.186,.274,'423240')
-		lot.box(x,1.914,0,.032,.14,.033,gold)
+		lot.box(x,2.061,0,.103,.186,.274,'@423240')
+		lot.box(x,1.914,0,.032,.14,.033,gilt)
 		lot.box(x,1.724,0,.185,.252,.185,flame)
 		for h in [1.59,1.852]:
-			lot.box(x,h,0,.239,.044,.239,'334052')
-			lot.box(x,h+.013,0,.249,.015,.249,gold)
+			lot.box(x,h,0,.239,.044,.239,'@334052')
+			lot.box(x,h+.013,0,.249,.015,.249,gilt)
 		for s in [-1,1]:
-			lot.box(x+s*.087,1.724,0,.022,.242,.202,'663744')
+			lot.box(x+s*.087,1.724,0,.022,.242,.202,'@663744')
 		lot.box(x,1.72,0,.199,.025,.199,'5c7399' if other else 'c57135')
-		lot.box(x,1.543,0,.079,.061,.079,gold)
+		lot.box(x,1.543,0,.079,.061,.079,gilt)
 		lot.box(x,1.469,0,.049,.098,.048,'80dbe8' if other else 'ac3031')
 	lot.render()
 
@@ -277,17 +279,17 @@ func _light(a,p: Vector2,style: int,yaw := 0.0):
 		# The spirit flame shows through the ribs on all four faces.
 		for h in [.59,1.016]: lot.box(0,y+h,0,.373,.042,.373,'352e43')
 		for side in [-1,1]:
-			lot.box(side*.201,y+.82,0,.018,.338,.082,gold)
-			lot.box(0,y+.82,side*.201,.082,.338,.018,gold)
+			lot.box(side*.201,y+.82,0,.018,.338,.082,gilt)
+			lot.box(0,y+.82,side*.201,.082,.338,.018,gilt)
 		lot.box(0,y+.82,0,.422,.102,.422,flame)
-		lot.box(0,y+1.107,0,.456,.022,.456,gold)
+		lot.box(0,y+1.107,0,.456,.022,.456,gilt)
 		lot.box(0,y+1.144,0,.156,.062,.156,'344152')
 	else:
 		lot.box(0,y+.176,0,.292,.07,.292,'74766f')
 		lot.box(0,y+.537,0,.25,.056,.25,'555961')
 		for side in [-1,1]:
 			lot.box(0,y+.35,side*.098,.074,.181,.015,'464656')
-			lot.box(0,y+.373,side*.109,.044,.082,.012,gold)
+			lot.box(0,y+.373,side*.109,.044,.082,.012,gilt)
 	lot.render()
 
 # The ropes belong to the two permanent entrances, not to removable wall tiles.
@@ -320,7 +322,7 @@ func _porch(a):
 	for side in [-1,1]:
 		var x = side*1.4
 		a.box(x,2.4,.045,.061,.5,.086,'493437')
-		a.box(x,2.15,.056,.106,.117,.136,gold)
+		a.box(x,2.15,.056,.106,.117,.136,gilt)
 		a.box(x,2.01,.096,.023,.24,.024,'3e3035')
 		for j in 9:
 			var w = .357-.007*(j-4)*(j-4)
@@ -328,8 +330,8 @@ func _porch(a):
 			a.box(x,1.495+j*.047,.096,w,.048,w,flame if j in [1,4,7] else dye)
 		for y in [1.45,1.918]:
 			a.box(x,y,.096,.265,.055,.265,'362736')
-			a.box(x,y+.009,.096,.27,.016,.27,gold)
-		a.box(x,1.39,.096,.068,.083,.068,gold)
+			a.box(x,y+.009,.096,.27,.016,.27,gilt)
+		a.box(x,1.39,.096,.068,.083,.068,gilt)
 		a.box(x,1.29,.096,.072,.13,.072,'793459' if other else 'ae3027')
 		a.glow(x,1.68,.29,'6eeaff' if other else 'ff984b',1.43)
 
@@ -507,8 +509,8 @@ func _road(a):
 				a.box(x,y+1.17,z,.614,.069,.614,'4d545a')
 				a.box(x,y+1.257,z,.411,.071,.411,'848986')
 				a.box(x,y+1.317,z,.285,.066,.285,'767d76')
-				a.box(x,y+1.382,z,.129,.083,.129,'495553')
-				a.box(x,y+1.448,z,.076,.063,.076,'bb904e')
+				a.box(x,y+1.382,z,.129,.083,.129,'@495553')
+				a.box(x,y+1.448,z,.076,.063,.076,'@bb904e')
 				a.box(x+side*.188,y+1.217,z-.122,.213,.044,.328,'637248')
 				for s in [-1,1]:
 					a.box(x,y+1.026,z+s*.141,.025,.238,.023,'4c4844')
@@ -538,14 +540,14 @@ func _road(a):
 		var post = _lot(a,start+dir*4.5+north*1.65,1,1)
 		var c = post.plan
 		c.put(c.FENCE,0,0,2,0,Vector2i.ONE)
-		post.box(0,1.78,.18,1.76,.52,.13,gold)
+		post.box(0,1.78,.18,1.76,.52,.13,gilt)
 		post.box(0,1.78,.25,1.7,.46,.03,'482830')
 		post.box(0,2.076,.174,1.96,.092,.486,'364252')
 		post.box(0,2.142,.084,1.84,.051,.271,'68808a')
 		post.box(0,2.018,.354,1.48,.031,.065,flame)
 		for side in [-1,1]:
 			post.box(side*.738,1.846,.038,.079,.422,.096,'784134')
-			for h in [1.608,1.948]: post.box(side*.799,h,.272,.043,.043,.024,gold)
+			for h in [1.608,1.948]: post.box(side*.799,h,.272,.043,.043,.024,gilt)
 		post.sign_text(site+' →' if dir.x>0 else '← '+site,Vector3(0,1.78,.27),.29,0)
 		post.render()
 		_path(a,path,false)
@@ -620,11 +622,11 @@ func _votive(lot,site: String):
 		'御神镜':
 			for i in 24:
 				var angle = i*TAU/24
-				lot.box(.54*cos(angle),1.02+.54*sin(angle),-.21,.068,.069,.06,gold if i%3 else flame)
+				lot.box(.54*cos(angle),1.02+.54*sin(angle),-.21,.068,.069,.06,gilt if i%3 else flame)
 		'西风铃':
 			for side in [-1,1]:
 				lot.box(side*1.36,1.27,-.38,.106,2.55,.12,dark)
-				for y in [.26,2.27,2.46]: lot.box(side*1.36,y,-.38,.15,.045,.16,gold)
+				for y in [.26,2.27,2.46]: lot.box(side*1.36,y,-.38,.15,.045,.16,gilt)
 			lot.box(0,2.42,-.38,3.12,.14,.18,wood)
 			lot.box(0,2.53,-.38,3.26,.075,.31,dark)
 			for j in 9:
@@ -635,7 +637,7 @@ func _votive(lot,site: String):
 				for n in 3:
 					var d = .09+.038*n
 					lot.box(x,y-.025-.05*n,-.38,d,.052,d,['316062','568888','a4d8cb'][n])
-				lot.box(x,y-.21,-.38,.014,.126,.014,gold)
+				lot.box(x,y-.21,-.38,.014,.126,.014,gilt)
 				lot.box(x,y-.39,-.38,.075,.26,.018,['e6846a','e5ca88','92c2c9'][j%3])
 				lot.box(x,y-.31,-.38,.08,.022,.023,dark)
 		'东月井':
@@ -649,7 +651,7 @@ func _votive(lot,site: String):
 			lot.box(0,1.93,-.27,.29,.128,.128,gold)
 			lot.box(0,1.47,-.13,.027,1.05,.027,cord)
 			lot.box(0,1.04,-.13,.19,.2,.18,'a87445')
-			for h in [.956,1.128]: lot.box(0,h,-.13,.21,.026,.20,'414142')
+			for h in [.956,1.128]: lot.box(0,h,-.13,.21,.026,.20,'@414142')
 			lot.box(0,1.145,-.13,.155,.014,.148,'5996a9')
 			for i in 6: lot.box(.72,1.55+.043*i,-.27,.16,.036,.19,cord)
 		'北祭坛':
@@ -659,7 +661,7 @@ func _votive(lot,site: String):
 				lot.box(x,h*.5,-.45,.32,h,.19,'505563')
 				lot.box(x,h,-.45,.36,.085,.23,'798184')
 				lot.box(x,h-.19,-.345,.078,.082,.035,flame)
-				for i in 3: lot.box(x,h-.35-i*.096,-.348,.112-.025*i,.028,.023,gold)
+				for i in 3: lot.box(x,h-.35-i*.096,-.348,.112-.025*i,.028,.023,gilt)
 		'南石灯':
 			for s in [-1,1]:
 				for i in 3:
@@ -681,13 +683,13 @@ func _rest(a,site: String,p: Vector2):
 		for x in range(0,24,4): c.put(c.FENCE,x,0,1)
 		for x in [0,23]: c.put(c.FENCE,x,4,1,1)
 		# A brass lunar calendar fixed to the inside of the viewing rail.
-		lot.box(0,.91,-1.24,2.16,.41,.075,'242941')
-		for side in [-1,1]: lot.box(0,.91+side*.207,-1.24,2.22,.037,.096,gold)
+		lot.box(0,.91,-1.24,2.16,.41,.075,'@242941')
+		for side in [-1,1]: lot.box(0,.91+side*.207,-1.24,2.22,.037,.096,gilt)
 		for phase in range(-3,4):
 			for row in range(-4,5):
 				var r = sqrt(20.25-row*row)*.026
 				var w = r*(2.-abs(phase)*.56)
-				lot.box(phase*.29+sign(phase)*(r-w*.5),.91+row*.026,-1.19,w,.026,.02,'ffdfa1')
+				lot.box(phase*.29+sign(phase)*(r-w*.5),.91+row*.026,-1.19,w,.026,.02,'@ffdfa1')
 	else:
 		c.put(c.TABLE,10,5)
 		# Lacquer bento, rice with a pickled plum and a pair of chopsticks.
@@ -714,7 +716,7 @@ func _transoms(lot: TrailLot):
 		var z = side*.625
 		lot.box(0,y-.052,z,2.65,.092,.17,beam)
 		lot.box(0,y-.241,z,2.68,.061,.127,trim)
-		lot.box(0,y-.205,z,2.59,.023,.134,gold)
+		lot.box(0,y-.205,z,2.59,.023,.134,gilt)
 		for j in range(-7,8):
 			var x = j*.16
 			lot.box(x,y-.145,z,.047,.133,.102,beam)
@@ -723,9 +725,9 @@ func _transoms(lot: TrailLot):
 			var x = s*1.165
 			lot.box(x,y-.289,z,.33,.055,.166,beam)
 			lot.box(x,y-.349,z,.214,.073,.139,trim)
-			lot.box(x,y-.342,z,.087,.047,.151,gold)
+			lot.box(x,y-.342,z,.087,.047,.151,gilt)
 		lot.box(side*1.375,y-.056,0,.146,.096,1.17,beam)
-		lot.box(side*1.375,y-.125,0,.13,.043,1.17,gold)
+		lot.box(side*1.375,y-.125,0,.13,.043,1.17,gilt)
 
 # Keep the approach open. The crescent sits inside the protected site radius.
 func _enclosure(a,site: String,p: Vector2):

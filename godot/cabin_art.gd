@@ -48,12 +48,12 @@ func floorboards(finish):
 	if finish == 2:
 		for i in roundi(width*4):
 			for j in roundi(depth*4):
-				box((i+.5)*.25-width*.5,-.02,(j+.5)*.25-depth*.5,.25,.04,.25,'aebdbb' if (i+j)%2 else 'c3cec6')
+				box((i+.5)*.25-width*.5,-.02,(j+.5)*.25-depth*.5,.25,.04,.25,'~aebdbb' if (i+j)%2 else '~c3cec6')
 		return
 	for j in roundi(depth*4):
 		var z = j*.25-depth*.5
 		box(0,-.02,z+.006,width,.04,.012,'71483a')
-		box(0,-.02,z+.131,width,.04,.238,'b97a51' if j%2 else 'c68a5b')
+		box(0,-.02,z+.131,width,.04,.238,'~b97a51' if j%2 else '~c68a5b')
 
 func _strip(x,i,low,high,finish):
 	if high <= low: return
@@ -135,17 +135,17 @@ func window(item):
 	box(0,sill-.06,0,width+.06,.07,.36,'ca8853')
 	# Drip cap and recessed sash tracks, on both faces of a reversible opening.
 	for side in [-1,1]:
-		box(0,sill+h+.055,side*.128,width+.11,.033,.139,'43444b')
-		box(0,sill+h+.038,side*.194,width+.11,.037,.022,'878a89')
+		box(0,sill+h+.055,side*.128,width+.11,.033,.139,'@43444b')
+		box(0,sill+h+.038,side*.194,width+.11,.037,.022,'@878a89')
 		box(0,sill-.021,side*.132,width+.036,.017,.046,'c4a378')
 		box(0,sill+h*.5,side*.061,.024,h,.025,'bb9160')
 		if not hall_entry and item.finish and width >= .75:
 			# Recessed pulls and the brass catch of a sliding double sash.
-			box(0,sill+h*.46,side*.082,.085,.104,.021,'533c35')
-			box(.026*side,sill+h*.46,side*.103,.091,.028,.026,'ddb276')
+			box(0,sill+h*.46,side*.082,.085,.104,.021,'@533c35')
+			box(.026*side,sill+h*.46,side*.103,.091,.028,.026,'@ddb276')
 			for edge in [-1,1]:
 				var pull = edge*(width*.5-.087)
-				box(pull,sill+h*.46,side*.035,.048,.136,.052,'a86640')
+				box(pull,sill+h*.46,side*.035,.048,.136,.052,'@a86640')
 				box(pull,sill+h*.46,side*.065,.023,.089,.013,'47332d')
 	if hall_entry and item.finish == 1:
 		# A second, recessed lattice runs through both faces of the paper sash.
@@ -173,28 +173,28 @@ func entrance(item,home,preview = false):
 		for s in [-1,1]:
 			box(s*.94,1.25,0,.17,2.5,.22,'c24829')
 			box(s*.94,.22,0,.23,.44,.25,'403645')
-			for y in [.45,2.06,2.36]: box(s*.94,y,0,.22,.065,.26,'e79843')
+			for y in [.45,2.06,2.36]: box(s*.94,y,0,.22,.065,.26,'@e79843')
 		box(0,2.02,0,2.65,.12,.18,'b53820')
 		box(0,2.42,0,2.9,.18,.26,'d35528')
 		box(0,2.56,0,3.14,.12,.38,'343043')
-		box(0,2.485,0,3.08,.044,.314,'df9249')
+		box(0,2.485,0,3.08,.044,.314,'@df9249')
 		for s in [-1,1]:
 			var post = s*.94
 			box(post,.068,0,.36,.136,.355,'696565')
 			box(post,.16,0,.295,.069,.304,'9d9380')
 			box(post,2.296,0,.348,.076,.32,'712c26')
-			box(post,2.242,0,.282,.041,.291,'f4c271')
+			box(post,2.242,0,.282,.041,.291,'@f4c271')
 			box(s*1.23,2.025,0,.057,.207,.214,'583339')
-			box(s*1.314,2.02,0,.045,.129,.192,'ffd487')
+			box(s*1.314,2.02,0,.045,.129,.192,'@ffd487')
 			for j in 3:
 				var x = s*(1.201+.163*j)
 				var y = 2.632+.024*j*j
 				box(x,y,0,.163,.093,.405,'354451')
 				box(x,y+.053,0,.163,.022,.416,'869692')
-			box(s*1.59,2.716,0,.05,.13,.42,'bb9458')
+			box(s*1.59,2.716,0,.05,.13,.42,'@bb9458')
 			for face in [-1,1]:
 				box(post,2.418,face*.139,.152,.148,.029,'562e30')
-				box(post,2.418,face*.161,.087,.087,.023,'ffca66')
+				box(post,2.418,face*.161,.087,.087,.023,'@ffca66')
 	elif item == hall_entry:
 		Fixtures.portico(self)
 	elif item.finish:
@@ -213,9 +213,9 @@ func entrance(item,home,preview = false):
 		var span = 1.63 if gate else 2.57
 		var z = .18 if gate else (1.04 if item == hall_entry else .82)
 		for side in [1,-1] if gate else [1]:
-			box(0,height,side*z,span,.51,.108,'c48c46')
+			box(0,height,side*z,span,.51,.108,'@c48c46')
 			box(0,height,side*(z+.06),span-.064,.45,.027,'482830')
-			for s in [-1,1]: box(s*(span*.5-.085),height,side*(z+.08),.052,.054,.018,'f8c66d')
+			for s in [-1,1]: box(s*(span*.5-.085),height,side*(z+.08),.052,.054,.018,'@f8c66d')
 			var p = center+offset+front*(side*(z+.083))
 			var yaw = -item.turn*PI*.5 + (PI if side < 0 else 0.0)
 			art.sign_text(item.inscription,Vector3(p.x,base+height,p.y),.31,yaw)
@@ -223,28 +223,28 @@ func entrance(item,home,preview = false):
 	var h = rise-.14
 	for s in [-1,1]:
 		box(s*.95,h*.5,0,.10,h,.25,'603632')
-		box(s*.95,.096,0,.128,.192,.281,'393740')
-		box(s*.95,.203,0,.135,.022,.29,'c89153')
+		box(s*.95,.096,0,.128,.192,.281,'@393740')
+		box(s*.95,.203,0,.135,.022,.29,'@c89153')
 		box(s*.95,h-.144,0,.149,.092,.308,'985033')
-		box(s*.95,h-.144,0,.044,.044,.328,'ebbc6e')
+		box(s*.95,h-.144,0,.044,.044,.328,'@ebbc6e')
 	box(0,rise-.075,0,width-.02,.13,.23,'613431')
 	box(0,h-.045,0,width,.09,.29,'cd8642')
 	if not gate and item != hall_entry:
 		box(0,h-.107,0,width-.18,.034,.172,'443336')
 		for s in [-1,1]:
-			box(s*.948,1.01,0,.046,.211,.268,'49393a')
-			for y in [.935,1.083]: box(s*.948,y,0,.019,.019,.283,'e2b674')
+			box(s*.948,1.01,0,.046,.211,.268,'@49393a')
+			for y in [.935,1.083]: box(s*.948,y,0,.019,.019,.283,'@e2b674')
 			box(s*.783,h-.11,0,.162,.072,.214,'704136')
-			box(s*.783,h-.114,0,.118,.021,.222,'c59259')
+			box(s*.783,h-.114,0,.118,.021,.222,'@c59259')
 	if item.opened: return
 	for s in [-1,1]:
 		box(s*.45,h*.5,0,.89,h,.13,'ac633e')
 		box(s*.45,1.15,0,.78,.96,.15,'ffca783c')
 		for i in 5: box(s*(.113+i*.17),.415,0,.151,.42,.153,'864332' if i%2 else '994b32')
-		for y in [.2,1.68]: box(s*.77,y,0,.17,.065,.201,'493339')
+		for y in [.2,1.68]: box(s*.77,y,0,.17,.065,.201,'@493339')
 		for i in 5: box(s*(.06+i*.195),1.15,0,.032,1.0,.185,'834531')
 		for y in [.16,.67,1.15,1.63]: box(s*.45,y,0,.9,.06,.19,'774131')
-		box(s*.12,.8,0,.056,.26,.225,'ecc36a')
+		box(s*.12,.8,0,.056,.26,.225,'@ecc36a')
 
 
 # A run is measured once per draw, even when divided across many roof pieces.
@@ -380,13 +380,13 @@ func _shrine_course(x,z,w,rise,row,half_span,end,hip,side,direction,peak,single_
 				for d in [-1,1] if single_row else [direction]:
 					box(x+s*.29,top-.03,z+d*.29,.33,.22,.33,'344659')
 					box(x+s*.327,top+.12,z+d*.327,.185,.142,.185,'70828b')
-					box(x+s*.356,top+.216,z+d*.356,.092,.075,.092,'dda454')
+					box(x+s*.356,top+.216,z+d*.356,.092,.075,.092,'@dda454')
 					# Suspended corner bell and red paper wind strip.
 					var bx = x+s*.356
 					var bz = z+d*.356
-					box(bx,top-.249,bz,.025,.218,.025,'ad814c')
-					box(bx,top-.395,bz,.142,.124,.142,'4b776d')
-					box(bx,top-.472,bz,.188,.032,.188,'e6b95c')
+					box(bx,top-.249,bz,.025,.218,.025,'@ad814c')
+					box(bx,top-.395,bz,.142,.124,.142,'@4b776d')
+					box(bx,top-.472,bz,.188,.032,.188,'@e6b95c')
 					box(bx,top-.522,bz,.042,.069,.042,'664230')
 					box(bx,top-.653,bz,.069,.194,.023,'ca3c29')
 	if end == row and end < hip:
@@ -396,19 +396,19 @@ func _shrine_course(x,z,w,rise,row,half_span,end,hip,side,direction,peak,single_
 		box(x+side*.123,top-h*.5,z,.036,h,.25,'f1d5a1')
 		box(x+side*.145,top-.03,z,.061,.114,.25,'ba4129')
 		box(x+side*.158,top-h+.035,z,.068,.07,.25,'70322c')
-		box(x+side*.175,top+.032,z,.052,.032,.25,'dda453')
+		box(x+side*.175,top+.032,z,.052,.032,.25,'@dda453')
 		if peak or (row-hip)%4 == 0:
 			box(x+side*.166,top-h*.5,z,.072,h,.097,'8b382c')
-			box(x+side*.18,top-.098,z,.081,.064,.114,'e4a759')
+			box(x+side*.18,top-.098,z,.081,.064,.114,'@e4a759')
 	if peak and end >= hip:
 		box(x,top+.131,z,w,.176,.24,'253344')
 		box(x,top+.24,z,w,.051,.244,'81959c')
 		if end == hip:
 			box(x+side*.122,top+.237,z,.245,.284,.25,'526574')
-			box(x+side*.228,top+.373,z,.089,.137,.14,'e7b456')
+			box(x+side*.228,top+.373,z,.089,.137,.14,'@e7b456')
 			for j in 3:
-				box(x+side*(.29+j*.088),top+.364+j*.082,z,.104,.128,.152-j*.027,'d4a255' if j<2 else 'ffdc88')
-			box(x+side*.254,top+.241,z,.037,.127,.127,'e8b25d')
+				box(x+side*(.29+j*.088),top+.364+j*.082,z,.104,.128,.152-j*.027,'@d4a255' if j<2 else '@ffdc88')
+			box(x+side*.254,top+.241,z,.037,.127,.127,'@e8b25d')
 			box(x+side*.279,top+.241,z,.021,.066,.066,'82362d')
 
 # The tile lip, cedar fascia and projecting rafter tails belong to the roof
@@ -492,9 +492,9 @@ func furniture(home,kind,finish = 0,preview = false,off = false):
 		for s in [-1,1]:
 			box(s*.242,1.12,.229,.45,1.34,.035,'bf794a')
 			box(s*.242,1.12,.25,.35,1.24,.025,'965034')
-			box(s*.11,.96,.281,.05,.14,.04,'eec878')
+			box(s*.11,.96,.281,.05,.14,.04,'@eec878')
 		box(0,.245,.23,.93,.31,.047,'ae6341')
-		box(0,.245,.27,.25,.05,.05,'eec878')
+		box(0,.245,.27,.25,.05,.05,'@eec878')
 
 	elif kind == home.BOOKCASE:
 		box(0,.9,-.2,.98,1.8,.08,'512f2e')
@@ -536,7 +536,7 @@ func furniture(home,kind,finish = 0,preview = false,off = false):
 		box(.38,.35,0,.4,.7,.64,'754031')
 		for y in [.14,.36,.58]:
 			box(.38,y,.33,.36,.19,.04,'a85e3c')
-			box(.38,y,.36,.13,.035,.025,'dfac63')
+			box(.38,y,.36,.13,.035,.025,'@dfac63')
 		box(-.16,.79,.04,.46,.02,.32,'fff0c7')
 		box(.35,.82,-.12,.29,.08,.23,'457583')
 		box(.35,.826,.0,.253,.034,.014,'f0ddb6')
@@ -547,33 +547,33 @@ func furniture(home,kind,finish = 0,preview = false,off = false):
 	elif kind in [home.STOVE,home.SINK]:
 		var stove = kind == home.STOVE
 		box(0,.38,0,.96,.76,.64,'546067' if stove else '548982')
-		box(0,.79,0,1,.06,.73,'c8d5cd')
+		box(0,.79,0,1,.06,.73,'@c8d5cd')
 		for s in [-1,1]:
 			box(s*.235,.39,.325,.44,.64,.035,'818888' if stove else '80b7a4')
-			box(s*.12,.64,.35,.1,.045,.04,'363749')
+			box(s*.12,.64,.35,.1,.045,.04,'@363749')
 		if stove:
 			for s in [-1,1]:
-				box(s*.24,.84,0,.33,.04,.34,'303445')
-				box(s*.24,.88,0,.19,.04,.2,'646671')
-				for edge in [-1,1]: box(s*.24+edge*.118,.873,0,.033,.054,.283,'42434a')
+				box(s*.24,.84,0,.33,.04,.34,'@303445')
+				box(s*.24,.88,0,.19,.04,.2,'@646671')
+				for edge in [-1,1]: box(s*.24+edge*.118,.873,0,.033,.054,.283,'@42434a')
 				box(s*.342,.659,.349,.076,.074,.04,'3f444b')
 				box(s*.342,.674,.371,.016,.039,.008,'ede2c4')
 		else:
-			box(0,.83,.05,.72,.02,.44,'516b7a')
+			box(0,.83,.05,.72,.02,.44,'@516b7a')
 			box(0,.845,.05,.62,.01,.34,'8cb2bb')
-			box(0,.96,-.26,.065,.28,.06,'8093a1')
-			box(0,1.11,-.15,.07,.06,.27,'b0c6ce')
-			box(0,1.077,-.032,.064,.072,.06,'648091')
-			box(.184,.853,.024,.074,.012,.075,'456475')
+			box(0,.96,-.26,.065,.28,.06,'@8093a1')
+			box(0,1.11,-.15,.07,.06,.27,'@b0c6ce')
+			box(0,1.077,-.032,.064,.072,.06,'@648091')
+			box(.184,.853,.024,.074,.012,.075,'@456475')
 			for s in [-1,1]:
-				box(s*.118,.867,-.26,.055,.091,.057,'849ba1')
+				box(s*.118,.867,-.26,.055,.091,.057,'@849ba1')
 				box(s*.118,.921,-.26,.088,.021,.059,'ba5543' if s<0 else '42768b')
-				for i in 3: box(s*(.385+i*.039),.824,.034,.019,.015,.387,'9aadae')
+				for i in 3: box(s*(.385+i*.039),.824,.034,.019,.015,.387,'@9aadae')
 	elif kind == home.FRIDGE:
 		box(0,.85,-.05,.7,1.7,.62,'97aca9')
 		for door in [Vector2(.55,1.04),Vector2(1.39,.56)]:
 			box(0,door.x,.29,.68,door.y,.08,'edeed6')
-			box(-.26,door.x,.35,.05,.29,.04,'647585')
+			box(-.26,door.x,.35,.05,.29,.04,'@647585')
 		box(.12,1.38,.34,.24,.21,.016,'ffd691')
 		box(.12,1.48,.355,.06,.05,.02,'b34c40')
 	elif kind == home.PLANT:
@@ -593,8 +593,8 @@ func furniture(home,kind,finish = 0,preview = false,off = false):
 		for y in [1.136,1.384]: box(0,y,0,.401,.016,.401,'84654a' if off else 'd8974f')
 		box(0,1.48,0,.131,.04,.131,'b38854')
 		box(0,.126,0,.143,.092,.143,'a86843')
-		box(.147,.942,.102,.013,.159,.013,'9c794c')
-		box(.147,.855,.102,.039,.055,.041,'e7bd75')
+		box(.147,.942,.102,.013,.159,.013,'@9c794c')
+		box(.147,.855,.102,.039,.055,.041,'@e7bd75')
 	elif kind == home.SCREEN:
 		for s in [-1,1]: box(s*.53,.04,0,.13,.08,.25,'673b30')
 		box(0,.83,0,1.2,1.5,.055,'dbbd77')
@@ -622,9 +622,9 @@ func furniture(home,kind,finish = 0,preview = false,off = false):
 			var w = .31 if i in [0,6] else .4
 			box(0,.64+i*.06,0,w,.058,w,'864a3b' if off else ('ffaf4600' if i%2 else 'f0552900'))
 		box(0,1.045,0,.44,.04,.44,'412934')
-		for y in [.634,1.014]: box(0,y,0,.337,.024,.337,'b38049')
+		for y in [.634,1.014]: box(0,y,0,.337,.024,.337,'@b38049')
 		box(0,1.073,0,.264,.016,.266,'80503e')
-		box(0,1.09,0,.087,.02,.089,'ce9e54')
+		box(0,1.09,0,.087,.02,.089,'@ce9e54')
 	elif kind == home.LANTERN:
 		box(0,.06,0,.44,.12,.44,'606778')
 		box(0,.35,0,.19,.46,.19,'858d90')

@@ -29,6 +29,8 @@ var durability = -1
 var item_count = 0
 var focus_row = -1
 var hover = -1
+var field_world
+var field_names := PackedStringArray()
 
 func _ready():
 	texture_filter = TEXTURE_FILTER_NEAREST
@@ -102,6 +104,11 @@ func _gui_input(event: InputEvent):
 		return
 	var lower = p.y >= ROW
 	var column = floori(p.x/CELL)
+	if field_world:
+		highlight(column if field_names[column] else -1)
+		if hover>=0 and event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and event.pressed:
+			field_world.ui.shortcut(field_world,column+1)
+		return
 	var items = commands if lower else _items()
 	var index = _page(selected_tool if lower else selected)*COLS+column
 	if index >= items.size() or items[index] < 0:
@@ -114,6 +121,9 @@ func _gui_input(event: InputEvent):
 		sync()
 
 func sync():
+	if field_world:
+		field_world = null
+		queue_redraw()
 	if slots.is_empty():
 		slots.resize(COLS)
 		amounts.resize(COLS)
@@ -161,9 +171,41 @@ func sync():
 			changed = true
 	if changed: queue_redraw()
 
+func sync_field(w):
+	var entering = field_world!=w
+	var changed = entering
+	field_world = w
+	if entering:
+		field_names.resize(COLS)
+		slots.resize(COLS)
+		amounts.resize(COLS)
+		qualities.resize(COLS)
+		size = Vector2(COLS*CELL,ROW)
+		position = Vector2(336,693-ROW)
+		highlight(-1)
+	var current = -1
+	for i in COLS:
+		var id = w.build.data.shortcuts.get(i+1,'')
+		var n = w.count(id)
+		var grade = w.flora.grade(w,id)
+		if id and id==w.held: current = i
+		if entering or field_names[i]!=id:
+			field_names[i] = id
+			slots[i] = w.ui.icon_for(w,id) if id else -1
+			changed = true
+		if amounts[i]!=n or qualities[i]!=grade:
+			amounts[i] = n
+			qualities[i] = grade
+			changed = true
+	if changed or selected!=current: queue_redraw()
+	selected = current
+
 func _draw():
 	if not bag: return
 	draw_style_box(tray,Rect2(-6,-6,size.x+12,size.y+12))
+	if field_world:
+		_draw_row(2,'快捷栏',selected,COLS)
+		return
 	var title = '家具' if tool == Cabin.FURNISH and stage != 1 else '构件'
 	_draw_row(2,title if bag.building else '背包',selected,item_count)
 	if bag.building: _draw_row(1,'建筑工具',selected_tool,commands.size())
@@ -176,7 +218,12 @@ func _draw_row(row: int,title: String,current: int,count: int):
 	var accent = Paper.RUST if focused else Paper.PINE
 	var page = _page(current)
 	var label = '%d / %d' % [page+1,_pages(count)]
-	if current >= 0:
+	if field_world:
+		label = '1–8 切换　·　I 登记物品'
+		var focus = hover if hover>=0 else current
+		if focus>=0: label += '　'+field_names[focus]+' ×'+str(amounts[focus])
+		focused = false
+	elif current >= 0:
 		label += '  ·  '+(tools[tool] if lower else Bag.NAMES[slots[current%COLS]])
 		if lower and durability >= 0:
 			var equipment = Bag.build_tool(tool)
@@ -201,6 +248,14 @@ func _draw_row(row: int,title: String,current: int,count: int):
 		draw_style_box(slot_tile,cell)
 		if index >= count: continue
 		var id = Icons.build_icon(commands[index]) if lower else slots[i]
+		if field_world:
+			draw_string(font,p+Vector2(5,16),str(i+1),HORIZONTAL_ALIGNMENT_LEFT,15,13,Paper.PINE)
+			if id>=0:
+				Icons.draw(self,p+Vector2(15,6),id)
+				var text = field_names[i] if amounts[i] else '已用完'
+				draw_string(font,p+Vector2(1,64),text,HORIZONTAL_ALIGNMENT_CENTER,70,13,Paper.RUST if not amounts[i] else Paper.INK)
+				if qualities[i]: draw_string(font,p+Vector2(52,16),'特' if qualities[i]==2 else '优',HORIZONTAL_ALIGNMENT_LEFT,18,13,Paper.RUST)
+			continue
 		if not lower and id < 0: continue
 		Icons.draw(self,p+Vector2(15,6 if bag.building else 10),id)
 		if bag.building:

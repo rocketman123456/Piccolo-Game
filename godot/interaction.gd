@@ -11,8 +11,6 @@ const TODAY = -5
 const NOTEBOOK = -6
 const PICK_TOOL = -7
 const CRAFT = -8
-const RETURN_TITLE = -9
-const QUALITY = -10
 
 const SORT = -1
 const SALE = -3
@@ -65,7 +63,7 @@ func resolve(town):
 	if town.pack.visible:
 		inventory(town.pack)
 		return
-	if town.wild:
+	if town.wild or town.street_visit:
 		if town.mystery: _district(town)
 		else: town.wild.ui.resolve(town.wild,self)
 		return
@@ -113,23 +111,6 @@ func resolve(town):
 			if not gamepad: shortcuts[KEY_B] = binding(&'confirm')
 		housing(town.cabin)
 		shortcuts[KEY_ESCAPE] = ''
-		return
-	if town.street_visit:
-		if town.story.text or town.story.calendar:
-			street(town.story,town.player)
-			return
-		if not town.session.preparing:
-			add(KEY_TAB,'全局大地图　·　切换地区',JOY_BUTTON_BACK)
-			add(KEY_M,'街区地图　·　步行导航',JOY_BUTTON_LEFT_STICK,&'map')
-		add(KEY_R,'恢复晴天' if town.night_rain else '预览雨夜',-1,&'toggle_weather')
-		add(KEY_F3,'开启配乐' if town.music.muted else '关闭配乐')
-		add(QUALITY,'画质设置')
-		add(RETURN_TITLE,'返回春日手帐')
-		if town.session.preparing: add(KEY_ESCAPE,'取消交互',JOY_BUTTON_B)
-		else: street(town.story,town.player)
-		basics = Bindings.movement(gamepad)+' 移动　'+Bindings.pair(&'rotate_left',&'rotate_right',gamepad)+' 转镜头　'+binding(&'notebook')+' 手帐与全图'
-		if shortcuts[KEY_R]: basics += '　'+hint(KEY_R)
-		if gamepad and KEY_TAB in titles: basics += '　'+binding(&'switch_area')+' 全图'
 		return
 	if town.session.preparing:
 		add(KEY_ESCAPE,'取消交互',JOY_BUTTON_B)
@@ -240,23 +221,34 @@ func outdoors(town):
 		if tool >= 0 and not reason: support += '\n按住'+binding(&'interact')+'连作'
 	if reason and job == 'sow' and bag.selected in Bag.SEEDS: support += '\n经营 → 田中种苗店购种'
 
+func exploration(town):
+	add(KEY_M,'地图',JOY_BUTTON_LEFT_STICK,&'map')
+	if not town.precinct.other: add(KEY_TAB,'全局大地图',JOY_BUTTON_BACK)
+	basics = hint(KEY_M)
+	support = ''
+
 func _district(town):
 	if town.session.preparing:
 		add(KEY_ESCAPE,'取消交互',JOY_BUTTON_B)
 		support = hint(KEY_ESCAPE)
 		return
-	street(town.story,town.player,true)
+	street(town.story,town.player,town.wild != null or town.preview_wild != null)
 	if town.story.text or town.story.calendar: return
+	exploration(town)
+	if town.street_visit: add(KEY_R,'恢复晴天' if town.night_rain else '预览雨夜',-1,&'toggle_weather')
+	var stall = town.world.shops.stall_at(town.player)
+	if stall:
+		job = 'stall'
+		add(KEY_F,stall.title+' · 交易',JOY_BUTTON_A)
+		primary = hint(KEY_F)
+	if town.wild or town.preview_wild: add(KEY_I,'随身物品',JOY_BUTTON_Y,&'inventory')
+	if not town.wild: return
 	var shop = town.wild.market.shop_name(town.wild)
 	if shop and not subject:
 		job = 'shop'
 		add(KEY_F,shop+' · 交易',JOY_BUTTON_A)
 		primary = hint(KEY_F)
-	add(KEY_M,'街区地图',JOY_BUTTON_LEFT_STICK,&'map')
-	add(KEY_TAB,'全局大地图',JOY_BUTTON_BACK)
-	add(KEY_I,'随身物品',JOY_BUTTON_Y,&'inventory')
 	add(KEY_F5,'保存与读取',-1,&'save_menu')
-	basics = hint(KEY_M)+'　'+(hint(KEY_TAB) if gamepad else hint(KEY_I))+'\n'+binding(&'notebook')+' 手帐、委托与全图'
 
 func street(story,p: Vector2,has_inventory := false):
 	if story.calendar:

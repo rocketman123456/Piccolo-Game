@@ -11,9 +11,17 @@ static var halo: Texture2D
 var halos: Array[Sprite3D] = []
 var lamps: Array[OmniLight3D] = []
 
+# Forward+ passes floating-point instance colors. Reserve negative alpha for
+# surface finishes; ordinary RGBA palettes keep their backlight strength.
+static func pigment(color: String) -> Color:
+	if color.begins_with('@'): return Color(Color(color.substr(1)),-1.0)
+	if color.begins_with('~'): return Color(Color(color.substr(1)),-2.0)
+	if color.begins_with('='): return Color(Color(color.substr(1)),-3.0)
+	return Color(color)
+
 func box(x: float, y: float, z: float, w: float, h: float, d: float, color: String):
 	transforms.append(Transform3D(Basis.from_scale(Vector3(w,h,d)), Vector3(x,y,z)))
-	colors.append(Color(color))
+	colors.append(pigment(color))
 
 func _surface() -> ShaderMaterial:
 	if not sight:
@@ -40,9 +48,12 @@ func finish():
 		cube = BoxMesh.new()
 		cube.material = _surface()
 	var batch = _batch(cube,transforms.size())
+	var volume := cube.material is StandardMaterial3D
 	for i in transforms.size():
 		batch.set_instance_transform(i, transforms[i])
-		batch.set_instance_color(i, colors[i])
+		var color := colors[i]
+		if volume and color.a < 0: color.a = 1
+		batch.set_instance_color(i, color)
 	transforms.clear()
 	colors.clear()
 
@@ -111,6 +122,9 @@ func glow(x: float, y: float, z: float, color: String, radius: float):
 	var light = OmniLight3D.new()
 	light.position = s.position
 	light.light_color = Color(color)
+	light.light_specular = .67
+	light.light_volumetric_fog_energy = 1.45
+	light.omni_attenuation = 1.32
 	light.omni_range = radius*1.8
 	light.light_energy = 1.8
 	add_child(light)

@@ -49,7 +49,7 @@ func check_portraits(town):
 func check_music(town):
 	var music = town.music
 	music._process(2.0)
-	var day = music.players[0]
+	var day = music.players['mountain_day_clear']
 	assert(day.playing and day.stream.loop)
 	var full = day.volume_linear
 	var start = town.minutes
@@ -57,27 +57,38 @@ func check_music(town):
 	town.step(0)
 	music._process(0.5)
 	assert(day.volume_linear < full and day.volume_linear > 0)
-	assert(music.players[1].playing and music.players[1].volume_linear > 0)
+	var night = music.players['mountain_night_clear']
+	assert(night.playing and night.volume_linear > 0)
 	town.minutes = 360
 	town.step(0)
 	music._process(2.0)
-	assert(day.playing and not music.players[1].playing)
+	assert(day.playing and not night.playing)
+	for sky in town.climate.CLOUD:
+		town.climate.preview = sky
+		town.climate.invalidate()
+		town.step(0)
+		music._process(2.0)
+		assert(music.current == 'mountain_day_'+music.SKIES[sky])
+		assert(music.players[music.current].playing)
+	town.climate.preview = ''
+	town.climate.invalidate()
 	town.minutes = start
 	town.key(KEY_TAB)
 	music._process(2.0)
-	assert(not day.playing and music.players[2].playing)
+	assert(not day.playing and music.players['arcade_day_clear'].playing)
 	var slot = town.story.slot
 	town.story.slot = 3
 	town.step(0)
 	music._process(2.0)
-	assert(music.players[3].playing and not music.players[2].playing)
+	assert(music.players['arcade_night_clear'].playing and music.players.size() == 1)
 	town.story.slot = slot
 	town.key(KEY_F3)
 	town.key(KEY_TAB)
 	music._process(2.0)
-	for player in music.players: assert(not player.playing and player.stream.loop)
+	assert(music.players.is_empty())
 	town.key(KEY_F3)
 	music._process(2.0)
+	day = music.players['mountain_day_clear']
 	assert(day.playing and is_equal_approx(day.volume_linear,full))
 
 func debug_action(town,label: String):

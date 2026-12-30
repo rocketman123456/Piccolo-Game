@@ -2,8 +2,8 @@ extends RefCounted
 
 # Dark seam, freshly broken facet, glint.
 const ORE = {
-	'煤炭':['212532','343845','69788b'],'铁矿':['703d37','a95837','efad6e'],
-	'铜矿':['236c6a','40a793','a0e4b9'],'金矿':['a86a29','efb83d','fff0a1'],
+	'煤炭':['212532','343845','69788b'],'铁矿':['703d37','@a95837','@efad6e'],
+	'铜矿':['236c6a','@40a793','@a0e4b9'],'金矿':['a86a29','@efb83d','@fff0a1'],
 	'灵石':['514585','7194ef55','acfaff17']
 }
 const ROCK = {
@@ -73,24 +73,24 @@ static func _brace(a,p: Vector3,run: float,rise: float,width: float,color: Strin
 
 static func _winch(a,x,y,z):
 	# Cable runs up the mast, over the head block and out to the hook.
-	var iron = '393844'
+	var iron = '@393844'
 	var rope = 'c7a579'
 	_brace(a,Vector3(x+2.35,y+2.36,z+1.4),-.98,.97,.16,'825537')
 	for h in [.27,1.23,1.97,2.91]:
 		a.box(x+2.86,y+h,z+1.4,.283,.127,.276,iron)
-		a.box(x+2.86,y+h,z+1.548,.059,.058,.026,'ad9173')
+		a.box(x+2.86,y+h,z+1.548,.059,.058,.026,'@ad9173')
 	a.box(x+2.86,y+.09,z+1.4,.46,.22,.445,'535258')
 	a.box(x+2.86,y+1.27,z+1.618,.24,.32,.203,'765338')
 	a.box(x+2.86,y+1.28,z+1.755,.63,.25,.25,iron)
 	for j in range(-3,4): a.box(x+2.86+j*.054,y+1.28,z+1.755,.046,.299,.299,rope)
 	for side in [-1,1]: a.box(x+2.86+side*.212,y+1.28,z+1.755,.049,.37,.37,iron)
-	a.box(x+2.529,y+1.18,z+1.755,.055,.262,.062,'948f84')
+	a.box(x+2.529,y+1.18,z+1.755,.055,.262,.062,'@948f84')
 	a.box(x+2.435,y+1.064,z+1.755,.171,.069,.078,'603e2e')
 	a.box(x+2.962,y+2.088,z+1.618,.044,1.596,.044,rope)
 	a.box(x+1.806,y+2.976,z+1.618,2.104,.043,.045,rope)
 	for dx in [.752,2.86]:
 		a.box(x+dx,y+2.87,z+1.55,.194,.194,.244,iron)
-		a.box(x+dx,y+2.87,z+1.678,.095,.094,.026,'db9d45')
+		a.box(x+dx,y+2.87,z+1.678,.095,.094,.026,'@db9d45')
 	a.box(x+.783,y+2.093,z+1.618,.057,.128,.079,iron)
 
 static func yard(a,k: Vector3i,y: float,cave: bool):
@@ -135,20 +135,20 @@ static func yard(a,k: Vector3i,y: float,cave: bool):
 				a.box(x+2.6*i,y+.19,z+j,.24,.37,.28,'3d3533')
 				_brace(a,Vector3(x+2.29*i,y+1.85,z+j),-.66*i,.682,.143,'906443')
 				for rise in [.371,1.54,2.24]:
-					a.box(x+2.6*i,y+rise,z+j,.251,.14,.298,'353546')
-					a.box(x+2.6*i,y+rise,z+j+.157,.064,.063,.024,'c5945a')
+					a.box(x+2.6*i,y+rise,z+j,.251,.14,.298,'@353546')
+					a.box(x+2.6*i,y+rise,z+j+.157,.064,.063,.024,'@c5945a')
 			a.box(x,y+2.26,z+j,5.5,.26,.26,'75503b')
 			a.box(x-1.18,y+2.02,z+j,.22,.32,.22,lamp)
-			for rise in [1.84,2.19]: a.box(x-1.18,y+rise,z+j,.3,.055,.3,'403136')
-			for dx in [-.11,.11]: a.box(x-1.18+dx,y+2.02,z+j,.021,.332,.246,'3c4146')
+			for rise in [1.84,2.19]: a.box(x-1.18,y+rise,z+j,.3,.055,.3,'@403136')
+			for dx in [-.11,.11]: a.box(x-1.18+dx,y+2.02,z+j,.021,.332,.246,'@3c4146')
 			a.box(x-1.18,y+2.02,z+j,.242,.022,.243,'85593b')
 		for j in 13:
 			var dz = z-3.3+j*.46
 			a.box(x,y+.022,dz,1.06,.067,.16,'785540' if j%3 else '593f35')
-			for side in [-1,1]: a.box(x+.36*side,y+.064,dz,.195,.034,.125,'343443')
+			for side in [-1,1]: a.box(x+.36*side,y+.064,dz,.195,.034,.125,'@343443')
 		for i in [-1,1]:
-			a.box(x+.36*i,y+.087,z-.56,.048,.07,5.78,'52484a')
-			a.box(x+.36*i,y+.124,z-.56,.077,.023,5.78,'b8b5a8')
+			a.box(x+.36*i,y+.087,z-.56,.048,.07,5.78,'@52484a')
+			a.box(x+.36*i,y+.124,z-.56,.077,.023,5.78,'@b8b5a8')
 		# Striped caps on the mine portal, readable even from the ridge.
 		for j in range(-4,5):
 			a.box(x+j*.3,y+3.04,z+1.59,.3,.59,.39,paint if j%2 else '352e31')
@@ -156,7 +156,7 @@ static func yard(a,k: Vector3i,y: float,cave: bool):
 		for side in [-1,1]:
 			a.box(x+side*1.83,y+2.87,z+1.704,.674,.365,.119,'34313a')
 			a.box(x+side*1.83,y+2.87,z+1.771,.573,.243,.055,lamp)
-			for n in range(-2,3): a.box(x+side*1.83+n*.11,y+2.87,z+1.805,.026,.274,.021,'43373a')
+			for n in range(-2,3): a.box(x+side*1.83+n*.11,y+2.87,z+1.805,.026,.274,.021,'@43373a')
 	else:
 		# Saw-cut benches and split marks on the quarry's rear wall.
 		for j in 3:
@@ -169,7 +169,7 @@ static func yard(a,k: Vector3i,y: float,cave: bool):
 		a.box(x+1.73,y+2.87,z+1.4,2.82,.22,.22,'91633d')
 		_winch(a,x,y,z)
 		a.box(x+.65,y+2.43,z+1.618,.05,.83,.05,'c7a579')
-		a.box(x+.71,y+2.04,z+1.618,.18,.08,.1,'413a36')
+		a.box(x+.71,y+2.04,z+1.618,.18,.08,.1,'@413a36')
 	for i in [-1,1]: a.box(x+2.4+i*.52,y+.58,z+2,.105,1.19,.12,'613e2b')
 	a.box(x+2.4,y+1.06,z+2,1.74,.49,.15,'6d4735')
 	a.box(x+2.4,y+1.34,z+2,1.91,.085,.34,'403b3c')

@@ -9,7 +9,7 @@ var editors = {}
 var preview_index = -1
 
 static func enabled() -> bool:
-	return OS.is_debug_build() and ProjectSettings.get_setting(SETTING,false)
+	return ProjectSettings.get_setting(SETTING,false)
 
 
 func menu(town):

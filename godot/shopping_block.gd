@@ -32,14 +32,29 @@ const REFLECTION_LAYER = 2
 var mirror = SubViewport.new()
 var lens = Camera3D.new()
 
+func reflect_light(source: Environment):
+	# The road adds the reflection over its own sky response. A black clear
+	# color contributes nothing where the lens sees no storefront.
+	var reflected: Environment = lens.environment
+	reflected.sky = source.sky
+	reflected.ambient_light_color = source.ambient_light_color
+	reflected.ambient_light_energy = source.ambient_light_energy
+	reflected.fog_light_color = source.fog_light_color
+	reflected.fog_density = source.fog_density
+	reflected.tonemap_mode = source.tonemap_mode
+	reflected.tonemap_exposure = source.tonemap_exposure
+	reflected.tonemap_white = source.tonemap_white
+
 func reflect_street(camera: Camera3D,wet: bool):
 	if not wet:
 		mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		return
 	if mirror.render_target_update_mode == SubViewport.UPDATE_DISABLED:
-		lens.environment = camera.environment
-		lens.set_perspective(camera.fov,camera.near,camera.far)
 		mirror.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	if lens.fov != camera.fov or lens.near != camera.near or lens.far != camera.far:
+		lens.set_perspective(camera.fov,camera.near,camera.far)
+	lens.environment.fog_depth_begin = camera.environment.fog_depth_begin
+	lens.environment.fog_depth_end = camera.environment.fog_depth_end
 	lens.rotation = Vector3(-camera.rotation.x,camera.rotation.y,0)
 	var eye = camera.position
 	eye.y = 2*.025-eye.y
@@ -51,6 +66,16 @@ func _init(scene):
 	mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	world.add_child(mirror)
 	lens.cull_mask = REFLECTION_LAYER
+	var reflected := Environment.new()
+	reflected.background_mode = Environment.BG_COLOR
+	reflected.background_color = Color.BLACK
+	reflected.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	reflected.ambient_light_sky_contribution = 0.0
+	reflected.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	reflected.fog_enabled = true
+	reflected.fog_mode = Environment.FOG_MODE_DEPTH
+	reflected.fog_sky_affect = 0.0
+	lens.environment = reflected
 	mirror.add_child(lens)
 	glazing.shader = preload('res://shop_windows.gdshader')
 	for lot in Plan.lots():
@@ -132,6 +157,12 @@ func parcel_at(p: Vector2):
 		for home in parcels[key]:
 			if home.address.bounds.has_point(p): return home
 	return null
+
+func stall_at(p: Vector2) -> Dictionary:
+	var home = parcel_at(p)
+	if home and home.address.stall and home.local_point(p).y < home.lot_bounds.end.y-.5:
+		return home.address.stall
+	return {}
 
 func blocked(p: Vector2,probe) -> bool:
 	var home = at(p)

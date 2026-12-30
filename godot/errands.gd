@@ -23,7 +23,7 @@ func status(w = null):
 	if delivered: hint = '今天的面包已送到'
 	elif (w.count('面包') if w else '软吐司' in bought): hint = '把吐司送到一号楼前的千代婆婆手里'
 	elif w and '软吐司' in bought: hint = '今天吐司已售完，也可自己烤面包送去一号楼'
-	return '零花钱  ¥%d　·　M 地图\n%s' % [cash,hint]
+	return '零花钱  ¥%d\n%s' % [cash,hint]
 
 func trade(who: String,town = null) -> String:
 	var w = town.wild if town else null
@@ -35,6 +35,7 @@ func trade(who: String,town = null) -> String:
 		elif '软吐司' not in bought: return '去麦穗面包房，问麦子买一份软吐司吧。'
 		delivered = true
 		cash += 200
+		if w: w.market.record(w,'送面包',200)
 		return '千代婆婆收下了吐司，塞给你 200 日元。'
 	var offer = OFFERS[who]
 	if offer[0] in bought: return '今天已经买过了，明天再来吧。'
@@ -42,6 +43,7 @@ func trade(who: String,town = null) -> String:
 	cash -= offer[1]
 	bought.append(offer[0])
 	if w:
+		w.market.record(w,offer[0],-offer[1])
 		match who:
 			'麦子':
 				w.give('面包')

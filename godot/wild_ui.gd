@@ -1,7 +1,5 @@
 extends RefCounted
 
-const Bindings = preload('res://core/input/bindings.gd')
-
 const OFFERINGS = [{'木板':6,'石材':6},{'小麦':3,'胡萝卜':2},{'玻璃':4,'蜂蜜':1}]
 const ROOMS = [{'木板':6,'石材':4},{'木板':8,'石材':6,'玻璃':2},{'木板':10,'和纸':4},{'木板':15,'石砖':8,'玻璃':6}]
 
@@ -9,7 +7,11 @@ func status(w) -> String:
 	var k = w.target()
 	var line = '目标  %d, %d' % [k.x,k.z]
 	if w.town.precinct.inside: line = '正殿　修缮 %d / 4' % w.town.precinct.stage
+	elif w.build.upstairs(w): line += '　·　二楼'
 	elif w.other: line += '　印 %d/4' % w.town.precinct.seals.size()
+	else:
+		var site = w.trials.at(w)
+		if site: line += '　·　'+site
 	return '体力 %d　饱食 %d　¥%d\n%s\n%s' % [w.energy,w.food,w.town.story.errands.cash,'手持 '+w.held if w.held else '空手　·　工具自动选用',line]
 
 func resolve(w,c):
@@ -17,14 +19,18 @@ func resolve(w,c):
 	var site = t.precinct.nearby()
 	var item = t.cabin.nearby(w.player)
 	var hint = site
-	if item and item.kind in [t.Cabin.DOOR,t.Cabin.LAMP,t.Cabin.LANTERN] and site in ['','正门','正殿']:
+	if w.build.upstairs(w) or w.build.editor.mode:
+		c.job = 'build'
+		hint = w.build.prompt(w)
+		if not hint: hint = '楼上建造'
+	elif item and item.kind in [t.Cabin.DOOR,t.Cabin.LAMP,t.Cabin.LANTERN] and site in ['','正门','正殿']:
 		c.job = 'house'
 		hint = t.cabin.hint(w.player)
 	elif site:
 		c.job = 'site'
 		if site == '供奉板': hint = t.shrine.hint()
 	elif not t.precinct.inside:
-		var order = ['build','mines','flora','water','beasts','forge']
+		var order = ['village','market','build','mines','flora','water','beasts','forge']
 		# Aim beats proximity when several actions are within arm's reach.
 		for id in ['flora','water','mines']:
 			if w.get(id).occupied(w,w.target()):
@@ -40,16 +46,9 @@ func resolve(w,c):
 				break
 	c.add(KEY_F,hint if hint else '查看周围',JOY_BUTTON_A)
 	c.add(KEY_I,'背包',JOY_BUTTON_Y,&'inventory')
-	c.add(KEY_B,'建造',JOY_BUTTON_X,&'build')
-	c.add(KEY_M,'路引',JOY_BUTTON_LEFT_STICK,&'map')
-	if not t.precinct.other: c.add(KEY_TAB,'全局大地图',JOY_BUTTON_BACK)
+	c.add(KEY_B,'场地与建造' if w.trials.at(w) else '建造',JOY_BUTTON_X,&'build')
 	c.primary = c.hint(KEY_F)
-	c.support = '' if c.gamepad else c.binding(&'craft')+' 制作　'
-	c.support += c.hint(KEY_B)+'　'+c.hint(KEY_I)+'　'+c.hint(KEY_M)
-	c.basics = Bindings.movement(c.gamepad)+' 移动　'
-	if not c.gamepad: c.basics += c.binding(&'run')+' 跑　'+Bindings.pair(&'rotate_left',&'rotate_right',false)+' 转镜头　'
-	c.basics += c.binding(&'notebook')+' 手帐'
-	if not t.precinct.other: c.basics += '　'+(c.binding(&'switch_area')+' ' if c.gamepad else '')+'全图'
+	c.exploration(t)
 
 func dispatch(w,code: int):
 	var t = w.town
@@ -59,14 +58,13 @@ func dispatch(w,code: int):
 			match t.controls.job:
 				'house': t.interaction()
 				'site': t.precinct.interact(t)
-				'': directory(w)
+				'': t.notebook.open()
 				_:
 					var system = w.get(t.controls.job)
 					if not system.has_method('interact') or not system.interact(w): system.menu(w)
 					t.save_in = minf(t.save_in,5)
-		KEY_V: directory(w)
-		KEY_M: t.precinct.travel(t)
-		KEY_B: w.build.menu(w)
+		KEY_B: w.trials.menu(w)
+		KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7,KEY_8: shortcut(w,code-KEY_1+1)
 		KEY_C: w.forge.menu(w)
 		KEY_I: inventory(w)
 		KEY_J: t.calendar_menu()
@@ -74,42 +72,77 @@ func dispatch(w,code: int):
 		KEY_ESCAPE: t.minimap.stop()
 		KEY_LEFT,KEY_RIGHT: cycle(w,-1 if code == KEY_LEFT else 1)
 
-func directory(w):
-	var t = w.town
-	var choices = {}
-	if not w.other: choices['全局大地图　·　切换地区'] = t.travel.open
-	choices.merge({
-		'拾取、采矿与挖掘':w.mines.menu.bind(w),'树木、野草与农田':w.flora.menu.bind(w),
-		'动物、牧场与昆虫':w.beasts.menu.bind(w),'水系、灌溉与捕鱼':w.water.menu.bind(w),
-		'制作、加工与料理　 '+t.controls.binding(&'craft'):w.forge.menu.bind(w),'建造与蓝图　 '+t.controls.binding(&'build'):w.build.menu.bind(w),
-		'随身物品　 '+t.controls.binding(&'inventory'):inventory.bind(w),'神社地图与路引　 '+t.controls.binding(&'map'):t.precinct.travel.bind(t),
-		'街坊委托、祭典与商店价目':w.market.board.bind(w),'调查手册　·　失约':t.story.notebook.bind(t),
-		'日历、等待与睡眠　 '+t.controls.binding(&'calendar'):t.calendar_menu,
-		'开启配乐' if t.music.muted else '关闭配乐':t.key.bind(KEY_F3),
-		'画质设置':t.quality_menu})
-	if t.street_visit:
-		choices['恢复实际天气' if t.night_rain else '预览雨夜'] = t.toggle_night_rain
-		choices['返回春日手帐'] = t._switch_scene.bind('res://town.tscn')
-	else: choices['保存与读取　 '+t.controls.binding(&'save_menu')] = t.save_menu
-	w.menu('北山手帐　·　'+('里世界' if w.other else '表世界')+('　·　试玩不存档' if t.street_visit else ''),choices,directory.bind(w))
+const Icons = preload('res://item_icons.gd')
+const Bag = preload('res://bag.gd')
+const GROUPS = {'工具':Bag.HOE,'种苗':Bag.RADISH_SEED,'设施':Bag.HAMMER,'农产':Bag.CARROT,'食物':Bag.MEAL,'物料':Bag.WOOD}
 
-func street_directory(w):
-	var t = w.town
-	var choices = {'全局大地图　·　切换地区':t.travel.open}
-	var shop = w.market.shop_name(w)
-	if shop: choices[shop+'　·　交易'] = w.market.shop.bind(w)
-	choices.merge({'街坊委托、祭典与商店价目':w.market.board.bind(w),'调查手册　·　失约':t.story.notebook.bind(t),
-		'街区地图　·　步行导航':t.atlas.open,'随身物品　·　手持与进食':inventory.bind(w),
-		'收起日历' if t.story.calendar else '奈绪日历':t.key.bind(KEY_J),'等待下一时段':t.key.bind(KEY_T),
-		'开启配乐' if t.music.muted else '关闭配乐':t.key.bind(KEY_F3),
-		'返回北山　·　南麓山门':t.travel.go.bind(0),'保存与读取':t.save_menu,
-		'画质设置':t.quality_menu})
-	w.menu('街区手帐　·　体力 %d　饱食 %d　¥%d' % [w.energy,w.food,t.story.errands.cash],choices,street_directory.bind(w))
+func group(w,id: String) -> String:
+	if id in w.forge.tools or id in ['奶桶','剪毛剪','水壶','水桶','渔网']: return '工具'
+	if id.ends_with('种子') or id.ends_with('秧') or id=='菌棒': return '种苗'
+	if id in w.build.catalog or id in w.water.WORKS: return '设施'
+	if id in w.flora.CROPS or w.beasts.PRODUCE.find_key(id)!=null or id in ['蜂蜜','百花蜜','苹果','梅子','柿子','栗子','鱼','稻束','稻谷']: return '农产'
+	return '食物' if id in w.forge.FOOD else '物料'
+
+func shortcut(w,n: int):
+	var id = w.build.data.get('shortcuts',{}).get(n,'')
+	if not id: w.say('请在背包的「分类与快捷栏」中登记物品')
+	elif not w.count(id): w.say(id+' · 已用完')
+	else: equip(w,id)
+
+func _assign(w,n,id) -> String:
+	var slots = w.build.data.get_or_add('shortcuts',{})
+	if id: slots[n] = id
+	else: slots.erase(n)
+	w.town.controls_dirty = true
+	w.town.save_in = minf(w.town.save_in,5)
+	return '快捷键 %d · %s'%[n,id if id else '已清空']
+
+func _slots(w,id):
+	var options = {}
+	for n in range(1,9):
+		var label = '%d　·　%s'%[n,w.build.data.get('shortcuts',{}).get(n,'空位')]
+		options[label] = _assign.bind(w,n,id)
+	w.menu('登记 '+id if id else '清除快捷键',options,_slots.bind(w,id))
+
+func _category(w,kind=''):
+	var options = {}
+	if not kind:
+		for name in GROUPS: options[name] = _category.bind(w,name)
+		options['清除快捷键'] = _slots.bind(w,'')
+	else:
+		for id in w.items:
+			if group(w,id)==kind: options[id+' ×'+str(w.count(id))] = describe.bind(w,id)
+	w.menu(kind+' · 选择物品查看用途' if kind else '分类与快捷栏 · 北山按 1–8 切换',options,_category.bind(w,kind))
+
+func describe(w,id):
+	var grades = w.flora.grades(w,id)
+	var options = {'手持 '+id:equip.bind(w,id),'登记快捷键':_slots.bind(w,id),'获取来源与配方':w.forge._product.bind(w,id,null)}
+	if id in w.forge.FOOD: options['食用 · '+w.forge._nutrition(id)] = w.forge.eat.bind(w,id)
+	if w.town.precinct.active and not w.town.precinct.inside:
+		if id in w.build.catalog: options['放置 · 建造菜单'] = w.build.menu.bind(w)
+	if w.town.precinct.active and not w.town.precinct.inside and not w.build.upstairs(w):
+		if group(w,id)=='种苗': options['播种 · 农事菜单'] = w.flora.menu.bind(w)
+		if id in w.water.WORKS: options['铺设 · 水工菜单'] = w.water.menu.bind(w)
+	for r in w.forge.recipes:
+		if id in r[2]: options['用途 · %s ×%d → %s · %s'%[id,r[2][id],r[0],r[3] if r[3] else '手作']] = w.forge._detail.bind(w,r,null)
+	w.menu(id+' · 普通 %d　优良 %d　特级 %d'%grades,options,describe.bind(w,id))
+
+const TOOL_ICONS = {'斧':Bag.AXE,'镐':Bag.PICK,'锄':Bag.HOE,'铲':Bag.HOE,'镰刀':Bag.BASKET,'钓竿':Bag.BASKET}
+const OBJECT_ICONS = {'水壶':Bag.CAN,'木板':Bag.PLANK,'石材':Bag.STONE,'木墙':Bag.WALL,'室内梯':Bag.STAIRS,'显像管电视':Bag.TV,'双门冰箱':Bag.FRIDGE,'木箱':Bag.CABINET,'木栅栏':Bag.FENCE,'被褥':Bag.BED,'燃气灶':Bag.STOVE,'石灯笼':Bag.LANTERN}
+
+func icon_for(w,id) -> int:
+	if id in w.forge.tools: return TOOL_ICONS[id.substr(1)]
+	if id in OBJECT_ICONS: return OBJECT_ICONS[id]
+	var icon = Bag.NAMES.find(id)
+	return GROUPS[group(w,id)] if icon<0 else icon
 
 func inventory(w):
-	var choices = {'收起手中物品':equip.bind(w,'')}
+	var choices = {'收起手中物品':equip.bind(w,''),'分类与快捷栏 · 来源、用途、品质':_category.bind(w)}
+	var offset = choices.size()
 	for id in w.items:
-		var label = '%s%s　× %d' % ['手持　' if id == w.held else '',id,w.items[id]]
+		var label = '%s　%s%s　× %d' % [group(w,id),'手持　' if id == w.held else '',id,w.items[id]]
+		var grade = w.flora.grade(w,id)
+		if grade: label += '　含'+['普通','优良','特级'][grade]
 		if id in w.durability: label += '　耐久 %d / 60' % w.durability[id]
 		choices[label] = equip.bind(w,id)
 	for id in w.items:
@@ -117,12 +150,22 @@ func inventory(w):
 	for id in w.effects:
 		if w.active(id): choices['生效中　%s　·　剩余 %d 分钟' % [id,ceili(w.effects[id]-w.minutes)]] = _effect.bind(w,id)
 	w.menu('随身物品　·　选择手持物　/　工具按需自动使用',choices,inventory.bind(w))
+	for id in w.items:
+		var icon = icon_for(w,id)
+		if icon not in Icons.textures: Icons.textures[icon] = ImageTexture.create_from_image(Icons.paint(icon))
+		w.town.commands.list.get_child(offset).icon = Icons.textures[icon]
+		offset += 1
 
 func _effect(w,id) -> String:
 	return w.forge.EFFECTS[id]
 
 func equip(w,id: String):
+	if id and not w.count(id):
+		w.say(id+' · 已用完')
+		return
 	w.held = id
+	w.town.controls_dirty = true
+	w.town.save_in = minf(w.town.save_in,5)
 	w.say('手持 · '+id if id else '已收起')
 
 func cycle(w,step: int):

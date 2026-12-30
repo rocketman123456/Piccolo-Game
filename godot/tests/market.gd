@@ -55,6 +55,68 @@ func _shops(w):
 			assert(w.count('铁矿') == 2 and wallet.cash == 0)
 			wallet.cash = cash
 
+func _estate(w):
+	var t = w.town
+	var wallet = t.story.errands
+	var saved = t.journal.capture(t).duplicate(true)
+	for lot in t.story.Plan.lots():
+		var stall = lot.stall
+		if not stall: continue
+		t.player = lot.door
+		var item = stall.item
+		var price = stall.price
+		var before = w.count(item)
+		wallet.cash = 0
+		if stall.kind != 1:
+			w.market._stall_trade(w,stall)
+			assert(wallet.cash == 0 and w.count(item) == before)
+		wallet.cash = price
+		if stall.kind == 1: w.give(item)
+		if stall.kind == 2: w.give(stall.cost)
+		var stock = w.count(stall.get('cost',''))
+		if stall.kind == 3:
+			w.energy = 65
+			w.food = 65
+			w.give('木斧')
+			w.durability['木斧'] = 1
+		w.market._stall_trade(w,stall)
+		assert(wallet.cash == (price*2 if stall.kind == 1 else 0),lot.title)
+		match stall.kind:
+			0: assert(w.count(item) == before+1)
+			1: assert(w.count(item) == before)
+			2: assert(w.count(stall.cost) == stock-1 and w.count(item) == before+1)
+			3:
+				match item:
+					'体力': assert(w.energy == 100)
+					'饱食': assert(w.food == 100)
+					'保暖': assert(w.active(item))
+					'工具修理': assert(not w.durability.has('木斧'))
+				wallet.cash = price
+				w.market._stall_trade(w,stall)
+				assert(wallet.cash == price)
+	var mill = t.minimap.addresses['朝雾饭釜']
+	t.player = mill.door
+	if w.count('大米'): w.take('大米',w.count('大米'))
+	var rice = w.count('米饭')
+	wallet.cash = 300
+	w.market._stall_trade(w,mill.stall)
+	assert(wallet.cash == 300 and w.count('米饭') == rice)
+	var shop = t.minimap.addresses['五点半粥铺']
+	t.player = shop.door
+	var bowls = w.count('粥')
+	t.key(KEY_F)
+	_choose(t,'买入 粥')
+	_choose(t,'买入 粥')
+	t.player = mill.door
+	_choose(t,'买入 粥')
+	_close(t)
+	t.player = shop.door
+	var receipt = t.journal.capture(t).duplicate(true)
+	w.take('粥')
+	t.journal.restore(t,receipt)
+	assert(t.world.shops.active.address.title == shop.title and w.count('粥') == bowls+2 and wallet.cash == 130)
+	t.journal.restore(t,saved)
+
 func _delivery(w):
 	var t = w.town
 	var e = t.story.errands
@@ -138,6 +200,7 @@ func run(w):
 	_close(t)
 	t.journal.restore(t,t.first_day.duplicate(true))
 	_shops(w)
+	_estate(w)
 	_delivery(w)
 	_jobs(w)
 	_fair(w)

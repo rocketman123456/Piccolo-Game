@@ -65,39 +65,48 @@ func run():
 	var shops = town.world.shops
 	var framing = town.camera.transform
 	town.travel.go(3)
-	assert(town.entry_time == 0 and shops.glazing.get_shader_parameter('entry_origin') == town.player)
-	town.present(2.0)
+	assert(town.entry_time == 0)
 	town.travel.go(1)
-	assert(town.entry_time == 0 and town.world.sight.get_shader_parameter('entry_origin') == town.player)
-	town.finish_entry()
+	assert(town.entry_time == 0)
+	town.travel.go(3)
+	assert(town.entry_time < 0 and town.camera.focus.is_equal_approx(town.feet[0]+Vector3.UP*town.camera.headroom))
+	town.travel.go(1)
+	assert(town.entry_time < 0 and town.hud.modulate.a == 1)
 	assert(town.camera.basis.is_equal_approx(framing.basis))
 	assert(is_equal_approx(town.camera.position.distance_to(town.camera.focus),town.camera.base_distance))
 	town.travel.go(2)
 	town.present(town.ENTRY_DURATION)
 	assert(town.camera.transform.is_equal_approx(framing))
-	var block = shops.parcel_at(Vector2(64,-18))
+	var block = shops.parcel_at(s.Plan.CENTERS[1]+s.Plan.FLATS[1][0])
 	var map = town.minimap
 	var previous = INF
-	for x in [63.8,64.0,64.2]:
-		town.player = Vector2(x,-24)
+	for x in [-.2,0,.2]:
+		town.player = block.address.center+Vector2(x,-6)
 		town.camera.reset_focus()
 		town.step(0)
 		assert(not shops.active and shops.layers[block][-1].is_visible_in_tree())
-		assert(shops.glazing.get_shader_parameter('player_screen') == town.world.sight.get_shader_parameter('player_screen'))
+		assert(town.world.sight.get_shader_parameter('player_screen') == Vector4.ZERO)
+		assert(town.actors[0].material_override.next_pass and not town.actors[1].material_override.next_pass)
 		assert(map.pixel(town.player).is_equal_approx(map.CENTER))
-		var anchor = map.pixel(Vector2(64,-18))
+		var anchor = map.pixel(block.address.center)
 		assert(anchor.x < previous and map.window.get_rect().has_point(anchor))
 		previous = anchor.x
 	town.player = start
 	town.camera.reset_focus()
 	town.step(0)
 	press(KEY_M)
-	town.atlas.toggle_overview()
+	assert(town.atlas.visible and not town.atlas.world_view and map.district == 1)
+	press(KEY_TAB)
+	assert(town.atlas.world_view and map.district == 1)
+	press(KEY_ESCAPE)
+	assert(town.atlas.visible and not town.atlas.world_view)
+	press(KEY_R)
 	assert(town.atlas.overview)
-	for center in map.Plan.CENTERS: assert(map.street_frame.has_point(center))
-	town.atlas.toggle_overview()
-	for section in [2,3,4,5,0,1]:
-		press(KEY_TAB)
+	assert(map.street_frame == map.Plan.ESTATE and not map.street_frame.has_point(Vector2.ZERO))
+	press(KEY_ESCAPE)
+	assert(not town.atlas.overview and town.atlas.visible)
+	for section in [2,3,4,1]:
+		press(KEY_PERIOD)
 		assert(town.minimap.district == section and town.atlas.visible)
 	press(KEY_M)
 	assert(not town.atlas.visible)
@@ -123,8 +132,41 @@ func run():
 			var normal = Vector2.RIGHT if absf(gate.x-center.x) == s.Plan.HALF else Vector2.DOWN
 			for j in range(-8,9): assert(town.passable(gate+normal*j*.25,gate,town.cabin))
 			assert(not town.passable(gate+normal.orthogonal()*4,gate,town.cabin))
+	var homes = []
+	var rows = {}
+	for lot in s.Plan.lots():
+		if lot.section == 0 or lot.section == s.Plan.HONMACHI: continue
+		for other in homes: assert(not lot.bounds.intersects(other.bounds),lot.title+other.title)
+		homes.append(lot)
+		if lot.kind == 'shop':
+			var row = Vector3i(lot.section,lot.facing.x,lot.facing.y)
+			rows[row] = rows.get(row,0)+1
+			if not lot.stall or rows[row] != 1: continue
+		visit(lot.title)
+		assert(shops.active.address == lot,lot.title)
+	assert(rows.size() == 16)
+	for count in rows.values(): assert(count == 8)
+	visit('五点半粥铺')
+	press(KEY_F)
+	assert(town.commands.visible and '五点半粥铺' in town.commands.heading.text)
+	press(KEY_ENTER)
+	press(KEY_ESCAPE)
+	assert(town.preview_wild.count('粥') == 1 and e.cash == 515)
+	press(KEY_I)
+	assert(town.commands.visible and '粥' in str(town.commands.entries))
+	press(KEY_ESCAPE)
+	town.return_mountain()
+	assert(town.wild.count('粥') == 1)
+	town.visit_street(s.Plan.START)
+	e.cash = 600
 	for profile in s.neighbors.profiles:
-		for p in profile.route: assert(town.passable(p,p,town.cabin),profile.title)
+		for i in profile.route.size():
+			var p = profile.route[i-1]
+			var end = profile.route[i]
+			var steps = ceili(p.distance_to(end)*8)
+			for j in steps:
+				var at = p.lerp(end,float(j)/steps)
+				assert(town.passable(at,at,town.cabin),'%s %s' % [profile.title,at])
 	for i in 3:
 		var who = ['麦子','茂叔','美晴'][i]
 		visit(['麦穗面包房','青空果蔬店','白鸥洗衣房'][i])

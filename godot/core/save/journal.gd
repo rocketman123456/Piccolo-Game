@@ -57,7 +57,7 @@ func capture(town) -> Dictionary:
 	if not town.precinct.active: positions[int(town.mystery)] = town.player
 	var data = {'version':VERSION,'minutes':town.minutes,'speed':town.speed,'positions':positions,'quarter':town.quarter,'street':town.mystery}
 	data.street_floor = town.street_floor
-	data.street_layout = 2
+	data.street_layout = 5
 	data.outfit = town.recipes[0].outfit
 	data.shrine = [town.shrine.stage,town.shrine.last_gift]
 	data.precinct = town.precinct.snapshot()
@@ -89,10 +89,20 @@ func restore(town,data: Dictionary):
 	town.speed = data.speed
 	town.positions = data.positions.duplicate()
 	town.street_floor = data.street_floor
-	# Old estate coordinates may now be inside a wall or an upper-floor void.
-	if not data.has('street_layout') and town.positions[1].x >= 16:
+	# Relocate only in the district that changed since the saved layout.
+	var layout = data.get('street_layout',0)
+	if layout < 4 and town.positions[1].x < town.Street.Plan.TOWN.end.x:
+		town.positions[1] = town.Street.Plan.STATION
+		town.street_floor = 0
+	elif layout < 4 and town.positions[1].x >= town.Street.Plan.ESTATE.position.x:
 		town.positions[1] = town.Street.Plan.START
 		town.street_floor = 0
+	elif layout == 4 and town.Street.Plan.ESTATE.has_point(town.positions[1]):
+		for lot in town.Street.Plan.lots():
+			if lot.stall and lot.bounds.has_point(town.positions[1]):
+				town.positions[1] = lot.door+lot.facing*2.5
+				town.street_floor = 0
+				break
 	town.quarter = data.quarter
 	town.precinct.restore(data.precinct)
 	if wilderness and data.street: town.wild.reset_systems()

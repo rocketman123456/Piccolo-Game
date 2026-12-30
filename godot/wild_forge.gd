@@ -22,6 +22,8 @@ var data := {}
 var recipes := []
 var sources := {}
 var tools := {}
+var depot = preload('res://wild_logistics.gd').new()
+const RICE = {'稻秧':'水稻种子','灵稻秧':'灵稻种子','水稻':'稻束','灵稻':'灵稻束','稻谷':'水稻','稻米':'稻谷','大米':'水稻'}
 
 static func _static_init():
 	for item in CONSUMABLES.entries:
@@ -69,24 +71,66 @@ func busy(k:Vector3i) -> bool:
 	return data.has(k)
 
 func update(w):
-	if data.is_empty(): return
+	var rules = w.build.data.get('production')
+	if not data and not rules: return
+	# 有自动生产时按交货时刻推进，跨夜也可将上游成品接入下一台机器。
+	if not rules:
+		_finish(w,w.minutes)
+		return
+	while true:
+		var next = INF
+		for k in data: next = minf(next,data[k][0].end)
+		if next>w.minutes: break
+		_finish(w,next)
+		_refill(w,rules,next)
+		if next==w.minutes: return
+	_refill(w,rules,w.minutes)
+
+func _finish(w,until):
 	var finished = null
 	for k in data:
 		var queue = data[k]
-		while queue and queue[0].end <= w.minutes:
-			var job = queue.pop_front()
-			var box = w.build.data.boxes.get(job.get('box'))
-			for id in job.goods:
-				if box == null: w.give(id,job.goods[id])
-				else:
-					box[id] = box.get(id,0)+job.goods[id]
-					w.known[id] = true
-		if queue.is_empty():
+		while queue and queue[0].end<=until: _deliver(w,queue.pop_front())
+		if not queue:
 			if finished==null: finished = []
 			finished.append(k)
-			w.dirty(k)
+			w.dirty(k if k.y<2 else null)
 	if finished:
 		for k in finished: data.erase(k)
+
+func _deliver(w,job):
+	var box = job.get('box')
+	if box!=null and box not in w.build.store_map(box): box = null
+	for id in job.goods:
+		if id==job.product and job.has('grades'):
+			for grade in 3:
+				if job.grades[grade]: depot.give(w,box,id,job.grades[grade],grade)
+		else: depot.give(w,box,id,job.goods[id],0)
+
+func _refill(w,rules,now):
+	for k in rules:
+		if busy(k): continue
+		var rule = rules[k]
+		var r = rule.recipe
+		var site = w.build.site_map(k).get(k,'')
+		if site!=rule.site and not (rule.site=='磨坊' and w.water.running(k)):
+			rule.status = '设施已移除或停水'
+			continue
+		var shop = _shop(w,k,rule.site,true)
+		if shop.issue:
+			rule.status = shop.issue
+			continue
+		if rule.target:
+			var stock = w.build.store_map(shop.out)[shop.out].get(r[0],0)
+			for p in data:
+				for job in data[p]:
+					if job.get('box')==shop.out: stock += job.goods.get(r[0],0)
+			if stock>=rule.target:
+				rule.status = '库存充足'
+				continue
+		var q = _quote(w,r,{k:shop},k,rule.fuel)
+		rule.status = q.issue
+		if not q.issue: _make(w,r,q,now)
 
 # 水路变化只缩放未完成的工时。旧存档排在前面的作业仍按原时间交货。
 func retime(w):
@@ -106,8 +150,8 @@ func retime(w):
 			job.powered = powered
 
 func _destination(w,k) -> String:
-	if k==null or k not in w.build.data.boxes: return '背包'
-	return '%s (%d,%d)'%[w.build.sites[k],k.x,k.z]
+	if k==null or k not in w.build.store_map(k): return '背包'
+	return depot.label(w,k)
 
 func _matches(id:String,need:String) -> bool:
 	return id == need or (need in BENCHES and BENCHES.find(id) > BENCHES.find(need))
@@ -121,29 +165,41 @@ func _places(w) -> Dictionary:
 		if w.at('御厨房'): found[w.key(w.town.precinct.HALL['御厨房'])] = '御厨房'
 		return found
 	var camp = w.town.precinct.GROUNDS['松风坪']
-	if p.distance_to(camp) <= 2.8: found[w.key(camp)] = '篝火'
+	if not w.build.upstairs(w) and p.distance_to(camp) <= 2.8: found[w.key(camp)] = '篝火'
 	for z in range(-3,4):
 		for x in range(-3,4):
 			var k = origin + Vector3i(x,0,z)
 			if p.distance_squared_to(w.pos(k)) > 7.84: continue
+			k = w.build.active_key(w,k)
 			if w.water.running(k): found[k] = '磨坊'
-			var id = w.build.sites.get(k)
+			var id = w.build.site_map(k).get(k)
 			if id in PLACES: found[k] = id
 	return found
 
 # 每页配方共用同一次工房调查，实际制作时按现状重新计算。
 func _workshops(w) -> Dictionary:
 	var shops = _places(w)
-	for k in shops:
-		var id = shops[k]
-		shops[k] = {id=id,boxes=w.build.stores(k),powered=id in MACHINES and w.water.powered(k),
-			full=busy(k) and data[k].size()>=CAPACITY,distance=w.player.distance_squared_to(w.pos(k))}
+	for k in shops: shops[k] = _shop(w,k,shops[k])
 	return shops
 
-func _fuel(w,r,boxes) -> String:
-	for id in FUELS:
-		if w.build.stock(w,boxes,id)>=FUELS[id]+r[2].get(id,0): return id
-	return ''
+func _shop(w,k,id,automatic=false):
+	var boxes = w.build.stores(k)
+	var route = w.build.data.get('routes',{}).get(k,{})
+	var output = route.get('output',boxes.front() if boxes else null)
+	var issue = ''
+	if output!=null and output not in boxes: issue = '收货箱已拆除，请重新指定'
+	if 'input' in route:
+		if route.input not in boxes:
+			issue = '供料箱已拆除，请重新指定'
+			boxes = []
+		else: boxes = [route.input]
+	if automatic and not issue and (not boxes or output==null): issue = '自动生产需要联通箱子'
+	return {id=id,boxes=boxes,out=output,issue=issue,bag=not automatic and 'input' not in route,
+		powered=id in MACHINES and w.water.powered(k),full=busy(k) and data[k].size()>=CAPACITY,
+		distance=w.player.distance_squared_to(w.pos(k))}
+
+func _stock(w,q,id) -> int:
+	return w.build.stock(w,q.boxes,id)-(0 if q.bag else w.count(id))
 
 func _cost(r,fuel:String) -> Dictionary:
 	if not fuel: return r[2]
@@ -151,68 +207,98 @@ func _cost(r,fuel:String) -> Dictionary:
 	cost[fuel] = cost.get(fuel,0)+FUELS[fuel]
 	return cost
 
-func _quote(w,r,shops,preferred=null,fuel='') -> Dictionary:
+func _quote(w,r,shops,preferred=null,fuel='',amount=1) -> Dictionary:
 	var best = INF
-	var result = {place=null,boxes=[],powered=false,time=r[4],cost=r[2],issue='请靠近'+r[3]}
+	var result = {place=null,boxes=[],bag=true,out=null,powered=false,time=r[4],cost=r[2],issue='请靠近'+r[3]}
 	if not r[3]:
-		result.issue = _missing(w,r[2],result.boxes)
+		result.issue = _missing(w,result,amount)
 		return result
 	for k in shops:
 		var shop = shops[k]
 		if not _matches(shop.id,r[3]) or (preferred!=null and k!=preferred): continue
 		var burn = ''
-		if r[3] in HEAT: burn = fuel if fuel in FUELS else _fuel(w,r,shop.boxes)
-		var cost = _cost(r,burn)
-		var issue = ''
-		if shop.full: issue = '此处排程已满'
-		elif r[3] in HEAT and not burn: issue = '缺燃料'
-		else: issue = _missing(w,cost,shop.boxes)
-		var score = shop.distance+(100 if shop.full else (10 if issue else 0))
+		if r[3] in HEAT:
+			for id in FUELS:
+				if fuel and id!=fuel: continue
+				if _stock(w,shop,id)>=(FUELS[id]+r[2].get(id,0))*amount:
+					burn = id
+					break
+		var q = {place=k,boxes=shop.boxes,bag=shop.bag,out=shop.out,powered=shop.powered,time=r[4]*.5 if shop.powered else r[4],cost=_cost(r,burn),issue=shop.issue}
+		if not q.issue:
+			if amount>CAPACITY or (busy(k) and data[k].size()+amount>CAPACITY): q.issue = '此处排程已满'
+			elif r[3] in HEAT and not burn: q.issue = '缺燃料'
+			else: q.issue = _missing(w,q,amount)
+		var score = shop.distance+(100 if shop.full else (10 if q.issue else 0))
 		if score>=best: continue
 		best = score
-		result = {place=k,boxes=shop.boxes,powered=shop.powered,time=r[4]*.5 if shop.powered else r[4],cost=cost,issue=issue}
+		result = q
 	return result
 
-# _quote 已核对整份开销（含同种原料和燃料），之后一次扣除，先近箱后背包。
-func _consume(w,boxes,cost):
-	for id in cost:
-		var left = cost[id]
-		for p in boxes:
-			var box = w.build.data.boxes[p]
-			if id not in box: continue
-			var n = mini(left,box[id])
-			box[id] -= n
-			if not box[id]: box.erase(id)
+func _consume(w,q,r):
+	var rice = '稻米' if r[0]=='大米' and r[3]=='料理台' else RICE.get(r[0])
+	var bins = [0,0,0] if rice!=null else null
+	for id in q.cost:
+		var left = q.cost[id]
+		for p in q.boxes:
+			var n = mini(left,w.build.store_map(p)[p].get(id,0))
+			if not n: continue
+			var taken = w.build.box_take(p,id,n)
+			if id==rice:
+				for i in 3: bins[i] += taken[i]
 			left -= n
 			if not left: break
-		if left: w.take(id,left)
+		if left:
+			if id==rice:
+				var taken = w.flora.grades(w,id,left)
+				for i in 3: bins[i] += taken[i]
+			w.take(id,left)
+	if bins==null: return null
+	# 混合品质按原料占比分配；奇数件余量归低档。
+	var ratio = float(r[1])/q.cost[rice]
+	var top = floori(bins[2]*ratio)
+	var good = floori((bins[1]+bins[2])*ratio)-top
+	return [r[1]-good-top,good,top]
 
-func craft(w,r:Array,preferred=null,fuel:String='') -> String:
+func craft(w,r:Array,preferred=null,fuel:String='',amount:int=1) -> String:
+	if amount<1: return '批次须为正数'
 	if r[3] in HEAT and fuel and fuel not in FUELS: return '燃料不适用'
-	var q = _quote(w,r,_workshops(w) if r[3] else {},preferred,fuel)
+	var q = _quote(w,r,_workshops(w) if r[3] else {},preferred,fuel,amount)
 	if q.issue: return q.issue
-	var k = q.place
-	_consume(w,q.boxes,q.cost)
-	# Keep queued goods as plain dictionaries in the save, independent of the catalog.
+	var label = '%s × %d' % [r[0],r[1]*amount]
+	if q.place==null and r[0] not in RICE:
+		for id in q.cost: w.take(id,q.cost[id]*amount)
+		if r[4]: w.advance(r[4]*amount)
+		w.give(r[0],r[1]*amount)
+		var extras = BONUS.get(r[3]+r[0])
+		if extras:
+			for id in extras: w.give(id,extras[id]*amount)
+		return '制成 '+label
+	for i in amount: _make(w,r,q,w.minutes)
+	if q.place==null or not r[4]:
+		if r[4]: w.advance(r[4]*amount)
+		return '制成 '+label
+	return '已安排 '+label+' · 约 %d 分钟后送至%s' % [ceili(data[q.place].back().end-w.minutes),_destination(w,q.out)]
+
+func _make(w,r,q,now):
+	var grades = _consume(w,q,r)
 	var goods = {}
 	var key = r[3]+r[0]
 	if key in BONUS: goods.merge(BONUS[key])
 	goods[r[0]] = r[1]
-	var label = '%s × %d' % [r[0],r[1]]
-	if k == null or not r[4]:
-		if r[4]: w.advance(r[4])
-		for id in goods: w.give(id,goods[id])
-		return '制成 '+label
+	var job = {product=r[0],goods=goods,station=r[3]}
+	if grades!=null: job.grades = grades
+	if q.out!=null: job.box = q.out
+	var k = q.place
+	if k==null or not r[4]:
+		_deliver(w,job)
+		return
 	if not busy(k):
 		data[k] = []
-		w.dirty(k)
+		w.dirty(k if k.y<2 else null)
 	var queue = data[k]
-	var finish = (w.minutes if queue.is_empty() else queue.back().end)+q.time
-	var job = {end=finish,product=r[0],goods=goods,station=r[3]}
-	if q.boxes: job.box = q.boxes[0]
+	job.end = (now if not queue else queue.back().end)+q.time
 	if r[3] in MACHINES: job.powered = q.powered
 	queue.append(job)
-	return '已安排 '+label+' · 约 %d 分钟后送至%s' % [ceili(finish-w.minutes),_destination(w,job.get('box'))]
 
 func eat(w,id:String) -> String:
 	if not FOOD.has(id) or not w.take(id): return '没有这份食物'
@@ -248,16 +334,54 @@ func _known(w,r) -> bool:
 		if w.known.has(id): return true
 	return false
 
-func _missing(w,cost,boxes) -> String:
+func _missing(w,q,amount) -> String:
 	var parts = PackedStringArray()
-	for id in cost:
-		var need = cost[id]-w.build.stock(w,boxes,id)
+	for id in q.cost:
+		var need = q.cost[id]*amount-_stock(w,q,id)
 		if need>0: parts.append('%s×%d'%[id,need])
 	return '缺 '+'、'.join(parts) if parts else ''
 
 func _name(id:String) -> String:
 	if id in BENCHES: return 'Lv.%d %s'%[BENCHES.find(id)+1,id]
 	return id if id else '随身'
+
+func logistics(w):
+	depot.menu(w)
+
+func automate(w,k,r,target=0,fuel='') -> String:
+	var site = _places(w).get(k,'')
+	if not r[3] or r[4]<=0 or not _matches(site,r[3]): return '请靠近对应设备'
+	if w.build.site_map(k).get(k)!=site and not w.water.running(k): return '仅自建设备支持自动生产'
+	var shop = _shop(w,k,site,true)
+	if shop.issue: return shop.issue
+	var rules = w.build.data.get_or_add('production',{})
+	rules[k] = {site=site,recipe=r,target=target,fuel=fuel,status='等待空位'}
+	update(w)
+	return r[0]+' · '+('重复生产' if not target else '自动补至 %d 件'%target)+' · '+(rules[k].status if rules[k].status else '已开工')
+
+func _batches(w,r,k,fuel=''):
+	var shops = _workshops(w) if r[3] else {}
+	var q = _quote(w,r,shops,k,fuel)
+	var options = {}
+	if q.issue: options[q.issue] = Callable()
+	else:
+		var limit = CAPACITY-data.get(k,[]).size() if k!=null else 2147483647
+		for id in q.cost: limit = mini(limit,floori(float(_stock(w,q,id))/q.cost[id]))
+		var sizes = range(1,limit+1) if k!=null else [1,2,5,10,20,50,limit]
+		for n in sizes:
+			if n>limit: continue
+			options['%d 批 → %s × %d　·　%s 分钟'%[n,r[0],n*r[1],str(q.time*n)]] = craft.bind(w,r,k,fuel,n)
+	w.menu('批量制作 · '+r[0]+(' · '+fuel if fuel else ''),options,_batches.bind(w,r,k,fuel))
+
+func _automation(w,r,k,fuel=''):
+	var options = {'供料与收货箱':depot.routes.bind(w,k)}
+	if r[3] in HEAT and not fuel:
+		for id in FUELS: options['固定燃料 · '+id] = _automation.bind(w,r,k,id)
+	options['连续生产 · 缺料时等待'] = automate.bind(w,k,r,0,fuel)
+	for n in [1,3,5,10,20]:
+		options['自动补货 · 收货箱少于 %d 件时开工'%(n*r[1])] = automate.bind(w,k,r,n*r[1],fuel)
+	if k in w.build.data.get('production',{}): options['停用自动生产 · 已开工批次继续'] = depot.stop.bind(w,k)
+	w.menu(r[0]+' · 仅用箱内材料 · '+(fuel if fuel else '自动选料'),options,_automation.bind(w,r,k,fuel))
 
 func menu(w):
 	var options = {}
@@ -274,6 +398,7 @@ func menu(w):
 	options['料理与食材'] = _list.bind(w,'料理与食材')
 	options['进食与使用　·　饱食 %d　体力 %d'%[w.food,w.energy]] = _meals.bind(w)
 	options['加工排程　·　%d 处'%data.size()] = _queues.bind(w)
+	options['仓储物流与自动生产'] = logistics.bind(w)
 	w.menu('山中工房　·　携带设施后按 B 摆放',options,menu.bind(w))
 
 func _directory(w):
@@ -309,7 +434,7 @@ func _queues(w):
 	for k in data:
 		for i in data[k].size():
 			var job = data[k][i]
-			var label = '%s %d,%d　%s #%d　%s · 余 %d 分'%['里' if k.y else '表',k.x,k.z,job.station,i+1,job.product,ceili(job.end-w.minutes)]
+			var label = '%s　%s #%d　%s · 余 %d 分'%[depot.location(k),job.station,i+1,job.product,ceili(job.end-w.minutes)]
 			if job.get('powered',false): label += ' 水力'
 			options[label+' → '+_destination(w,job.get('box'))] = _product.bind(w,job.product,null)
 	w.menu('排程　·　离开后照常加工，收货箱拆除则入包',options,_queues.bind(w))
@@ -322,8 +447,9 @@ func station(w,k,id:String):
 	var title = _name(id)
 	if k in shops:
 		if shops[k].powered: title += '　·　水力双速'
-		var boxes = shops[k].boxes
-		if boxes: title += '　·　联通 %d 箱 → %s'%[boxes.size(),_destination(w,boxes[0])]
+		options['指定供料与收货箱 · 自动生产状态'] = depot.routes.bind(w,k)
+		if shops[k].issue: title += ' · '+shops[k].issue
+		elif shops[k].boxes: title += ' · 送往'+_destination(w,shops[k].out)
 		else: title += '　·　三格内放箱可供料收货'
 	else: title += '　·　选配方查看材料来源'
 	for r in recipes:
@@ -383,19 +509,26 @@ func _detail(w,r,k):
 			if q.issue: options[q.issue] = Callable()
 			elif r[3] in HEAT:
 				for fuel in FUELS:
-					if w.build.stock(w,q.boxes,fuel) >= FUELS[fuel]+r[2].get(fuel,0): options['制作　·　燃料 %s ×%d'%[fuel,FUELS[fuel]]] = craft.bind(w,r,place,fuel)
-			else: options['开始制作　·　材料齐'] = craft.bind(w,r,place)
+					if _stock(w,q,fuel) >= FUELS[fuel]+r[2].get(fuel,0):
+						options['制作　·　燃料 %s ×%d'%[fuel,FUELS[fuel]]] = craft.bind(w,r,place,fuel)
+						options['批量制作 · '+fuel] = _batches.bind(w,r,place,fuel)
+			else:
+				options['开始制作　·　材料齐'] = craft.bind(w,r,place)
+				options['批量制作'] = _batches.bind(w,r,place)
+			if place!=null and r[4]>0:
+				options['重复生产与库存补货'] = _automation.bind(w,r,place)
+				options['指定供料与收货箱'] = depot.routes.bind(w,place)
 			if q.issue=='缺燃料': options['树枝×2、木屑×3、木炭、煤炭或原木'] = _product.bind(w,'树枝',null)
-			if q.boxes: options['优先用 %d 箱存料　·　送往%s'%[q.boxes.size(),_destination(w,q.boxes[0])]] = Callable()
+			if q.boxes and q.out!=null: options[('优先用 %d 箱存料'%q.boxes.size() if q.bag else '仅用指定箱')+' · 送往'+_destination(w,q.out)] = depot.routes.bind(w,place)
 		if r[0] in FOOD: options[_nutrition(r[0])] = _meals.bind(w)
 		if r[0] in PLACES and w.count(r[0])>0: options['前往建造 · 安放'+r[0]] = w.build.menu.bind(w)
 		if r[0] in CHARMS: options[EFFECTS[CHARMS[r[0]][0]]+'　%d 分'%CHARMS[r[0]][1]] = _meals.bind(w)
 		for id in BONUS.get(r[3]+r[0],{}): options['副产物 '+id+' ×%d'%BONUS[r[3]+r[0]][id]] = Callable()
 	if r[3] and place == null: options['需靠近 '+_name(r[3])+'　·　查看来源'] = _product.bind(w,r[3],null)
 	for id in r[2]:
-		var n = w.build.stock(w,q.boxes,id)
-		var stock = '　箱内 %d'%[n-w.count(id)] if q.boxes else ''
-		options['%s %s　%d / %d%s　·　查看来源'%['缺' if n<r[2][id] else '有',id,n,r[2][id],stock]] = _product.bind(w,id,null)
+		var n = _stock(w,q,id)
+		var stock = '　箱内 %d'%[n-(w.count(id) if q.bag else 0)] if q.boxes else ''
+		options['%s %s　%d / %d%s　·　来源与取料'%['缺' if n<r[2][id] else '有',id,n,r[2][id],stock]] = depot.material.bind(w,id)
 	w.menu(title,options,_detail.bind(w,r,k))
 
 # Build applies rotation after batching around the cell centre.
@@ -403,7 +536,7 @@ func draw_station(a,k:Vector3i,y:float,id:String):
 	var x = k.x
 	var z = k.z
 	var lit = busy(k)
-	var iron = '48515a'
+	var iron = '@48515a'
 	var wood = '945c39'
 	var edge = 'e2b979'
 	var warm = 'ffab43' if lit else '533e38'
@@ -434,7 +567,7 @@ func draw_station(a,k:Vector3i,y:float,id:String):
 			for h in [.08,.35]: a.box(x,y+h,z,.71,.06,.67,iron)
 			if id == '铁砧':
 				a.box(x,y+.59,z,.32,.3,.31,iron)
-				a.box(x,y+.78,z,.71,.16,.43,'606973')
+				a.box(x,y+.78,z,.71,.16,.43,'@606973')
 				a.box(x+.38,y+.8,z,.15,.09,.22,iron)
 			elif id == '磨坊':
 				for h in [.5,.66]: a.box(x,y+h,z,.76,.145,.72,'85827a')
@@ -468,7 +601,7 @@ func draw_station(a,k:Vector3i,y:float,id:String):
 			match id:
 				'锯木台','切石台':
 					a.box(x,y+.8,z,.06,.29,.47,iron)
-					for j in 5: a.box(x,y+.965,z-.21+j*.1,.065,.06,.05,'c8d0ce')
+					for j in 5: a.box(x,y+.965,z-.21+j*.1,.065,.06,.05,'@c8d0ce')
 					a.box(x-.24,y+.855,z,.27,.19,.74,wood if id=='锯木台' else '686561')
 				'神具制作台':
 					a.box(x,y+.8,z,.91,.1,.73,'b53322')
@@ -480,12 +613,12 @@ func draw_station(a,k:Vector3i,y:float,id:String):
 					a.box(x,y+.82,z,.76,.15,.61,'ded7bc')
 					a.box(x,y+.925,z,.42,.08,.42,warm if id=='燃气灶' else iron)
 					a.box(x,y+1.07,z,.54,.23,.5,iron if id=='燃气灶' else 'f5eed8')
-					a.box(x,y+1.21,z,.58,.07,.54,'939b99')
+					a.box(x,y+1.21,z,.58,.07,.54,'@939b99')
 					a.box(x,y+1.28,z,.16,.08,.08,iron)
 				'料理台','造纸台':
 					a.box(x,y+.79,z,.69,.06,.51,'f9e4bb')
 					if id == '料理台':
-						a.box(x-.06,y+.85,z,.31,.04,.13,'b9cace')
+						a.box(x-.06,y+.85,z,.31,.04,.13,'@b9cace')
 						a.box(x+.19,y+.85,z,.19,.055,.07,wood)
 					else:
 						for d in [-1,1]: a.box(x+.32*d,y+.85,z,.05,.075,.6,wood)

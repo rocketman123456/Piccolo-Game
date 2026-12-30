@@ -1,10 +1,10 @@
-extends RefCounted
+extends 'res://animal_canvas.gd'
 
 const PATH = 'user://animals.json'
 const NAMES = ['猫','狗','兔子','狐狸','猪','羊']
 const COLORS = ['金橘','栗棕','雪白','赤茶','桃粉','奶油','炭黑','雾灰']
-const FUR = ['e8a244','a46040','fff2da','d96132','f59c9c','f3cd94','494052','9294a6']
-const PALETTE = {'coat':FUR,'marking':FUR,'eyes':['483040','408470','4886b1','ce8127']}
+const FUR = ['d99446','a36140','f8e9ce','c75b34','e49b87','e8bf84','52485a','9793a0']
+const PALETTE = {'coat':FUR,'marking':FUR,'eyes':['553442','408470','4886b1','ce8127']}
 const FIELDS = {
 	'coat':COLORS,'marking':COLORS,'pattern':['纯色','白袜','花斑','虎纹','围脖'],
 	'ears':['尖耳','垂耳','长耳','圆耳'],'tail':['细长','蓬松','绒球','卷尾','短尾'],
@@ -16,21 +16,45 @@ const DEFAULTS = [
 	[0,2,1,0,0,1,1,1,2,3], [1,2,2,1,1,0,1,1,1,0], [2,5,0,2,2,0,1,1,1,0],
 	[3,2,1,0,1,3,0,1,2,0], [4,4,0,3,3,0,2,1,1,0], [2,6,0,3,4,0,2,1,0,0]
 ]
-# Standing height including ears, relative to the standard resident.
 const HEIGHT_RATIOS = [.24,.39,.20,.33,.35,.50]
-const WAVE = [0,1,2,1,0,-1,-2,-1]
 const Pixels = preload('res://pixels.gd')
-const INK = Pixels.INK
-const IVORY = Pixels.IVORY
-const PINK = Color('ed8886')
+const EARS = [
+	['     rr','    rl#','   rlc#','  rlap#',' rlapb#','rlcapbs#','cccpbss#','cccsss#','cccss#'],
+	[' rrrr','rllccrr','rlcccss#','rcccsss#','rcccsss#','rcccsss#','rcccsss#','rccsss#','rccsss#',' rcsss#',' rsss#','  ###'],
+	['    rr','   rllr','  rlcac#','  rlaap#',' rlcaap#',' rlcaap#','rlcaapb#','rlcaap#','rccapb#','rccapb#','rccpb#','rccpb#','rccss#','rccss#','cccss#','cccs#'],
+	['  rrrr',' rllccr','rlcaacs#','rcappps#','rcappbs#','rccpbs#',' ccss#']
+]
+const BODIES = [
+	[6,10,12,13,14,14,14,14,13,12,11,9,6],
+	[7,11,13,14,15,15,15,15,15,14,14,13,12,10,7],
+	[3,6,8,10,11,11,12,12,12,12,12,11,11,10,8,5],
+	[7,11,14,15,16,16,16,16,15,14,13,11,8],
+	[6,10,13,14,15,16,16,16,16,16,16,16,15,15,14,13,11,8],
+	[7,11,13,14,15,15,16,16,16,16,16,16,16,15,15,13,11,7]
+]
+const FACES = [
+	[4,7,8,9,9,10,10,10,11,10,11,9,8,6,3],
+	[4,6,8,9,9,10,10,10,10,10,9,9,8,7,6,4],
+	[3,5,7,8,8,9,9,9,10,10,10,10,9,8,6,4],
+	[3,5,7,8,9,9,10,11,12,11,12,10,8,6,4,2],
+	[4,6,8,9,10,10,11,11,11,11,11,10,10,9,7,5],
+	[4,6,7,8,8,9,9,9,9,9,8,8,7,7,6,4]
+]
+const PROFILES = [
+	[3,5,6,7,8,8,8,8,9,11,11,10,8,6,4],
+	[4,6,7,8,8,8,8,8,9,13,14,14,13,11,8,5],
+	[3,5,7,8,8,9,9,9,9,10,11,11,10,8,6,4],
+	[3,5,6,7,7,8,8,8,9,11,14,15,13,9,6,3],
+	[4,6,7,8,9,9,10,10,11,12,12,11,10,9,7,5],
+	[4,6,7,7,8,8,8,8,9,10,11,11,10,9,7,4]
+]
 var look: Dictionary
 var species: int
 var coat: Color
 var mark: Color
 var eye: Color
-var image: Image
-var frames = {}
 var resting_height: int
+var kind: String
 
 static func preset(id: int) -> Dictionary:
 	var result = {}
@@ -41,6 +65,7 @@ static func preset(id: int) -> Dictionary:
 func _init(recipe: Dictionary):
 	look = recipe
 	species = look.species
+	kind = look.get('kind',NAMES[species])
 	coat = Color(FUR[look.coat])
 	mark = Color(FUR[look.marking])
 	eye = Color(PALETTE.eyes[look.eyes])
@@ -56,276 +81,209 @@ func interval(action: String) -> float:
 	var seconds = .24 if not action else (.12 if action == 'walk' else .075)
 	return seconds*[1.25,1.0,.8][look.tempo]
 
-func oval(x: int,y: int,w: int,h: int,c: Color):
-	for dy in range(-h,h+1):
-		var dx = roundi(w*sqrt(1.0-float(dy*dy)/((h+.3)*(h+.3))))
-		image.fill_rect(Rect2i(x-dx,y+dy,dx*2+1,1),c)
+func _ear(x: int,y: int,d: int,c: Color,twitch: int):
+	var style = look.ears
+	if style == 1: c = shade(c)
+	var anchor = [7,0,14,5][style]
+	stamp(x-d*(1 if style==1 else 3),y-anchor+twitch,EARS[style],c,Color('f2b099'),d)
 
-func fur(x: int,y: int,w: int,h: int,c: Color):
-	oval(x,y,w+1,h+1,INK)
-	oval(x,y,w,h,c.lerp(INK,.42))
-	oval(x,y-1,w-1,h-1,c)
-	if w >= 4 and h >= 3:
-		var light = c.lerp(IVORY,.42)
-		image.fill_rect(Rect2i(x-w/2,y-h+1,w/2+1,1),light)
-		image.fill_rect(Rect2i(x-w/2-1,y-h+2,2,1),light)
-		image.fill_rect(Rect2i(x+2,y-h+2,2,1),light)
-
-# Stepped shoulders and haunches, with a straight back between them.
-func torso(x: int,y: int,w: int,h: int):
-	var shade = coat.lerp(INK,.42)
-	var light = coat.lerp(IVORY,.32)
-	var wool = species == 5
-	if wool: w += 2
-	for dy in range(-h-1,h+2):
-		var edge = h+1-absi(dy)
-		var inset = maxi(0,5-edge)+maxi(0,2-edge)+int(dy > 0 and edge < 4)
-		var half = w+1-inset
-		image.fill_rect(Rect2i(x-half,y+dy,2*half+1,1),INK)
-		if edge == 0: continue
-		var inner = half-1-int(edge == 1)
-		image.fill_rect(Rect2i(x-inner,y+dy,2*inner+1,1),shade)
-		if dy < h-1:
-			image.fill_rect(Rect2i(x-inner,y+dy,2*inner-1,1),coat)
-		if dy >= h-3 and not wool:
-			var belly = mark if look.pattern == 1 else light
-			var span = mini(inner-1,w-6+(dy-h+3)*2)
-			image.fill_rect(Rect2i(x-span,y+dy,2*span+1,1),belly if dy < h else belly.lerp(INK,.3))
-	image.fill_rect(Rect2i(x-w+4,y-h+1,w-3,1),light)
-	image.fill_rect(Rect2i(x-w+2,y-h+2,3,1),light)
-	if wool:
-		for offset in range(-w+4,w-2,6):
-			var cx = x+offset
-			image.fill_rect(Rect2i(cx-1,y-h-2,3,1),INK)
-			image.fill_rect(Rect2i(cx-1,y-h-1,3,1),coat)
-			image.fill_rect(Rect2i(cx-1,y+1,3,1),shade)
-			image.set_pixel(cx-2,y,shade)
-			image.set_pixel(cx+2,y,shade)
-			image.fill_rect(Rect2i(cx-1,y+h+1,3,1),shade)
-			image.fill_rect(Rect2i(cx-1,y+h+2,3,1),INK)
-
-# Inner edge to outer edge, mirrored at the two temples.
-const POINT = ['     ##','    #L#','   #LC#','  #LCP#',' #LCpP#','#LCppPS#','#CpppPS#','#CSpPSS#','#CCSSS#']
-const FLOP = [' ###',' #LL##','#LCCCS#','#LCCCSS#','#CCCSSS#','#CCSSSS#','#CCSSSS#','#CSSSSS#','#CSSSSS#','#CSSSSS#','#CSSSSS#',' #SSSS#',' #SSS#','  ###']
-
-func ear(x: int,y: int,d: int,base: Color):
-	match look.ears:
-		0,1:
-			var pointed = look.ears == 0
-			var rows = POINT if pointed else FLOP
-			var dye = base if pointed else base.lerp(INK,.28)
-			var colors = {'#':INK,'C':dye,'L':dye.lerp(IVORY,.32),'S':dye.lerp(INK,.42),'P':PINK,'p':PINK.lerp(INK,.32)}
-			for i in rows.size():
-				var row: String = rows[i]
-				for j in row.length():
-					if row[j] != ' ':
-						image.set_pixel(x+d*(j-(3 if pointed else 1)),y+i-(9 if pointed else 3),colors[row[j]])
-		2:
-			fur(x,y-6,3,9,base)
-			oval(x,y-6,1,6,PINK)
-		3:
-			fur(x,y-1,4,4,base)
-			oval(x,y-1,2,2,PINK)
-
-func tail(x: int,y: int,swing: int):
-	if look.tail >= 2: y += swing/2
-	match look.tail:
-		0,1:
-			var r = 1 if look.tail == 0 else 4
-			for i in 10:
-				var cy = y-i*i/9+swing*i/9
-				oval(x-i,cy,r+1,r+1,INK)
-			for i in 10:
-				var dye = coat if i<7 else mark
-				var cy = y-i*i/9+swing*i/9
-				oval(x-i,cy,r,r,dye.lerp(INK,.42))
-				oval(x-i,cy-1,r,r-1,dye)
-				if i in [3,4,7]: image.set_pixel(x-i,cy-r,dye.lerp(IVORY,.45))
-		2: fur(x-2,y,4,4,mark)
-		3:
-			fur(x-3,y-2,4,4,coat)
-			oval(x-3,y-2,2,2,INK)
-			oval(x-2,y-2,1,1,coat)
-		4: fur(x-2,y,2,3,coat)
-
-# Half-widths from crown to chin. Keep the cheeks low and the fox's ruff flared.
-const FACES = [
-	[4,7,8,9,9,10,10,10,11,10,11,10,9,8,6,4],
-	[4,6,8,9,9,10,10,10,10,10,10,9,9,8,6,4],
-	[4,6,7,8,9,9,9,10,10,10,10,10,9,8,7,5],
-	[3,5,7,8,9,9,10,11,12,11,12,10,8,6,4,2],
-	[4,6,8,9,10,10,11,11,11,11,11,10,10,9,7,5],
-	[4,6,7,8,8,9,9,9,9,9,8,8,7,7,6,4]
-]
-
-func _eye(x: int,y: int,d: int,blink: bool,base: Color):
-	var blush = base.lerp(PINK,.76)
-	image.fill_rect(Rect2i(x-1+d,y+3,3,1),blush)
-	if blink:
-		image.fill_rect(Rect2i(x-1,y,3,1),INK)
-		image.set_pixel(x+d*2,y-1,INK)
+func _tail(x: int,y: int,wag: int):
+	if kind == '松鼠':
+		form(x-4,y-19+wag,[3,6,7,8,8,8,8,7,6,5,4,4,4,4,4,4,4,3,3,2],coat,[3,6,7,8,8,8,7,5,3,0,0,1,2,3,4,5,6,7,7,6])
+		stamp(x-9,y-16+wag,['  lllll',' llccccs',' lccrsss',' ccrs',' ccrsccl','  cssccll','   sss'],coat,mark)
 		return
-	if base.get_luminance() < .36: oval(x,y,2,2,base.lerp(IVORY,.5))
-	image.fill_rect(Rect2i(x-1,y-2,3,4),INK)
-	image.set_pixel(x,y+2,INK)
-	image.set_pixel(x+d*2,y-2,INK if species == 3 else base.lerp(INK,.35))
-	image.set_pixel(x,y,eye)
-	image.set_pixel(x-d,y+1,eye)
-	image.set_pixel(x,y+1,eye.lerp(IVORY,.48))
-	image.set_pixel(x-1,y-1,Color.WHITE)
+	match look.tail:
+		0:
+			for pass_id in 2:
+				for i in 17:
+					var cx = x-mini(i,8)+maxi(0,i-13)+wag*i/14
+					var cy = y-maxi(0,i-4)-mini(i,4)/2
+					var dye = mark if i>=14 else (shade(coat) if i in [7,8,11] else coat)
+					if pass_id: bar(cx-1,cy-1,3,dye,3)
+					else: bar(cx-2,cy-2,5,edge(coat),5)
+		1:
+			# A broad plume with a broken, pale brush tip.
+			var tip = mark if kind != '狸猫' else INK
+			for pass_id in 2:
+				for i in 14:
+					var cy = y-i*i/19+wag*i/12
+					var radius = [2,2,3,3,4,4,5,5,5,4,4,3,2,1][i]
+					if not pass_id: bar(x-i-1,cy-radius-1,3,edge(coat),radius*2+3)
+					else:
+						var dye = tip if i>=9 else coat
+						bar(x-i,cy-radius,1,shade(dye),radius*2+1)
+						bar(x-i,cy-radius,1,dye,radius+2)
+						bar(x-i,cy-radius,1,light(dye),1+int(i==8))
+		2: form(x-2,y-5+wag/2,[1,3,4,4,5,4,4,3,1],mark)
+		3: stamp(x-8,y-6+wag/2,['  rrrr',' rlccc#','rlcrrcs#','rc# ls#s#','rc# ss#ss',' rs###  s','  rrr'],coat,mark)
+		4: form(x-1,y-2+wag/2,[1,2,3,3,2,1],coat)
 
-func head(x: int,y: int,side: bool,back: bool,blink: bool,twitch: int):
-	var base = mark if species == 5 else coat
-	var light = base.lerp(IVORY,.46)
-	var shade = base.lerp(INK,.31)
-	var cream = mark if look.pattern in [1,2,4] else base.lerp(IVORY,.58)
-	var spread = 6+look.build+twitch
-	var top = y-5+absi(twitch)
-	ear(x+(3 if side else spread),top,1,base)
-	if not side: ear(x-spread,top,-1,base)
-	for i in FACES[species].size():
-		var row = y-8+i
-		var radius = FACES[species][i]+look.build-1
-		var left = x-radius
-		var right = x+(mini(radius,9) if side else radius)
-		image.fill_rect(Rect2i(left-1,row,right-left+3,1),INK)
-		image.fill_rect(Rect2i(left,row,right-left+1,1),shade)
-		if i < 15: image.fill_rect(Rect2i(left,row,right-left,1),light if i < 2 else base)
-		if i in [2,3,4]: image.fill_rect(Rect2i(left+1,row,3,1),light)
-		if not back and species in [0,3] and i >= 9 and i < 15:
-			var inset = maxi(0,12-i)
-			image.fill_rect(Rect2i(left+1,row,right-left-1,1),cream)
-			if inset: image.fill_rect(Rect2i(x+int(side)*5-inset,row,2*inset+1,1),base)
-	image.fill_rect(Rect2i(x-4,y-9,9,1),INK)
-	image.fill_rect(Rect2i(x-5,y+8,11,1),INK)
-	if look.pattern == 2:
-		oval(x-4,y-3,4,4,mark)
-		oval(x-5,y,3,3,mark)
-	if look.pattern == 3 or (species == 0 and look.pattern == 1):
-		var stripe = mark if look.pattern == 3 else base.lerp(Color('9e432b'),.50)
-		for i in [-3,0,3]: oval(x+i,y-6,1,2 if i == 0 else 1,stripe)
-	if side: ear(x-5,top,-1,base)
-	elif look.ears == 1:
-		for d in [-1,1]: ear(x+d*(spread+1),top,d,base)
-	if species == 5:
-		for i in [-6,0,6]: fur(x+i,y-6,4,3,coat)
-		fur(x-1,y-8,4,3,coat)
-	elif species in [1,3]:
-		for d in [-1,1]: oval(x+5*d,y-4,1,0,cream)
-	elif species == 2:
-		oval(x,y-5,2,1,light)
-	if back: return
-	var nose = x+(8 if side else 0)
-	if species == 4:
-		fur(nose,y+3,4,3,PINK)
-		for i in [-2,2]: oval(nose+i,y+3,0,1,Color('933f51'))
-	else:
-		var length = [2,4,2,5,0,3][species]
-		if side:
-			oval(nose,y+3,length+1,3,INK)
-			oval(nose,y+3,length,2,cream)
-			nose += length
-		else:
-			for d in [-1,1]: oval(x+2*d,y+3,2,2,cream)
-		var tip = Color('bb5862') if species in [0,2] else INK
-		image.fill_rect(Rect2i(nose-1,y+2,3,1),tip)
-		image.set_pixel(nose,y+3,tip)
-		for d in [-1,1]:
-			if side and d > 0: continue
-			image.set_pixel(nose+d,y+4,INK)
-			image.set_pixel(nose+2*d,y+3,INK)
-			if species == 0:
-				for i in [2,4]:
-					var whisker = x+d*(6 if side else 10)
-					image.fill_rect(Rect2i(whisker-2,y+i,5,1),shade.lerp(INK,.42))
-		if species == 1 and not side:
-			oval(x,y+5,1,1,Color('9e4354'))
-			image.set_pixel(x,y+5,PINK)
-	for d in [-1,1]:
-		if side and d < 0: continue
-		var gap = 6 if species == 4 else 5
-		_eye(x+d*gap,y,d,blink,base)
-
-func frame(direction: int,step: int,action: String) -> Texture2D:
-	var key = Vector3i(direction,step,0 if not action else (1 if action == 'walk' else 2))
-	if frames.has(key): return frames[key]
-	image = Image.create(64,48,false,Image.FORMAT_RGBA8)
-	var side = direction == 2
-	var back = direction == 1
-	var swing = WAVE[step]
-	var speed = key.z
-	var lift = absi(swing)*speed/2
-	var hop = 0
-	if species == 2 and speed:
-		hop = maxi(0,swing)*speed
-		lift = hop
-	var y = 34-lift
-	var w = (12 if side else 8)+look.build
-	var h = 6+look.build
-	var x = 30 if side else 32
-	var hx = x+11 if side else x
-	var hy = y-8-int(step in [2,3])
-	var twitch = 0
-	var wag = swing
-	match species:
-		0: # Cat: follow the tail with a glance.
-			if not speed: hx += swing
-		1: # Dog: faster wag and bouncing ears.
-			wag = WAVE[(2*step)%8]*2
-			twitch = lift if speed else absi(swing)/2
-		2:
-			twitch = hop/2 if speed else maxi(0,swing)
-		3: # Fox: prick up the ears and scan ahead.
-			if not speed:
-				hy -= maxi(0,swing)
-				twitch = mini(0,swing)
-		4: # Pig: nose along the ground.
-			hy += 2 + absi(swing)*(1 if speed else 3)
-			hx += swing/2
-		5: # Sheep: graze, then lift the head.
-			if not speed:
-				hy += [0,3,7,10,10,9,6,2][step]
-				hx += swing/2
-	if not back: tail(x-w+2,y,wag)
-	if back: head(hx,hy,side,true,false,twitch)
-	for i in 4:
-		var d = 1 if i%2 else -1
-		var paired = speed == 2 or species == 2
-		var opposite = i%2 == 0 if paired else i in [1,2]
-		var phase = (step+(4 if opposite else 0))%8
-		var px = x+d*(w-5 if side else (4 if i<2 else 6))
-		if side: px += WAVE[phase]*speed + (2 if i<2 else -1)
-		var py = 45-int(i<2)*2-maxi(0,WAVE[(phase+2)%8])*speed-lift/2
-		if species == 2: py = 45-int(i<2)*2-hop*2
-		var leg = mark if species == 5 else coat
-		if i<2: leg = leg.lerp(INK,.42)
-		image.fill_rect(Rect2i(px-2,y,5,py-y+1),INK)
-		image.fill_rect(Rect2i(px-1,y,3,py-y),leg)
-		oval(px,py,2,1,INK)
-		var paw = mark if look.pattern == 1 else leg
-		if species in [4,5]: paw = leg.lerp(INK,.65)
-		oval(px,py-1,1,1,paw)
-		image.fill_rect(Rect2i(px-1,py-1,2,1),paw.lerp(IVORY,.32))
-	torso(x,y,w,h)
+func _body(x: int,y: int,side: bool):
+	var width = look.build-1 if side else look.build-[6,7,4,8,7,6][species]
+	var rows = BODIES[species]
+	var top = y-rows.size()/2
+	if side and species==2:
+		form(x-2,top,rows,coat,[2,4,5,6,7,8,9,10,11,12,12,11,11,10,8,5],width)
+	elif side and species==3:
+		form(x,top,rows,coat,[7,11,14,16,16,16,16,15,15,14,12,10,7],width)
+	else: form(x,top,rows,coat,[],width)
+	var flank = x-(6 if side else 3)
+	var stripe = shade(coat) if look.pattern != 3 else mark
 	match look.pattern:
 		1:
-			if side and species == 0:
-				for i in [-6,-2,2]: oval(x+i,y-h+2,1,2,coat.lerp(INK,.28))
-		2: oval(x-4,y-2,4,4,mark)
+			bar(x-5,top+rows.size()-4,11,mark,2)
+			if species == 0:
+				for i in [-4,0,4]: stamp(x+i,top+1,['aaa','aab',' ab',' a'],coat,stripe)
+		2: stamp(flank-3,top+2,['  aaaa',' aaaaaa','aaaaaaa','aaaaaaa','aaaaab',' aabb','  bb'],coat,mark)
 		3:
-			for i in [-5,0,5]: oval(x+i,y-3,1,3,mark)
-		4: oval(hx,y,6,6,mark)
-	if look.accessory:
-		var dye = Color('3879ac') if look.accessory == 2 else Color('c73339')
-		oval(hx,y+1,8,3,INK)
-		oval(hx,y+1,7,2,dye.lerp(INK,.42))
-		oval(hx,y+1,6,1,dye)
-		image.fill_rect(Rect2i(hx-4,y+1,3,1),dye.lerp(IVORY,.4))
-		if look.accessory == 2: oval(hx,y+3,3,3,dye)
-		if look.accessory == 3: fur(hx,y+4,2,2,Color('ffc957'))
-	if back: tail(x+4,y+1,wag)
-	else: head(hx,hy,side,false,not speed and step == 6,twitch)
+			for i in [-5,0,5]: stamp(x+i-1,top+2,['aaa','aaa',' aa',' aa','  b','  b'],coat,stripe)
+		4: stamp(x+(5 if side else -4),top+3,['aaaaaa','aaaaaaa','aaaaaaa','baaaaaa',' baaaab','  baab','   bb'],coat,mark)
+	match kind:
+		'羊':
+			var span = 11 if side else 6
+			for i in range(-span,span+1,6):
+				stamp(x+i-2,top-2+int(absi(i)>7),[' rrrr','rllllr','llcccc','cccssc','ccsccc'],coat,mark)
+				stamp(x+i-2,top+13,['lcccs','cccss','cssss','ssssr','rssr',' ##'],coat,mark)
+			for i in [-4,2]: stamp(x+i,top+7,['lccc','cccs','css'],coat,mark)
+		'野猪':
+			for i in range(-5,7,3): stamp(x+i,top-3+absi(i)/3,['#','rs#','rsc#','sscc','sccc'],coat,mark)
+			for i in [-5,0,5]: stroke(x+i,top+6,x+i-2,top+10,shade(coat),2)
+		'松鼠':
+			for i in [0,3]: stroke(flank-1,top+4+i,flank+7,top+3+i,edge(coat),2)
+		'狸猫': stamp(flank-1,top+6,['ssscsss',' ssscs','  s s'],coat,mark)
+
+func _head(x: int,y: int,side: bool,back: bool,blink: bool,twitch: int):
+	var c = mark if species == 5 else coat
+	var cream = mark if look.pattern in [1,2,4] else light(c)
+	var spread = 6+look.build
+	var top = y-8
+	var grow = look.build-1
+	var ear_y = top+(6 if kind == '猴子' else 2)
+	if look.ears==2: ear_y = maxi(15+absi(twitch),ear_y)
+	_ear(x+(3 if side else spread),ear_y,1,c,twitch)
+	if not side: _ear(x-spread,ear_y,-1,c,0)
+	form(x,top,FACES[species],c,PROFILES[species] if side and not back else [],grow)
+	if look.pattern == 2:
+		stamp(x-6,top+1,['  aaaaa',' aaaaaaa','aaaaaaaa','aaaaaaa','aaaaaa','baaaa',' bbb'],c,mark)
+	if look.pattern == 3 or (species == 0 and look.pattern == 1):
+		stamp(x-4,top+1,['aa aaa aa','aa aaa aa',' a  a  a','    b'],c,mark if look.pattern == 3 else shade(c))
+	if side: _ear(x-5,ear_y,-1,c,-twitch)
+	elif look.ears == 1 and not back:
+		for d in [-1,1]: _ear(x+d*(spread+1),ear_y,d,c,twitch)
+	if species == 5:
+		stamp(x-9,top-3,['       rrrr','  rrrrlllllrrr',' rlllllllcllllr','rllccclccccccllr','rlcccssccsccccccr','rcccsscccsscccccr','rsssscccssscccssr',' rssrssssrrsssr','  rr rrrr  rrr'],coat,mark)
+	if back: return
+	var nose = x+([10,13,10,14,11,10][species] if side else 0)
+	if kind == '猴子':
+		var face = Color('dd9173')
+		stamp(x-7+int(side)*2,y-5,['  aaaa   aaaa',' aaaaaaaaaaaaa','aaaaaaaaaaaaaaa','aaaaaaaaaaaaaaa','aaaaaaaaaaaaaaa','aaaaaaaaaaaaaaa','aaaaaaaaaaaaaaa',' aaaaaaaaaaaaa','   aaaaaaaaa','    bbbbbbb'],c,face)
+	elif species in [0,3] or kind == '狸猫':
+		for d in [-1,1]:
+			if side and d == 1: continue
+			stamp(x+d*8,y,['a','aaa','aaaaa','aaaaaaa','aaaaaaaa',' bbbbaaa'],c,cream if kind != '狸猫' else IVORY,-d)
+	if species == 4:
+		stamp(nose-5,y,['  rrrrrrr',' rllllllcr','rlcccccccs#','rcc##cc##s#','rcc##cc##s#',' rcccssss#','  #######'],Color('df806f') if kind=='猪' else Color('966051'),mark)
+		if kind == '野猪':
+			for d in [-1,1]:
+				if side and d == 1: continue
+				stamp(nose+d*4,y+1,['   #','  rw#',' rww#','rww#',' sw#',' ##'],IVORY,mark,d)
+	else:
+		if side:
+			stamp(nose-6,y+1,['aaaaaa','aaaaa##','aaaa###','baaa##',' bbb'],c,cream)
+		else:
+			stamp(x-4,y+1,['  aaaaa',' aaa#aaa','aaaaaaaaa','baa# #aab',' bb   bb'],c,cream)
+		var tip = Color('ac5356') if species in [0,2] else INK
+		bar(nose-1,y+2,3,tip)
+		bar(nose,y+3,1,tip)
+		if kind == '狗' and not blink: stamp(nose-1,y+4,['#pp#',' pp#',' bb'],c,mark)
+		if species == 0:
+			for d in [-1,1]:
+				if side and d > 0: continue
+				stroke(x+7*d,y+2,x+13*d,y+1,edge(c))
+				stroke(x+8*d,y+3,x+12*d,y+4,edge(c))
+	for d in [-1,1]:
+		if side and d < 0: continue
+		var ex = x+d*(6 if species==4 else (4 if side else 5))
+		if kind == '狸猫': stamp(ex-3*d,y-3,['    aaa','  aaaaa','aaaaaaa','aaaaaaa','aaaaaab','baaaab',' bbb'],c,INK,d)
+		if kind in ['狗','狸猫','狐狸','松鼠']: bar(ex-1,y-4,3,IVORY)
+		if c.get_luminance() < .28 or kind == '狸猫': bar(ex-2,y-2,5,light(c),4)
+		eye_at(ex,y,blink,eye,d)
+		if species == 3: bar(ex+d*2,y-2,1,INK)
+		if species in [2,4]: bar(ex-1+d,y+3,3,ROSE)
+
+func _collar(x: int,y: int,back: bool):
+	var dye = Color('3d7692') if look.accessory == 2 else Color('b94136')
+	stamp(x-7,y-1,['rllccccccccccsr','rcllllcccccccss',' rcssssssssssr','  rrrrrrrrrrr'],dye,mark)
+	if look.accessory == 2: stamp(x-4,y+1,['llccccccs',' lccccss','  cccss','   css','    s'],dye,mark)
+	elif look.accessory == 3 and not back: stamp(x-2,y+2,[' ### ','#lwc#','#ccc#','#s#s#',' ###'],Color('eeb24b'),mark)
+
+func frame(direction: int,step: int,action: String) -> Texture2D:
+	var mode = ['', 'walk','run','sleep','eat'].find(action)
+	var key = Vector3i(direction,step,mode)
+	if frames.has(key): return frames[key]
+	begin()
+	var side = direction == 2
+	var back = direction == 1
+	var speed = mode if mode in [1,2] else 0
+	var sleeping = mode == 3
+	var swing = WAVE[step]
+	var hop = maxi(0,swing)*speed if species == 2 or kind == '松鼠' else 0
+	var lift = hop if hop else absi(swing)*speed/2
+	var x = 30 if side else 32
+	var y = [34,32,35,32,35,33][species]-lift
+	if sleeping: y = 45-BODIES[species].size()/2-int(step in [2,3])
+	var hx = x+([11,12,8,13,12,12][species] if side else 0)
+	var hy = y-[8,9,9,8,5,9][species]-int(step in [2,3])
+	var wag = WAVE[step*2%8]*2 if kind == '狗' else swing
+	var twitch = int(step in [2,6])*(2 if look.ears==1 else 1)
+	if kind=='猴子':
+		hx -= 5*int(side)
+		hy -= 4
+	if kind=='松鼠':
+		hx -= 4*int(side)
+		hy -= 2
+	if sleeping:
+		hy = mini(y-1,37)
+		wag = 0
+		twitch = 0
+	elif mode == 4: hy = 35+swing
+	elif not speed:
+		match kind:
+			'猫','猴子': hx += swing
+			'狐狸','松鼠': hy -= maxi(0,swing)
+			'猪','野猪': hy += absi(swing)*3
+			'羊': hy += [0,3,7,10,10,9,6,2][step]
+	if back: _head(hx,hy,side,true,false,twitch)
+	else: _tail(x-(12 if side else 7),y,wag)
+	if not sleeping:
+		for i in 4:
+			var far = i<2
+			var d = 1 if i%2 else -1
+			var paired = speed==2 or species==2
+			var phase = (step+4*int(d<0 if paired else i in [1,2]))%8
+			var hip = x+d*(([8,9,6,10,10,10][species] if side else 6)-int(far))
+			var px = hip+(WAVE[phase]*speed+int(far)*2 if side else 0)
+			var sole = 46-int(far)*2-maxi(0,WAVE[(phase+2)%8])*speed
+			if species==2: sole = 46-int(far)*2-hop*2
+			var leg = mark if species==5 else coat
+			var paw = mark if look.pattern==1 else leg
+			if species in [4,5] or kind in ['狐狸','狸猫']: paw = edge(leg)
+			if look.pattern==1 and not far: leg = mark
+			limb(hip,y+2,px,sole,-d*2 if side else 0,leg,paw,far,species in [4,5],side)
+	_body(x,y,side)
+	if side and kind in ['兔子','松鼠','猴子']:
+		form(x-6,y-3,[2,4,5,5,6,6,6,5,4,3],coat)
+	if kind in ['猴子','松鼠'] and not back:
+		var chest = x+int(side)*5
+		form(chest,y-8,[2,4,5,5,6,6,6,6,6,6,5,4,3,2],light(coat))
+		if side and kind=='猴子': limb(x+6,y-4,x+9+swing,45 if not sleeping else 43,-2,coat,ROSE,false,false,true)
+		else:
+			for d in [-1,1]:
+				stroke(chest+d*6,y-3,chest+d*3,y+1+swing/2,edge(coat),4)
+				stroke(chest+d*6,y-3,chest+d*3,y+1+swing/2,coat,2)
+				bar(chest+d*3-1,y+1+swing/2,3,ROSE if kind=='猴子' else mark,2)
+	if look.accessory: _collar(hx,y-5 if back else y,back)
+	if back: _tail(x+5,y+2,wag)
+	else: _head(hx,hy,side,false,sleeping or (not speed and step==6),twitch)
 	if key == Vector3i.ZERO: resting_height = image.get_used_rect().size.y
-	frames[key] = ImageTexture.create_from_image(image)
-	image = null
-	return frames[key]
+	return finish(key)

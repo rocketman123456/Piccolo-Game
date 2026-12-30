@@ -36,12 +36,12 @@ const LOCAL_SIGHTS = {
 	'刨冰摊':Vector2(42.5,28.33), '水气球摊':Vector2(47,28.33),
 	'夏祭太鼓':Vector2(50.5,29)}
 const NOTES = {
-	'团地篮球场':'篮板角落记着昨天的比分：一号楼 18，三号楼 19。旁边补了一句「明天再来」。',
+	'团地篮球场':'篮板角落记着昨天的比分：一号楼 18，二号楼 19。旁边补了一句「明天再来」。',
 	'露天乒乓台':'球拍一红一黑。网柱上系着一根细绳，另一头拴着记分牌。',
 	'高低单杠':'矮杠下留着两枚小鞋印。刚够到横杆，就已经是春天的一件大事了。',
 	'双杠':'两根横杆磨得发亮。每天清晨，老人们都在这里等收音机里的体操音乐。',
 	'番茄架':'旧布条把枝蔓轻轻系在竹竿上。最红的那颗留给今天浇水的人。',
-	'邻里菜圃':'值日牌写着「一号楼浇水，二号楼拔草，三号楼照看稻草人」。',
+	'邻里菜圃':'值日牌写着「一号楼浇水，二号楼拔草，别院照看稻草人」。',
 	'黄瓜藤':'一朵黄花从架子边探了出来。旁边的纸条上写着凉拌黄瓜的做法。',
 	'锦鲤桥':'桥下有条红白相间的锦鲤。团地的孩子叫它「草莓大福」。',
 	'睡莲池':'石缝里插着小木牌：「请不要把面包屑撒进池里。」',
@@ -108,14 +108,14 @@ static func _half_court(a,x,z):
 	# Backstop mesh behind the hoop.
 	for i in 49:
 		var post = i%12==0
-		a.box(x+(i-24)*.153,.987,z-1.86,.071 if post else .012,1.94,.073 if post else .013,'395963')
-	for i in 13: a.box(x,.138+i*.149,z-1.85,7.4,.013,.013,'557b77')
+		a.box(x+(i-24)*.153,.987,z-1.86,.071 if post else .012,1.94,.073 if post else .013,'@395963')
+	for i in 13: a.box(x,.138+i*.149,z-1.85,7.4,.013,.013,'@557b77')
 	# Floodlight brackets and the neighbourhood's manual flip scoreboard.
 	for side in [-1,1]:
 		var u = x+side*3.672
-		a.box(u,2.363,z-1.86,.089,1.045,.094,'395963')
-		a.box(u,2.857,z-1.735,.136,.102,.337,'456672')
-		a.box(u,2.869,z-1.554,.75,.329,.177,'344551')
+		a.box(u,2.363,z-1.86,.089,1.045,.094,'@395963')
+		a.box(u,2.857,z-1.735,.136,.102,.337,'@456672')
+		a.box(u,2.869,z-1.554,.75,.329,.177,'@344551')
 		for i in 4: a.box(u+(i-1.5)*.172,2.861,z-1.457,.149,.221,.041,'d4f7ff1c')
 	var board = x-2.078
 	a.box(board,1.38,z-1.811,1.766,.885,.077,'253e49')
@@ -128,18 +128,18 @@ static func _half_court(a,x,z):
 		for dx in [-.267,.267]: a.box(u+dx,1.528,z-1.717,.035,.104,.037,'cebc8a')
 	a.glow(x-3.672,2.782,z-1.379,'cfe8ff',2.51)
 	a.box(x,.193,z-1.51,.63,.31,.553,'828482')
-	a.box(x,1.49,z-1.51,.146,2.84,.163,'33526a')
-	a.box(x,2.72,z-1.31,.13,.128,.521,'33526a')
+	a.box(x,1.49,z-1.51,.146,2.84,.163,'@33526a')
+	a.box(x,2.72,z-1.31,.13,.128,.521,'@33526a')
 	a.box(x,2.875,z-1.03,1.66,.987,.082,'e6eadc')
 	for side in [-1,1]:
 		a.box(x+side*.287,2.8,z-.983,.043,.44,.013,'d74f32')
 		a.box(x,2.8+side*.218,z-.982,.602,.043,.014,'d74f32')
-	a.box(x,2.582,z-.924,.17,.063,.16,'cc432f')
+	a.box(x,2.582,z-.924,.17,.063,.16,'@cc432f')
 	var center = Vector3(x,2.58,z-.634)
 	for i in 12:
 		var radial = Vector3.RIGHT.rotated(Vector3.UP,i*TAU/12)
 		var next = radial.rotated(Vector3.UP,TAU/12)
-		Yard._beam(a,center+radial*.235,center+next*.235,.037,'db5030')
+		Yard._beam(a,center+radial*.235,center+next*.235,.037,'@db5030')
 		Yard._beam(a,center+radial*.222,center+next*.147+Vector3.DOWN*.354,.012,'f8ecd8')
 		Yard._beam(a,center+next*.222,center+radial*.147+Vector3.DOWN*.354,.012,'f8ecd8')
 
@@ -151,14 +151,14 @@ static func _ping_pong(a,x,z):
 		a.box(x,.82,z+side*.74,2.73,.008,.033,'eef6da')
 		a.box(x+side*.867,.401,z,.203,.747,1.16,'879398')
 		a.box(x+side*.867,.094,z,.383,.134,1.26,'6d7479')
-		a.box(x,.866,z+side*.809,.039,.25,.047,'334356')
+		a.box(x,.866,z+side*.809,.039,.25,.047,'@334356')
 		a.box(x+side*.859,.834,z+side*.38,.168,.022,.161,'bd3e38' if side>0 else '302e3a')
 		a.box(x+side,.834,z+side*.38,.143,.025,.045,'d7b78c')
 	for i in 6: a.box(x,.836+i*.026,z,.014,.011,1.63,'34475a')
 	for i in 31: a.box(x,.9,z+(i-15)*.053,.012,.16,.012,'405466')
 	a.box(x,.987,z,.02,.019,1.67,'f7f7df')
 	a.box(x+.72,.845,z+.52,.043,.043,.043,'ffefbc')
-	a.box(x,.672,z+.809,.019,.309,.019,'a9b7ab')
+	a.box(x,.672,z+.809,.019,.309,.019,'@a9b7ab')
 	a.box(x,.56,z+.824,.385,.211,.038,'2b3b53')
 	a.sign_text('08  06',Vector3(x,.56,z+.85),.095)
 
@@ -168,16 +168,16 @@ static func _exercise(a):
 		var x = 36.55+1.45*i
 		var h = 1.39 if not i else 2.12
 		a.box(x,.12,-17.27,.253,.173,.32,'88837c')
-		a.box(x,h*.5,-17.27,.093,h,.095,'287a8a')
-		a.box(x,h,-17.27,.124,.09,.124,'ebac40')
-		if i<2: a.box(x+.725,h-.115,-17.27,1.45,.059,.064,'cac7b5')
+		a.box(x,h*.5,-17.27,.093,h,.095,'@287a8a')
+		a.box(x,h,-17.27,.124,.09,.124,'@ebac40')
+		if i<2: a.box(x+.725,h-.115,-17.27,1.45,.059,.064,'@cac7b5')
 	for side in [-1,1]:
 		var u = 40.83+side*.345
-		a.box(u,1.15,-15.69,.082,.074,2.2,'dfaf5d')
+		a.box(u,1.15,-15.69,.082,.074,2.2,'@dfaf5d')
 		for dz in [-.802,.802]:
-			a.box(u,.596,-15.69+dz,.079,1.11,.084,'30797b')
+			a.box(u,.596,-15.69+dz,.079,1.11,.084,'@30797b')
 			a.box(u,.134,-15.69+dz,.195,.184,.21,'83837f')
-			a.box(u,1.13,-15.69+dz,.1,.096,.112,'b85e3f')
+			a.box(u,1.13,-15.69+dz,.1,.096,.112,'@b85e3f')
 
 static func _garden(a,x,z,kind):
 	a.box(x,.123,z,2.21,.19,2.53,'7c503a')
@@ -247,10 +247,20 @@ static func _pond(a):
 		for i in 3:
 			var u = 23+side*(1.5+i*.312)
 			var v = 27.484+i*1.036+side*.29
-			a.box(u,.054,v,.361,.031,.133,'ffe4b7' if i!=1 else 'df8640')
-			a.box(u+side*.066,.069,v,.131,.031,.132,'eb5332')
-			a.box(u-side*.201,.054,v,.109,.022,.192,'f49150')
-			a.box(u+side*.159,.073,v+.046,.025,.012,.023,'542f35')
+			# The spine curves into a forked tail; alternate the white and vermilion saddles.
+			var bend = .028 if i%2 else -.028
+			var pearl = 'efd6a6' if i!=1 else 'd8793e'
+			a.box(u,.052,v,.346,.018,.116,pearl)
+			a.box(u+side*.046,.055,v,.182,.021,.152,pearl)
+			a.box(u+side*.163,.055,v,.079,.018,.085,'f5d9ad')
+			a.box(u+side*.111,.067,v,.084,.009,.11,'c84b2b')
+			a.box(u-side*.026,.068,v+bend,.106,.01,.074,'e26a36' if i!=1 else 'f6e2c1')
+			a.box(u-side*.172,.054,v+bend,.115,.014,.064,'c44b28')
+			for fin in [-1,1]:
+				a.box(u+side*.148,.067,v+fin*.048,.023,.009,.017,'392936')
+				a.box(u+side*.016,.051,v+fin*.09,.064,.012,.046,'d8ae81')
+				a.box(u-side*.244,.055,v+bend*2+fin*.029,.094,.011,.038,pearl)
+				a.box(u-side*.284,.055,v+bend*2+fin*.051,.05,.01,.026,'db7840')
 		# Rail posts fall within the collision lip on both banks.
 		var rail = 23+side*.954
 		for i in 6:
@@ -352,7 +362,7 @@ static func _booth(a,x,z,kind):
 	for dx in [-1.125,1.125]: _lantern(a,x+dx,1.796,z+.966,kind==1)
 	a.glow(x,1.702,z+.703,'ffbb75' if kind!=1 else 'bcedff',1.961)
 	if kind==0:
-		a.box(x-.259,.997,z+.544,1.624,.151,.606,'34303a')
+		a.box(x-.259,.997,z+.544,1.624,.151,.606,'@34303a')
 		for i in 9:
 			for j in 3:
 				var u = x-.914+i*.16

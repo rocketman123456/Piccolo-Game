@@ -1,6 +1,6 @@
 extends RefCounted
 
-# Piccolo's spring key times, tuned for Godot Compatibility lighting.
+# Interpolate the key light, atmospheric colors and practical lights together.
 class SkyKey:
 	var minute: int
 	var name: String
@@ -84,7 +84,10 @@ static func apply(town, minute: int):
 	sun.light_color = Color(direct,1)
 	sun.light_energy = direct.a*1.4*(1.0-.72*overcast)*(.38 if inside else 1.0)
 	sun.shadow_opacity = (.95-.48*night)*(1.0-.65*overcast)
-	sun.shadow_blur = 1.05+1.45*overcast+.38*night
+	var fine: bool = town.quality.level == town.quality.Level.HIGH
+	sun.shadow_blur = .98+1.14*overcast+.26*night
+	sun.light_angular_distance = (.52+.86*overcast) if fine else 0.0
+	sun.light_volumetric_fog_energy = .54 if inside else .78
 	var world = town.world
 	world.sun_yaw = sun.rotation.y
 	for shadow in world.tree_shadows: shadow.rotation.y = world.sun_yaw
@@ -92,7 +95,23 @@ static func apply(town, minute: int):
 	for shadow in town.troupe.shadows: shadow.rotation.y = world.sun_yaw
 	var env = town.camera.environment
 	env.ambient_light_color = Color(sky,1)
-	env.ambient_light_energy = sky.a*(.51+overcast*(.32 if snow else .19))+(.18 if inside else 0.0)
+	env.ambient_light_energy = sky.a*(.48+.085*night+overcast*(.29 if snow else .15))+(.21 if inside else 0.0)
+	# Keep the reflection horizon bright enough for metal silhouettes without
+	# lifting the camera background or flattening the shadows under the eaves.
+	var dome: ProceduralSkyMaterial = env.sky.sky_material
+	var horizon := Color(haze,1).lerp(Color(sky,1),.32).lerp(Color('8099e6'),.24*night)
+	if town.precinct.other: horizon = Color('7361ab')
+	dome.sky_horizon_color = horizon
+	dome.ground_horizon_color = horizon
+	dome.sky_top_color = Color(sky,1).lerp(Color('386fc0').lerp(Color('142454'),night),.63-.35*overcast)
+	dome.ground_bottom_color = Color('766958').lerp(Color('192040'),night)
+	dome.energy_multiplier = .53 if inside else 1.08
+	env.fog_sun_scatter = 0.0 if inside else .15*(1.0-night)*(1.0-overcast)
+	if RenderingServer.get_current_rendering_method() == 'forward_plus':
+		env.glow_intensity = .32+.19*lamps+.06*overcast
+		env.volumetric_fog_enabled = fine and not inside and (overcast > .5 or mist > .5 or night > .5)
+		env.volumetric_fog_density = .009 if town.climate.sky == '雾' else .0013+.0014*overcast+.001*mist
+		env.volumetric_fog_albedo = Color('f5eddf').lerp(Color('a5c1ff'),night)
 	env.fog_light_color = haze
 	env.background_color = env.fog_light_color
 	env.fog_density = .54+.4*mist
@@ -127,7 +146,7 @@ static func apply(town, minute: int):
 	world.sight.set_shader_parameter('shrine',forest)
 	town.grade.set_shader_parameter('dusk',night)
 	world.sight.set_shader_parameter('dusk',lamps)
-	var energy: float = .12+(4.15 if forest else 3.35)*lamps
+	var energy: float = .12+(4.15 if forest else 3.68)*lamps
 	_lights(world,energy,forest)
 	if not town.mystery:
 		_lights(town.house_layer,energy,false)
@@ -136,8 +155,6 @@ static func apply(town, minute: int):
 			for cell in town.wild.patches:
 				var patch = town.wild.patches[cell]
 				if patch.lamps: _lights(patch,maxf(1.2,energy),false)
-	var tint = Color.WHITE.lerp(Color('7383d4' if forest else '8489bb'),night)
-	for tree in world.grove: tree.modulate = Color(tint,tree.modulate.a)
 
 static func _lights(layer,energy: float,forest: bool):
 	var halo_scale = lerpf(.26,1.0,smoothstep(.1,3.4,energy))/(1.8*32.0)

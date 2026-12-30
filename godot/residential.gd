@@ -193,8 +193,8 @@ static func draw(a,home,item):
 		a.furniture(home,item.kind)
 		# A gooseneck reading light over the writing pad.
 		a.box(.098,.802,-.233,.193,.044,.162,trim)
-		a.box(.098,1.036,-.233,.031,.443,.033,'5b5351')
-		a.box(-.022,1.241,-.233,.266,.034,.036,'b39162')
+		a.box(.098,1.036,-.233,.031,.443,.033,'@5b5351')
+		a.box(-.022,1.241,-.233,.266,.034,.036,'@b39162')
 		a.box(-.153,1.186,-.233,.155,.113,.131,trim)
 		a.box(-.153,1.124,-.233,.244,.049,.171,trim)
 		a.box(-.153,1.092,-.233,.21,.021,.133,'ffde8f29')
@@ -233,7 +233,7 @@ static func _window(a,home,item,trim):
 	var lit = item.finish == 1
 	var district = home.address.palette
 	var seed = home.shop_id*7+item.level*3+int(offset>0)*5+absi(offset)
-	var steel = Estate.TILE[district]
+	var steel = '@'+Estate.TILE[district]
 	# Recess the paper shade behind the sliding sash. Keep the rear bays
 	# inexpensive: a single half-drawn shade breaks up the repeated panes.
 	a.box(0,1,-.046,a.width,1,.045,'ffc07587' if lit else '33465e')
@@ -264,15 +264,15 @@ static func _sill(a,trim,steel,seed,district):
 	a.box(side*.815,.927,.055,.256,.054,.018,'e5cc9a')
 	if seed%4 == 0 and district != 1:
 		# Outdoor condenser on two angle brackets, with a return pipe.
-		a.box(side*.76,.682,.23,.063,.466,.077,'b7ac92')
+		a.box(side*.76,.682,.23,.063,.466,.077,'@b7ac92')
 		for x in [-.42,.42]: a.box(x,.264,.31,.067,.061,.435,steel)
 		a.box(0,.549,.333,1.12,.51,.357,'dedac6')
 		a.box(-.142,.55,.516,.71,.394,.022,'455460')
-		for i in 4: a.box(-.142,.419+i*.088,.536,.73,.025,.028,'a6ada8')
+		for i in 4: a.box(-.142,.419+i*.088,.536,.73,.025,.028,'@a6ada8')
 		a.box(.377,.67,.52,.194,.062,.023,trim)
-		a.box(.622,.465,.231,.179,.066,.071,'b7ac92')
+		a.box(.622,.465,.231,.179,.066,.071,'@b7ac92')
 		return
-	var pot = '925443' if district == 1 else steel
+	var pot = '925443' if district == 1 else Estate.TILE[district]
 	a.box(0,.351,.274,1.56,.163,.395,pot)
 	a.box(0,.444,.342,1.63,.055,.296,'c18360' if district == 1 else trim)
 	a.box(0,.477,.342,1.51,.014,.244,'533c35')
@@ -286,13 +286,13 @@ static func _sill(a,trim,steel,seed,district):
 static func _gallery(a,trim,side,seed,district):
 	Estate._balcony(a,trim,side,seed)
 	# Return the open end of the rail to the wall, opposite the divider.
-	a.box(-side*1.093,.824,.543,.057,.068,.844,'d9d4bc')
+	a.box(-side*1.093,.824,.543,.057,.068,.844,'@d9d4bc')
 	a.box(-side*1.093,.45,.543,.044,.732,.043,trim)
 	match district:
 		0: # Enamel utility cupboard, with a meter and conduit.
 			a.box(side*1.115,.856,.427,.1,.563,.403,'bbbeb5')
 			a.box(side*1.112,.929,.64,.101,.132,.026,'39495a')
-			a.box(side*1.12,1.536,.36,.041,.806,.048,'82867e')
+			a.box(side*1.12,1.536,.36,.041,.806,.048,'@82867e')
 		1: # Hanging fern under the outer lintel.
 			a.box(side*.979,1.643,.571,.443,.038,.039,'77503c')
 			a.box(side*.829,1.47,.571,.019,.35,.02,'665345')
@@ -317,19 +317,19 @@ static func _entry(a,home,item,trim):
 	a.box(0,2.043,.882,2.84,.358,.16,'55474a')
 	a.box(0,2.043,.97,2.76,.295,.029,trim)
 	var district = home.address.palette
-	var steel = Estate.TILE[district]
+	var steel = '@'+Estate.TILE[district]
 	a.box(0,2.248,.882,2.996,.061,.294,steel)
 	a.box(0,1.881,.984,2.806,.028,.046,'ffda823b')
 	# A recessed scraper and ceramic step nosing below the vestibule.
 	a.box(0,.003,.572,1.754,.012,.517,steel)
-	for k in 7: a.box(0,.012,.369+k*.067,1.686,.011,.034,'acaeaa')
+	for k in 7: a.box(0,.012,.369+k*.067,1.686,.011,.034,'@acaeaa')
 	for s in [-1,1]:
 		a.box(s*1.103,.003,.574,.312,.012,.502,trim)
 		a.box(s*1.103,.011,.574,.19,.007,.31,'e3cfaa')
 	for k in 2: a.box(0,-.098,1.124+k*.052,2.63,.012,.025,'d5bf9d')
 	# Recessed call panel on the right pier, notices on the left wall.
 	a.box(1.47,.914,.385,.225,.399,.047,steel)
-	a.box(1.47,.997,.411,.176,.151,.019,'b6b19f')
+	a.box(1.47,.997,.411,.176,.151,.019,'@b6b19f')
 	for i in 3: a.box(1.47,.958+i*.04,.424,.117,.014,.012,'434346')
 	a.box(1.47,.813,.424,.084,.064,.035,'f2ae5344')
 	a.box(-1.804,1.069,.176,.375,.684,.087,steel)
@@ -345,9 +345,9 @@ static func _entry(a,home,item,trim):
 		for y in [1.231,1.589]: a.box(side*1.47,y,.396,.218,.044,.129,steel)
 		var pipe = axis+side*(width*.5-.24)
 		var height = home.address.floors*home.RISE
-		a.box(pipe,height*.5,.213,.104,height,.103,'686e72')
+		a.box(pipe,height*.5,.213,.104,height,.103,'@686e72')
 		for floor_index in home.address.floors:
-			a.box(pipe,.37+floor_index*home.RISE,.184,.16,.068,.214,'a9a494')
+			a.box(pipe,.37+floor_index*home.RISE,.184,.16,.068,.214,'@a9a494')
 	a.glow(0,1.6,.76,'ffd692',1.73)
 
 static func _roof(a,home,trim):

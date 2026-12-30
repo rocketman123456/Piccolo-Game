@@ -17,6 +17,7 @@ uniform vec2 sun_slope;
 varying vec3 world;
 varying vec2 board_coord;
 varying vec4 panel;
+varying flat float finish_id;
 
 void vertex() {
 	world = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz;
@@ -27,6 +28,8 @@ void vertex() {
 	vec2 span = abs(NORMAL.x)>0.6 ? size.zy : (abs(NORMAL.y)>0.6 ? size.xz : size.xy);
 	board_coord = (span.x>=span.y ? face : face.yx)+MODEL_MATRIX[3].xz;
 	panel = all(equal(abs(VERTEX),vec3(0.5))) ? vec4(face,span*0.5) : vec4(0.0);
+	finish_id = max(-COLOR.a,0.0);
+	if (finish_id > 0.0) COLOR.a = 1.0;
 	// Procedural palettes are authored in sRGB, including MultiMesh colors.
 	if (!OUTPUT_IS_SRGB) COLOR.rgb = pow((COLOR.rgb+0.055)/1.055,vec3(2.4));
 }
@@ -108,6 +111,11 @@ void fragment() {
 	bool estate = road_surface && UV.y < 1.5;
 	bool terrain = UV.y > 1.5 || tea || estate;
 	bool mountain = !tea && !estate && terrain && UV.y < 2.5;
+	bool water = finish_id == 3.0 || (UV.y < -3.5 && !tea) || (UV.y > 2.5 && !road_surface);
+	float metal = finish_id == 1.0 ? 0.86 : 0.0;
+	float rough = 0.84 + (grain-0.5)*0.15;
+	float relief = (grain-0.5)*0.003;
+	float cavity = 0.0;
 	float wet = 0.0;
 	vec3 sheen = vec3(0.0);
 	if (terrain && normal.y > 0.6) {
@@ -144,6 +152,7 @@ void fragment() {
 				vec2 edge = min(cell,1.0-cell)*vec2(0.91,0.58);
 				float gap = min(edge.x,edge.y) - 0.024*grit;
 				float joint = smoothstep(-0.014,0.009,gap);
+				cavity = (1.0-joint)*paving*0.39;
 				float shade = hash(floor(slab));
 				vec3 stone = mineral(ground,grit)*mix(vec3(0.65,0.73,0.83),vec3(1.06,1.01,0.94),shade);
 				float moss = smoothstep(0.57,0.75,mottling+grit*0.11)*(1.0-smoothstep(0.01,0.14,gap));
@@ -153,6 +162,7 @@ void fragment() {
 				paint *= mix(vec3(1.0),stone*(0.39+0.61*joint),paving);
 			}
 		}
+		rough = mix(rough,0.62+0.17*grain,paving);
 		if (estate && (world.y > 0.024 || max(paint.r,paint.b) < (OUTPUT_IS_SRGB ? 0.46 : 0.18))) {
 			// Preserve painted lane lines and the fine aggregate of the asphalt.
 			paint *= 0.72+0.28*mottling+0.29*grain;
@@ -176,6 +186,8 @@ void fragment() {
 			if (mountain) slab.x += 0.32*hash(vec2(floor(slab.y),1.0));
 			vec2 edge = min(fract(slab),1.0-fract(slab));
 			float joint = smoothstep(0.0,0.058,min(edge.x,edge.y));
+			cavity = (1.0-joint)*paving*0.35;
+			relief += joint*paving*0.004;
 			vec3 stone = paint*vec3(0.76,0.81,0.91)*(0.80+0.22*hash(floor(slab))+0.16*mottling);
 			if (mountain || estate) {
 				vec2 bevel = smoothstep(vec2(0.0),vec2(0.10),edge);
@@ -193,33 +205,43 @@ void fragment() {
 			sheen = vec3(0.42,0.72,0.76)*smoothstep(0.73,0.95,wave)*0.42;
 		}
 		if (raining) {
-			float pool = smoothstep(0.42,0.57,noise_at(world.xz*0.72)*0.69+mottling*0.26+grain*0.05);
-			wet = max(wet,(0.14+0.86*paving)*(0.26+0.74*pool));
-			paint *= 0.79-0.25*wet;
+			float rain = min(1.0,rain_rate*0.64);
+			float basin = noise_at(world.xz*0.72)*0.63+mottling*0.29+grain*0.08;
+			float pool = smoothstep(0.55,0.67,basin+rain*0.17);
+			wet = max(wet,(0.19+0.81*paving)*mix(0.29+0.25*rain,1.0,pool));
+			paint *= 0.89-0.22*wet-0.10*rain;
+			NORMAL = normalize(mix(NORMAL,mat3(VIEW_MATRIX)*normal,pool*paving*0.78));
 			// Offset each impact in space and time. A complete ring fits in its cell.
 			vec2 grid = world.xz*1.42;
 			float seed = hash(floor(grid));
 			float age = fract(TIME*(1.03+rain_rate*0.61)+seed*17.0);
 			vec2 delta = fract(grid)-0.35-0.3*vec2(seed,fract(seed*31.0));
 			float ring = (1.0-smoothstep(0.0,0.041,abs(length(delta)-age*0.33)))*(1.0-age);
-			vec2 ripple = delta*ring*0.74 + (vec2(grain,mottling)-0.5)*0.068;
+			vec2 ripple = delta*ring*(0.52+0.42*rain) + (vec2(grain,mottling)-0.5)*mix(0.095,0.023,pool);
 			NORMAL = normalize(NORMAL + mat3(VIEW_MATRIX)*vec3(ripple.x,0.0,ripple.y));
 			float grazing = 1.0-clamp(dot(NORMAL,VIEW),0.0,1.0);
-			sheen += vec3(0.26,0.48,0.82)*wet*(0.07+grazing*grazing*0.32+ring*0.47);
+			sheen += vec3(0.32,0.53,0.87)*wet*ring*(0.16+0.18*rain);
 			if (tea && dusk > 0.0) {
 				float flow = noise_at(world.xz*vec2(4.7,37.0)-vec2(0.0,TIME*1.42));
 				vec2 offset = (vec2(flow,grain)-0.5)*vec2(0.42,0.23)+ripple*1.28;
 				float film = (0.13+0.66*pool)*(0.26+1.07*flow+ring*0.48);
 				sheen += tea_reflection(world.xz+offset,mat3(INV_VIEW_MATRIX)*VIEW)*film*dusk*(1.0-contact);
-			} else if (street && dusk > 0.0) {
+			} else if (street) {
 				vec2 axis = normalize(INV_VIEW_MATRIX[2].xz);
 				vec2 flow = vec2(dot(world.xz,vec2(axis.y,-axis.x)),dot(world.xz,axis));
 				float streak = noise_at(flow*vec2(5.0,48.0)+vec2(0.0,TIME*1.7));
 				vec2 uv = vec2(SCREEN_UV.x,1.0-SCREEN_UV.y);
-				uv += vec2(streak-0.5,grain-0.5)*vec2(0.021,0.085)*(1.0-0.7*pool)+ripple*0.083;
-				vec3 mirror = texture(mirror_image,uv).rgb;
-				float film = (0.24+0.65*wet)*(0.51+0.75*streak);
-				sheen += mirror*film*dusk*(1.0-contact);
+				// The inverted lens sees only buildings. Spread their light down the
+				// grain of the road; deeper pools resolve individual window frames.
+				uv += vec2(streak-0.5,grain-0.5)*vec2(0.018,0.065)*(1.0-0.88*pool)+ripple*0.086;
+				vec2 spread = vec2(0.0015,0.022)*(1.0-0.94*pool);
+				vec3 mirror = texture(mirror_image,uv).rgb*0.5;
+				mirror += (texture(mirror_image,uv+spread).rgb+texture(mirror_image,uv-spread).rgb)*0.25;
+				vec2 margin = min(uv,1.0-uv);
+				float frame = smoothstep(0.0,0.035,min(margin.x,margin.y));
+				float film = frame*wet*(0.24+0.54*pool+0.22*streak)*(0.33+0.5*dusk+0.58*grazing*grazing);
+				paint *= 1.0-0.32*film;
+				sheen += mirror*film*(1.0-contact);
 			}
 		}
 	}
@@ -233,6 +255,9 @@ void fragment() {
 		vec2 block = vec2(rock.x*0.82+hash(vec2(floor(course))),course);
 		vec2 joint = min(fract(block),1.0-fract(block));
 		float face = smoothstep(0.0,0.12,min(joint.x*2.0,joint.y));
+		cavity = 0.32*(1.0-face);
+		relief += 0.015*face+0.009*fold;
+		if (raining) wet = max(wet,0.31+0.19*fold);
 		float moss = smoothstep(0.53,0.8,noise_at(rock*vec2(1.1,0.47))+0.2*normal.y);
 		vec3 strata = mix(vec3(0.74,0.68,0.65),vec3(0.6,0.88,0.51),moss);
 		if (autumn) {
@@ -283,7 +308,8 @@ void fragment() {
 			paint = mix(paint,vec3(0.67,0.96,1.0),0.69*froth+0.18*step(0.91,fleck));
 		}
 		sheen = vec3(0.43,0.86,1.0)*(0.045+0.24*froth)*(1.0-0.72*dusk);
-		wet = 0.78;
+		wet = 0.91-0.52*froth;
+		relief = froth*0.012;
 	} else if (UV.y < -3.5) {
 		vec2 stream = floor(world.xz*42.0)/42.0;
 		stream.y -= TIME*(UV.y < -4.5 ? 0.78 : 0.065);
@@ -299,27 +325,35 @@ void fragment() {
 			paint *= pool*(0.72+0.43*reflection+0.24*ripple);
 			float crest = glint*(0.15+0.56*reflection);
 			sheen = vec3(0.54,0.91,1.0)*(crest+sky*sky*(0.055+0.17*depth))*(1.0-0.79*dusk);
-			vec3 slope = vec3(reflection-0.5,0.0,ripple-0.5);
-			NORMAL = normalize(NORMAL+mat3(VIEW_MATRIX)*slope*(UV.y < -4.5 ? 0.33 : 0.15));
 		} else {
 			paint *= 0.56+0.64*reflection+0.25*ripple;
 			sheen = vec3(0.52,0.87,0.93)*(glint*0.35+0.12*pow(1.0-max(dot(NORMAL,VIEW),0.0),3.0))*(1.0-0.7*dusk);
 		}
+		vec3 slope = vec3(reflection-0.5,0.0,ripple-0.5);
+		NORMAL = normalize(NORMAL+mat3(VIEW_MATRIX)*slope*(UV.y < -4.5 ? 0.33 : 0.15));
 		wet = 1.0;
 	} else if (shrine && UV.y < -1.5 && UV.y > -2.5) {
 		vec2 face = abs(normal.y)>0.65 ? world.xz : (abs(normal.x)>abs(normal.z) ? world.zy : world.xy);
 		vec2 pixel = floor(face*32.0);
 		paint *= mineral((pixel+0.5)/32.0,hash(pixel));
+		relief += 0.006*hash(pixel);
+		rough = 0.66+grain*0.2;
 		if (raining) wet = 0.45;
 	} else if (UV.y < -1.5) {
 		vec2 face = abs(normal.x)>abs(normal.z) ? world.zy : world.xy;
 		float seam = noise_at(face*vec2(3.5,21.0));
 		paint *= 0.74+0.32*seam+0.21*grain;
+		relief += 0.005*seam;
+		rough = 0.64+0.22*seam;
 		if (raining) wet = 0.45;
+	} else if (finish_id == 3.0) {
+		float wave = noise_at((world.xz+world.y)*vec2(3.0,19.0)+vec2(TIME*0.81,TIME*1.2));
+		NORMAL = normalize(NORMAL+mat3(VIEW_MATRIX)*vec3(grain-0.5,0.0,wave-0.5)*0.26);
+		wet = 1.0;
 	} else if (!terrain) {
 		// Run the grain along narrow posts and horizontal beams, not across them.
 		vec2 face = board_coord;
-		float timber = smoothstep(0.02,0.16,paint.r-paint.b)*step(paint.g,paint.r)*COLOR.a;
+		float timber = metal > 0.0 ? 0.0 : smoothstep(0.02,0.16,paint.r-paint.b)*step(paint.g,paint.r)*COLOR.a;
 		float bend = noise_at(face*vec2(1.3,5.0));
 		float fibre = noise_at(face*vec2(2.3,36.0)+bend*1.6);
 		paint *= 1.0+timber*(fibre-0.5)*0.34;
@@ -329,8 +363,24 @@ void fragment() {
 		float lip = (1.0-smoothstep(0.0,width+0.012,edge))*0.012/width;
 		float foot = (1.0-smoothstep(0.0,0.16,panel.w+panel.y))*(1.0-abs(normal.y));
 		float solid = smoothstep(0.016,0.055,min(panel.z,panel.w))*COLOR.a;
-		paint *= 1.0+solid*(0.24*lip-0.21*foot);
-		if (raining && normal.y > 0.65) wet = 0.32;
+		cavity = solid*foot*0.24;
+		paint *= 1.0+solid*(0.13*lip-0.1*foot);
+		rough = mix(rough,0.49+0.23*fibre,timber);
+		relief += timber*(fibre-0.5)*0.004;
+		if (metal > 0.0) {
+			// Brushed rails and hardware reflect the sky even outside the screen.
+			paint = mix(paint,sqrt(paint),0.45);
+			rough = 0.25+0.2*fibre;
+			relief = (fibre-0.5)*0.0016;
+		} else if (finish_id == 2.0) {
+			rough = 0.24+0.12*timber+0.06*grain;
+			relief *= 0.35;
+		}
+		relief -= solid*lip*0.006;
+		if (raining && normal.y > 0.65) {
+			wet = (0.24+0.34*noise_at(world.xz*1.8))*min(1.0,rain_rate);
+			paint *= 1.0-0.34*wet;
+		}
 	}
 	// World-space impacts follow sloped paths, roofs, bridges and water at their own elevation.
 	if (raining && normal.y > 0.6) {
@@ -342,14 +392,29 @@ void fragment() {
 		float burst = 1.0-smoothstep(0.025,0.103,abs(radius-age*0.235));
 		float bead = 1.0-smoothstep(0.03,0.13,radius);
 		sheen += vec3(0.54,0.76,1.0)*max(0.0,1.0-age)*(burst*0.46+bead*0.68);
-	} else if (snow_cover > 0.0 && normal.y > 0.52 && !(terrain && UV.y > 2.5 && !road_surface)) {
-		float snow = smoothstep(0.38,0.83,noise_at(world.xz*1.7)*0.44+grain*0.14+normal.y*snow_cover*0.56);
-		paint = mix(paint,vec3(0.83,0.91,1.0),snow*0.84*COLOR.a);
+	} else if (snow_cover > 0.0 && normal.y > 0.52 && !water) {
+		float snow = smoothstep(0.38,0.83,noise_at(world.xz*1.7)*0.44+grain*0.14+normal.y*snow_cover*0.56)*COLOR.a;
+		paint = mix(paint,vec3(0.83,0.91,1.0),snow*0.91);
+		metal *= 1.0-snow;
+		rough = mix(rough,0.87,snow);
+		relief = mix(relief,grain*0.005,snow);
 	}
+	// Recover the surface gradient in view space, including rotated instances
+	// and cliff faces without mesh tangents. Water fills the fine grain first.
+	vec3 dx = dFdx(VERTEX);
+	vec3 dy = dFdy(VERTEX);
+	vec3 u = cross(dy,NORMAL);
+	vec3 v = cross(NORMAL,dx);
+	float area = dot(dx,u);
+	vec3 gradient = (u*dFdx(relief)+v*dFdy(relief))*sign(area)/max(abs(area),0.0000001);
+	NORMAL = normalize(NORMAL-clamp(gradient,vec3(-0.38),vec3(0.38))*(1.0-wet));
 	ALBEDO = paint * (0.94+0.12*grain) * (1.0-vec3(1.0,0.93,0.76)*contact);
 	// Instance alpha marks paper lanterns and backlit panes, never transparency.
-	EMISSION = COLOR.rgb * (1.0-COLOR.a) * (0.24+1.43*dusk) + sheen;
-	ROUGHNESS = 1.0-0.88*wet;
+	EMISSION = COLOR.rgb * (1.0-COLOR.a) * (0.28+2.26*dusk) + sheen;
+	METALLIC = metal;
+	ROUGHNESS = mix(rough,0.14+0.055*grain,wet);
+	SPECULAR = mix(0.5,0.36,wet);
+	AO = 1.0-cavity;
 	// Only the player can cut a sightline. Test horizontal depth as well as
 	// view depth: a high wall behind the feet can be nearer than the head.
 	if (PROJECTION_MATRIX[3][3] == 0.0 && actor_count>0 && world.y > feet[0].y+0.06) {
@@ -364,8 +429,10 @@ void fragment() {
 }
 
 void light() {
-	float diffuse = max(dot(NORMAL,LIGHT),0.0);
-	if (LIGHT_IS_DIRECTIONAL) {
+	float nl = max(dot(NORMAL,LIGHT),0.0);
+	float diffuse = nl;
+	float shade_factor = 1.0;
+	if (LIGHT_IS_DIRECTIONAL && dapple > 0.0) {
 		// Only sunlight passes through the canopy. Keep the pattern anchored as the camera turns.
 		vec2 drift = vec2(sin(TIME*0.58),cos(TIME*0.39))*0.07;
 		if (shrine) {
@@ -386,23 +453,33 @@ void light() {
 			} else {
 				sun += 0.31;
 			}
-			diffuse = (diffuse*0.93+0.07)*mix(0.94,sun,contrast);
+			shade_factor = mix(0.94,sun,contrast);
+			diffuse = nl*0.93+0.07;
 		} else {
 			float canopy = noise_at(world.xz*0.39+drift);
 			float leaves = noise_at(world.xz*2.3+drift*2.0);
 			float shade = smoothstep(0.48,0.76,canopy*0.73+leaves*0.27);
 			float upward = max(0.0,(mat3(INV_VIEW_MATRIX)*NORMAL).y);
-			diffuse = (diffuse*0.9+0.1)*mix(1.0,1.1-0.49*shade,dapple*(0.14+0.86*upward));
+			shade_factor = mix(1.0,1.1-0.49*shade,dapple*(0.14+0.86*upward));
+			diffuse = nl*0.9+0.1;
 		}
 	}
-	DIFFUSE_LIGHT += ALBEDO * LIGHT_COLOR * (ATTENUATION*diffuse/PI);
-	if (ROUGHNESS < 1.0 && diffuse > 0.0) {
-		float highlight = max(dot(NORMAL,normalize(LIGHT+VIEW)),0.0);
-		float shine = pow(highlight, mix(84.0,12.0,ROUGHNESS));
-		if (!LIGHT_IS_DIRECTIONAL) {
-			float across = normalize(LIGHT+VIEW).x;
-			shine += 0.19*exp(-60.0*across*across)*pow(highlight,5.0);
-		}
-		SPECULAR_LIGHT += LIGHT_COLOR*ATTENUATION*(1.0-ROUGHNESS)*shine*(LIGHT_IS_DIRECTIONAL ? 0.42 : 0.72);
+	// Forward+ applies albedo and (1 - metallic) after accumulating all lights.
+	vec3 incident = LIGHT_COLOR*(ATTENUATION*shade_factor);
+	DIFFUSE_LIGHT += incident*(diffuse/PI);
+	if (nl > 0.0) {
+		vec3 h = normalize(LIGHT+VIEW);
+		float nv = max(dot(NORMAL,VIEW),0.001);
+		float nh = clamp(dot(NORMAL,h),0.0,1.0);
+		float vh = clamp(dot(VIEW,h),0.0,1.0);
+		// GGX with correlated Smith visibility. Broaden subpixel glints on thin rails.
+		float a = max(0.055,ROUGHNESS*ROUGHNESS);
+		float a2 = a*a;
+		float denom = nh*nh*(a2-1.0)+1.0;
+		float distribution = a2/(PI*denom*denom);
+		float visibility = 0.5/(nl*sqrt(nv*nv*(1.0-a2)+a2)+nv*sqrt(nl*nl*(1.0-a2)+a2));
+		vec3 f0 = mix(vec3(0.02+0.02*smoothstep(0.15,0.45,ROUGHNESS)),ALBEDO,METALLIC);
+		vec3 fresnel = f0+(1.0-f0)*pow(1.0-vh,5.0);
+		SPECULAR_LIGHT += incident*fresnel*(distribution*visibility*nl*SPECULAR_AMOUNT);
 	}
 }

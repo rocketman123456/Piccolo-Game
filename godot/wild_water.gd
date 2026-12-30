@@ -29,6 +29,8 @@ const FISH = {
 }
 var data := {}
 var swimmers := {}
+var pond_art = preload('res://pond_art.gd').new()
+var scales := {}
 var currents := {}
 var wheels := {}
 var clock := 0.0
@@ -171,12 +173,70 @@ func _size(k: Vector3i) -> int:
 	for id in data.stock[k]: n += data.stock[k][id]
 	return n
 
+func _capacity(k: Vector3i) -> int:
+	return 6+4*_depth(k)
+
+func _farm(k: Vector3i) -> Dictionary:
+	if data.has('farms') and k in data.farms: return data.farms[k]
+	var farm = {silt=0,plants=false,reserve=0,fry={},growth={}}
+	data.get_or_add('farms',{})[k] = farm
+	return farm
+
 func _quality(k: Vector3i) -> int:
 	if data.tiles[k] in WILD: return 3
-	var clean = 2 if _size(k) < 5+_depth(k)*4 else 1
+	var clean = 2 if _size(k) < _capacity(k)-1 else 1
+	var farm = _farm(k)
 	for d in DIR:
-		if k+d in data.flow and not data.tiles[k+d] in BASINS: return clean+1
-	return clean
+		if k+d in data.flow and not data.tiles[k+d] in BASINS:
+			clean += 1
+			break
+	return clampi(clean+int(farm.plants)-farm.silt,0,3)
+
+func rice_fish(k: Vector3i) -> bool:
+	return paddy(k) and pond(k) and k in data.stock and _size(k)>0 and _quality(k)>0
+
+func _adults(k: Vector3i,id: String) -> int:
+	var total = data.stock[k].get(id,0)
+	return total if data.tiles[k] in WILD else total-_farm(k).fry.get(id,0)
+
+func _fish_scale(k: Vector3i,id: String) -> float:
+	if data.tiles[k] in WILD: return .024
+	if not _adults(k,id): return .013
+	return .022+_farm(k).growth.get(id,0)*.004
+
+func _grade(k: Vector3i,id: String) -> int:
+	if data.tiles[k] in WILD: return int(FISH[id][1]>=2)
+	return mini(_farm(k).growth.get(id,0),maxi(0,_quality(k)-1))
+
+func _breed(w,k: Vector3i,school):
+	var farm = _farm(k)
+	if not pond(k):
+		school.clear(); farm.fry.clear(); farm.growth.clear()
+		farm.silt = 0
+		return
+	var food = str(data.fed.get(k,''))
+	if farm.reserve and not food and _size(k)>0 and _quality(k)>0:
+		farm.reserve -= 1
+		food = '鱼饵'
+	if farm.plants or w.weather=='雨' or not food:
+		farm.silt = maxi(0,farm.silt-1)
+	for id in school:
+		if school[id]<=0:
+			farm.growth.erase(id)
+			continue
+		if not _suitable(w,k,id):
+			farm.growth[id] = maxi(0,farm.growth.get(id,0)-1)
+			continue
+		farm.fry.erase(id)
+		if not food: continue
+		farm.growth[id] = mini(2,farm.growth.get(id,0)+(2 if food=='蚯蚓' else 1))
+		if school[id]>=2 and _size(k)<_capacity(k):
+			school[id] += 1
+			farm.fry[id] = 1
+	if food and not farm.plants and food!='蚯蚓': farm.silt = mini(3,farm.silt+1)
+	if paddy(k) and not food:
+		for id in _native(k):
+			if _size(k)<_capacity(k) and school.get(id,0)<2 and _suitable(w,k,id): school[id] = school.get(id,0)+1
 
 func _suitable(w,k: Vector3i,id: String) -> bool:
 	var f = FISH[id]
@@ -196,20 +256,15 @@ func day(w):
 	last_cell = Vector3i.MAX
 	for k in data.stock:
 		var school = data.stock[k]
-		if not pond(k):
-			school.clear()
-			continue
-		var wild = data.tiles[k] in WILD or paddy(k)
-		if wild:
+		if data.tiles[k] in WILD:
 			for id in _native(k):
 				if school.get(id,0)<3 and _suitable(w,k,id): school[id] = school.get(id,0)+1
-		elif k in data.fed:
-			for id in school:
-				if school[id]>=2 and _suitable(w,k,id) and _size(k)<6+4*_depth(k): school[id] += 1
+		else: _breed(w,k,school)
 		if k in data.traps and data.traps[k] == '':
 			for id in school:
-				if school[id]>0 and FISH[id][1]<=1 and _suitable(w,k,id):
-					school[id] -= 1
+				if _adults(k,id)>0 and FISH[id][1]<=1 and _suitable(w,k,id):
+					data.get_or_add('trap_grades',{})[k] = _grade(k,id)
+					_remove_fish(k,id)
 					data.traps[k] = id
 					break
 	data.fed.clear()
@@ -245,6 +300,9 @@ func _remove(w,k: Vector3i) -> String:
 	if not w.use_tool('铲',0): return '需要铲子'
 	if kind in WORKS: w.give(kind)
 	if kind in ['水田','池塘']: data.levels.erase(k)
+	if data.has('farms') and k in data.farms:
+		if data.farms[k].reserve: w.give('鱼饵',data.farms[k].reserve)
+		data.farms.erase(k)
 	for group in [data.tiles,data.closed,data.storage,data.stock,data.deep,data.fed]: group.erase(k)
 	_reflow(w)
 	w.dirty()
@@ -277,10 +335,14 @@ func _draw_water(w) -> String:
 	w.give('清水',n)
 	return '汲取清水 ×%d' % n
 
-func _land(w,id: String,live: bool):
-	if live: w.give('活鱼桶·'+id)
+func _remove_fish(k: Vector3i,id: String):
+	data.stock[k][id] -= 1
+	if data.tiles[k] in BASINS and not data.stock[k][id]: _farm(k).growth.erase(id)
+
+func _land(w,id: String,live: bool,quality: int):
+	if live: w.flora.award(w,'活鱼桶·'+id,1,quality)
 	else:
-		w.give('鱼')
+		w.flora.award(w,'鱼',1,quality)
 		if id in ['灵鱼','月光鱼']: w.give('月露')
 	data.record[id] = data.record.get(id,0)+1
 	last_cell = Vector3i.MAX
@@ -298,46 +360,77 @@ func _cast(w,k: Vector3i,method: String) -> String:
 	var school = data.stock[k]
 	var eligible = []
 	for id in school:
-		if school[id] and grade>=FISH[id][1] and _biting(w,k,id,w.hour): eligible.append(id)
+		if _adults(k,id)>0 and grade>=FISH[id][1] and _biting(w,k,id,w.hour): eligible.append(id)
 	var count = 3 if net else (2 if bait else 1)
 	for i in count:
 		if not eligible: break
 		var id = eligible[posmod(hash(k)+int(w.minutes)+i,eligible.size())]
-		school[id] -= 1
-		if school[id] == 0: eligible.erase(id)
-		haul.append(id)
-		_land(w,id,false)
+		var quality = _grade(k,id)
+		_remove_fish(k,id)
+		if not _adults(k,id): eligible.erase(id)
+		haul.append(w.flora.QUALITY[quality]+id)
+		_land(w,id,false,quality)
 	w.advance(12 if net else (3 if bait else 8))
 	return '没咬钩，看看鱼讯与竿级' if not haul else '渔获入袋 · '+'、'.join(haul)
 
 func _bucket(w,k: Vector3i,id: String) -> String:
+	if not pond(k) or not _adults(k,id): return '没有可捕捞的成鱼'
 	if not _biting(w,k,id,w.hour): return '此刻不在浅滩，查看鱼讯'
 	if FISH[id][1]>=2 and w.tool('钓竿')<FISH[id][1]: return '需要更好的钓竿诱鱼靠岸'
 	if not w.take('水桶'): return '需要空水桶'
-	data.stock[k][id] -= 1
-	_land(w,id,true)
+	_land(w,id,true,_grade(k,id))
+	_remove_fish(k,id)
 	return id+'已装桶，可在通水的池塘放养'
 
 func _release(w,k: Vector3i,id: String) -> String:
 	if _depth(k)<FISH[id][4]: return '水太浅，请挖深池塘'
-	if _size(k)>=6+4*_depth(k): return '池中已满'
+	if not pond(k) or data.tiles[k] not in BASINS: return '请先给自家池塘或水田通水'
+	if _size(k)>=_capacity(k): return '池中已满'
+	var quality = w.flora.grade(w,'活鱼桶·'+id)
 	if not w.take('活鱼桶·'+id): return '没有装桶的'+id
+	var farm = _farm(k)
+	farm.growth[id] = mini(quality,farm.growth.get(id,0)) if data.stock[k].get(id,0) else quality
 	w.give('水桶')
 	data.stock[k][id] = data.stock[k].get(id,0)+1
 	last_cell = Vector3i.MAX
 	return '已放养'+id+'，两尾以上可投饵繁育'
 
-func _feed(w,k: Vector3i) -> String:
-	if not w.take('鱼饵'): return '需要鱼饵'
-	data.fed[k] = true
-	return '已投喂，适温且水质达标的成对鱼儿次日繁殖'
+func _feed(w,k: Vector3i,food='鱼饵') -> String:
+	if not pond(k) or data.tiles[k] not in BASINS or not _size(k): return '请先通水放养'
+	if k in data.fed: return '今天已投喂'
+	if not _quality(k): return '水质过差，先换水'
+	if not w.take(food): return '需要'+food
+	data.fed[k] = food
+	w.dirty(k)
+	return '已投喂，适温且水质达标的成对鱼儿次日繁殖，鱼苗再养一天可捕'
+
+func _care(w,k: Vector3i,action: String) -> String:
+	var farm = _farm(k)
+	match action:
+		'植草':
+			if farm.plants: return '池中已有水草'
+			if not w.take('杂草',3): return '需要杂草×3'
+			farm.plants = true
+		'换水':
+			if not farm.silt: return '没有积污'
+			if not w.take('清水',2): return '需要清水×2'
+			farm.silt = 0
+		'备饵':
+			if farm.reserve>6: return '存饵上限九份'
+			if not w.take('鱼饵',3): return '需要鱼饵×3'
+			farm.reserve += 3
+	w.dirty(k)
+	return action+'完成，水质 %d/3，余饵 %d'%[_quality(k),farm.reserve]
 
 func _trap(w,k: Vector3i) -> String:
 	if k in data.traps:
 		var id = data.traps[k]
 		data.traps.erase(k)
 		w.give('鱼篓')
-		if id: _land(w,id,false)
+		if id:
+			var saved = data.get_or_add('trap_grades',{})
+			_land(w,id,false,saved.get(k,0))
+			saved.erase(k)
 		w.dirty()
 		return '鱼篓已收回 · '+(id if id else '空篓')
 	if not w.pay({'鱼篓':1,'鱼饵':1}): return '需要鱼篓与鱼饵各一'
@@ -375,12 +468,27 @@ func _fish_menu(w,k: Vector3i):
 		var f = FISH[id]
 		var n = data.stock[k][id]
 		var label = '%s ×%d　%s %02d–%02d 时　%s竿　%d–%d℃' % [id,n,f[0],f[2],f[3],w.GRADES[f[1]],f[5],f[6]]
-		if n: options[label+('　· 可装桶' if _biting(w,k,id,w.hour) else '　· 潜藏')] = _bucket.bind(w,k,id)
-	if data.tiles[k] in ['池塘','蓄水池']:
+		if not n: continue
+		var adults = _adults(k,id)
+		if n>adults: label+=' · 含鱼苗 %d'%(n-adults)
+		if adults:
+			label+=' · '+w.flora.QUALITY[_grade(k,id)]
+			if data.tiles[k] in BASINS: label+=['小型','中型','大型'][_farm(k).growth.get(id,0)]
+		options[label+(' · 可装桶' if adults and _biting(w,k,id,w.hour) else ' · 潜藏')] = _bucket.bind(w,k,id)
+	var title = '选鱼装桶 · %s水 %d℃ 水质 %d/3' % [['浅','中','深'][_depth(k)],_temp(w,k),_quality(k)]
+	if data.tiles[k] in BASINS:
+		var farm = _farm(k)
+		title+=' · %d/%d尾 · 积污%d'%[_size(k),_capacity(k),farm.silt]
 		for id in FISH:
 			if w.count('活鱼桶·'+id): options['放养 '+id] = _release.bind(w,k,id)
-		if not k in data.fed: options['投喂鱼饵　·　成对繁殖'] = _feed.bind(w,k)
-	w.menu('选鱼装桶　·　%s水　%d℃　水质 %d/3' % [['浅','中','深'][_depth(k)],_temp(w,k),_quality(k)],options,_fish_menu.bind(w,k))
+		if not k in data.fed:
+			options['投喂鱼饵 · 成对繁殖，积污＋1'] = _feed.bind(w,k)
+			options['投喂蚯蚓 · 快速育肥，不积污'] = _feed.bind(w,k,'蚯蚓')
+		else: title+=' · 已投喂'
+		options['自动投喂 · 存鱼饵×3 · 余%d/9'%farm.reserve] = _care.bind(w,k,'备饵')
+		if not farm.plants: options['种水草 · 杂草×3 · 净水防积污'] = _care.bind(w,k,'植草')
+		if farm.silt: options['换水 · 清水×2 · 清除积污'] = _care.bind(w,k,'换水')
+	w.menu(title,options,_fish_menu.bind(w,k))
 
 func _guide(w):
 	var options = {}
@@ -440,7 +548,7 @@ func _conduit(w,a,k: Vector3i,h: float,wet_tile: bool):
 	var x = k.x
 	var z = k.z
 	a.box(x,h+.067,z,.54,.136,.54,material)
-	if wet_tile: a.box(x,h+.14,z,.37,.035,.37,'5db4bf')
+	if wet_tile: a.box(x,h+.14,z,.37,.035,.37,'=5db4bf')
 	for d in DIR:
 		if not k+d in data.tiles or data.tiles[k+d]=='田埂': continue
 		var step = clampf(w.height(k+d)-h,-2.5,2.5)
@@ -451,7 +559,7 @@ func _conduit(w,a,k: Vector3i,h: float,wet_tile: bool):
 			var v = z+t*d.z
 			var dy = .14+absf(step)*.12
 			a.box(u,y+.055,v,.13 if d.x else .5,dy,.13 if d.z else .5,material)
-			a.box(u,y+.09,v,.134 if d.x else .32,dy,.134 if d.z else .32,'58abbb' if wet_tile else '645040')
+			a.box(u,y+.09,v,.134 if d.x else .32,dy,.134 if d.z else .32,'=58abbb' if wet_tile else '645040')
 		for side in [-1,1]:
 			a.box(x+d.x*.3+side*.21*d.z,h+.175+step*.3,z+d.z*.3+side*.21*d.x,.17 if d.x else .08,.08,.17 if d.z else .08,'bdc36e' if bamboo else 'a2a499')
 
@@ -474,7 +582,7 @@ func draw(w,a,c: Vector2i):
 					if n==0:
 						for i in range(-3,4):
 							var fall = .51+.08*cos(i*2.6)
-							a.box(x+i*.072,h+.36+fall*.5,z-.09+.02*sin(i),.073,fall,.11,'99e1e3' if i%2 else '68b9c9')
+							a.box(x+i*.072,h+.36+fall*.5,z-.09+.02*sin(i),.073,fall,.11,'=99e1e3' if i%2 else '=68b9c9')
 							a.box(x+i*.087,h+.402,z+.025*cos(i),.105,.083,.155,'d2f6ed')
 				elif kind in WILD and kind not in RIVER and not bridge:
 					for d in DIR:
@@ -489,6 +597,8 @@ func draw(w,a,c: Vector2i):
 								a.box(u,pad.y+.014,v,.18,.024,.165,'589375' if k.y else '64904e')
 								if j==1: a.box(u,pad.y+.061,v,.095,.078,.096,'eebbc3' if not k.y else '91ddfa')
 						break
+				if flowing and not bridge and data.has('farms') and k in data.farms and data.farms[k].plants:
+					for j in 3: a.box(x+.31,surface(w,k)+.016,z+.16*j-.24,.16,.03,.14,'72a15c')
 				if k in data.traps:
 					h = surface(w,k)-.065
 					for i in 5: a.box(x-.25+i*.06,h+.16,z,.036,.2,.34,'c59656')
@@ -501,7 +611,7 @@ func draw(w,a,c: Vector2i):
 			if kind=='水井':
 				for d in DIR:
 					a.box(x+d.x*.43,h+.23,z+d.z*.43,.14 if d.x else 1.,.46,.14 if d.z else 1.,'8a8e87')
-				a.box(x,h+.26,z,.74,.08,.74,'30738c')
+				a.box(x,h+.26,z,.74,.08,.74,'=30738c')
 				for i in [-1,1]: a.box(x+i*.4,h+.86,z,.1,1.12,.11,'865b3d')
 				a.box(x,h+1.41,z,1.15,.1,.84,'523d35')
 				a.box(x,h+1.51,z,1.13,.11,.5,'995438')
@@ -517,8 +627,8 @@ func draw(w,a,c: Vector2i):
 					for i in [-1,1]: a.box(x,h+.35,z+i*.31,.16,.71,.16,'7a5636')
 					a.box(x,h+.68,z,.18,.18,1.02,'ad8d60')
 				'洒水器':
-					a.box(x,h+.42,z,.09,.58,.09,'a65e34')
-					a.box(x,h+.72,z,.42,.085,.12,'d49656')
+					a.box(x,h+.42,z,.09,.58,.09,'@a65e34')
+					a.box(x,h+.72,z,.42,.085,.12,'@d49656')
 					if flowing:
 						for i in 8:
 							var p = Vector2.from_angle(i*PI*.25)
@@ -554,16 +664,34 @@ func _wheel(w,k: Vector3i):
 	a.finish()
 	wheels[k] = a
 
+func swimmer_height(w,k: Vector3i,p: Vector2) -> float:
+	if data.tiles[k] in RIVER: return surface(w,k)+RIVER_SLOPE*(p.y-k.z)
+	if data.tiles[k] in WILD: return surface(w,k)
+	return w.terrain_height(p)+.065
+
 func _fish(w,k: Vector3i,id: String):
-	var a = _actor(w)
-	var pigment = FISH[id][7]+('77' if FISH[id][1]==3 else 'ff')
-	a.box(0,0,0,.265,.045,.105,pigment)
-	a.box(-.165,.005,0,.065,.036,.14,pigment)
-	a.box(.084,.02,0,.026,.019,.11,'202e38')
-	if '锦鲤' in id:
-		a.box(-.061,.01,0,.065,.055,.115,'ffefd0')
-		a.box(.047,.01,0,.027,.05,.11,'fff4e1')
-	a.finish()
+	var a = Sprite3D.new()
+	a.texture = pond_art.sheet(id,FISH[id][7])
+	a.hframes = 8
+	a.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	a.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if not scales.has(id):
+		var material := StandardMaterial3D.new()
+		material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.albedo_texture = a.texture
+		material.albedo_color = Color(.86,.96,1.,.9)
+		material.roughness = .32
+		material.metallic_specular = .36
+		if FISH[id][1] == 3:
+			material.albedo_color = Color(.48,.48,.48,.75)
+			material.emission_enabled = true
+			material.emission_texture = a.texture
+			material.emission_energy_multiplier = .87
+		scales[id] = material
+	a.material_override = scales[id]
+	a.pixel_size = _fish_scale(k,id)
+	w.layer.add_child(a)
 	a.set_meta('fish',id)
 	swimmers[k] = a
 
@@ -582,7 +710,11 @@ func _visible(w,origin: Vector3i):
 			if k.y==origin.y and absi(k.x-origin.x)<=10 and absi(k.z-origin.z)<=10:
 				if wheel and data.tiles.get(k)=='水车': continue
 				if is_same(nodes,currents) and data.tiles.get(k) in RIVER: continue
-				if is_same(nodes,swimmers) and pond(k) and data.stock[k].get(nodes[k].get_meta('fish'),0)>0: continue
+				if is_same(nodes,swimmers) and pond(k):
+					var fish = nodes[k].get_meta('fish')
+					if data.stock[k].get(fish,0)>0:
+						nodes[k].pixel_size = _fish_scale(k,fish)
+						continue
 			nodes[k].queue_free()
 			nodes.erase(k)
 	for z in range(-10,11):
@@ -611,12 +743,15 @@ func tick(w,delta: float):
 		currents[k].position = Vector3(k.x,surface(w,k)+.012+RIVER_SLOPE*dz,k.z+dz)
 		currents[k].scale.x = maxf(.01,sin(PI*phase))
 	for k in swimmers:
-		var t = clock*1.15+posmod(hash(k),56)
-		var p = w.pos(k)+Vector2.from_angle(t)*.247
-		var a = swimmers[k]
-		var h: float
-		if data.tiles[k] in WILD:
-			h = surface(w,k)+(RIVER_SLOPE*(p.y-k.z) if data.tiles[k] in RIVER else 0.)
-		else: h = w.terrain_height(p)+.065
-		a.position = Vector3(p.x,h+.019,p.y)
-		a.rotation.y = -t-PI*.5+.13*sin(6*t)
+		var a: Sprite3D = swimmers[k]
+		var id = a.get_meta('fish')
+		var snail = id=='田螺'
+		var t = clock*(.13 if snail else 1.15)+posmod(hash(k),56)
+		if id=='河虾': t += .12*sin(5*t)
+		var p = w.pos(k)+Vector2.from_angle(t)*(.14 if snail else .247)
+		if not snail: a.frame = int(t*13)%8
+		a.position = Vector3(p.x,swimmer_height(w,k,p)+.019,p.y)
+		var yaw = -t-PI*.5+(.025 if snail else .095)*sin(6*t)
+		var pose = Basis(Vector3.UP,yaw)*Basis(Vector3.RIGHT,-PI/2)
+		if data.tiles[k] in RIVER: pose = Basis(Vector3.RIGHT,-atan(RIVER_SLOPE))*pose
+		a.basis = pose

@@ -45,7 +45,9 @@ func finish():
 			t.basis.y.y += .008
 			t.basis.z.z += .008
 		batch.set_instance_transform(i,t)
-		batch.set_instance_color(i,colors[i])
+		var color := colors[i]
+		if color.a < 0: color.a = 1
+		batch.set_instance_color(i,color)
 	batch.visible_instance_count = transforms.size()
 	transforms.clear()
 	colors.clear()

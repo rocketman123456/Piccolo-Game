@@ -82,12 +82,12 @@ static func hamlet(a,other: bool,origin: Vector3,lot: Callable):
 	# Bearing blocks, a hand crank and an open bail above the bucket.
 	for side in [-1,1]:
 		well.box(side*.625,2.198,-.25,.134,.236,.142,'743e31')
-		well.box(side*.625,1.96,-.25,.228,.202,.233,'4e4141')
-		well.box(side*.625,1.96,-.25,.246,.121,.127,'bb9054')
-		well.box(side*.103,1.338,-.16,.02,.194,.023,'393743')
+		well.box(side*.625,1.96,-.25,.228,.202,.233,'@4e4141')
+		well.box(side*.625,1.96,-.25,.246,.121,.127,'@bb9054')
+		well.box(side*.103,1.338,-.16,.02,.194,.023,'@393743')
 	well.box(0,1.424,-.16,.223,.031,.026,'795333')
-	well.box(.758,1.96,-.25,.223,.069,.071,'8b6c48')
-	well.box(.839,1.842,-.25,.057,.292,.058,'694434')
+	well.box(.758,1.96,-.25,.223,.069,.071,'@8b6c48')
+	well.box(.839,1.842,-.25,.057,.292,.058,'@694434')
 	well.box(.9,1.721,-.25,.161,.064,.072,'c38b4c')
 	well.box(0,2.287,-.25,1.464,.131,.172,'63362c')
 	well.box(0,2.201,-.25,.427,.052,.204,'74cdff47' if other else 'ffcb7341')
@@ -97,7 +97,7 @@ static func hamlet(a,other: bool,origin: Vector3,lot: Callable):
 	well.box(0,1.691,-.16,.025,.536,.025,'d9b374')
 	for i in 5: well.box((i-2)*.038,1.96,-.25,.029,.184,.184,'ecc880')
 	well.box(0,1.16,-.16,.23,.23,.22,'ac774a')
-	for y in [1.08,1.24]: well.box(0,y,-.16,.24,.024,.235,'444353')
+	for y in [1.08,1.24]: well.box(0,y,-.16,.24,.024,.235,'@444353')
 	well.render()
 	var seat = lot.call(a,p+Vector2(-3.15,4.65),12,3,PI,2)
 	c = seat.plan
@@ -196,7 +196,7 @@ static func _frontage(site,other: bool):
 	var frame := '48263c' if other else '483629'
 	var trim := '194858' if other else '42634c'
 	var tube := '68fff114' if other else 'ffce7114'
-	var cap := '45526a' if other else '939697'
+	var cap := '@45526a' if other else '@939697'
 	site.box(0,2.25,front+.10,width+.15,.12,.31,frame)
 	site.box(0,2.325,front+.11,width+.19,.04,.36,cap)
 	site.box(0,2.214,front+.267,width+.16,.045,.03,'b77f49')
@@ -206,12 +206,12 @@ static func _frontage(site,other: bool):
 		for y in [.36,2.04]: site.box(post,y,front+.035,.145,.052,.118,'c3ae91')
 	# Folded copper gutter, outlet shoe and downpipe hugging the left post.
 	var pipe := -width*.5+.09
-	site.box(0,2.376,front+.277,width+.144,.064,.07,trim)
+	site.box(0,2.376,front+.277,width+.144,.064,.07,'@'+trim)
 	site.box(0,2.408,front+.313,width+.152,.019,.022,cap)
-	site.box(pipe,2.291,front+.212,.137,.17,.209,trim)
-	site.box(pipe,1.262,front+.147,.069,2.032,.071,'465552')
-	for y in [.37,1.34,2.167]: site.box(pipe,y,front+.143,.097,.054,.098,'b48a58')
-	site.box(pipe,.254,front+.197,.093,.084,.163,trim)
+	site.box(pipe,2.291,front+.212,.137,.17,.209,'@'+trim)
+	site.box(pipe,1.262,front+.147,.069,2.032,.071,'@465552')
+	for y in [.37,1.34,2.167]: site.box(pipe,y,front+.143,.097,.054,.098,'@b48a58')
+	site.box(pipe,.254,front+.197,.093,.084,.163,'@'+trim)
 	site.box(pipe,.254,front+.281,.064,.053,.013,frame)
 	for item in c.parts:
 		if item.rect.position.y != c.lot.size.y-1: continue
@@ -305,7 +305,7 @@ static func _shopfront(site,other: bool):
 	for x in [-1.77,-.23]: site.box(x,2.58,2.105,.058,.98,.06,ink)
 	site.box(-1,2.47,2.17,2.34,.59,.117,gold)
 	site.box(-1,2.47,2.235,2.27,.512,.032,'19485887' if other else '42634c87')
-	for x in [-2.044,.044]: site.box(x,2.47,2.26,.073,.075,.02,gold)
+	for x in [-2.044,.044]: site.box(x,2.47,2.26,.073,.075,.02,'@'+gold)
 	site.sign_text('雾 隐 茶 屋' if other else '枫 渡 茶 屋',Vector3(-1,2.47,2.266),.332,0)
 	# Dyed strips shade the takeaway counter; the doorway has its own noren.
 	site.box(1.24,2.04,2.026,2.31,.044,.052,'b99053')
@@ -328,7 +328,7 @@ static func _shopfront(site,other: bool):
 		var x := 1.38+.2*i
 		var h := .223+.041*(i%3)
 		site.box(x,.93+.5*h,1.87,.172,h,.186,['3c6555','9a432b','345369','6a4539'][i])
-		site.box(x,.938+h,1.87,.184,.04,.196,gold)
+		site.box(x,.938+h,1.87,.184,.04,.196,'@'+gold)
 		site.box(x,.93+.5*h,1.972,.093,.146,.018,'fff0bf')
 		for j in 3: site.box(x,.89+.5*h+j*.041,1.984,.054-.01*j,.014,.009,ink)
 	for j in 2:
@@ -344,12 +344,12 @@ static func _shopfront(site,other: bool):
 	for x in [.246,2.245]:
 		site.box(x,1.356,1.737,.097,.87,.248,ink)
 		for j in 3: site.box(x,1.356,1.663+j*.075,.112,.824,.058,'a25634')
-		for y in [1.04,1.612]: site.box(x,y,1.738,.131,.048,.261,gold)
+		for y in [1.04,1.612]: site.box(x,y,1.738,.131,.048,.261,'@'+gold)
 	site.box(1.24,1.77,1.741,2.076,.061,.196,ink)
 	site.box(1.24,1.72,1.785,1.744,.042,.065,tube)
 	# Projecting sign facing the southern approach.
 	site.box(2.57,3.87,1.22,.629,.085,.102,ink)
-	for x in [2.57,2.77]: site.box(x,3.729,1.22,.023,.228,.029,gold)
+	for x in [2.57,2.77]: site.box(x,3.729,1.22,.023,.228,.029,'@'+gold)
 	site.box(2.67,3.131,1.22,.396,1.068,.115,gold)
 	site.box(2.67,3.131,1.286,.354,1.012,.027,cloth)
 	for j in 3: site.sign_text('甘味処'[j],Vector3(2.67,3.435-.307*j,1.312),.268,0)

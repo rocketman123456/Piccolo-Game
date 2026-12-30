@@ -21,6 +21,8 @@ func apply(town):
 	if RenderingServer.get_current_rendering_method() == 'forward_plus':
 		env.ssao_enabled = not low
 		env.glow_enabled = not low
+		env.ssil_enabled = level == Level.HIGH
+		env.ssr_max_steps = 72 if level == Level.HIGH else 36
 	if town.mystery: town.world.shops.mirror.size = MIRRORS[level]
 	town.climate.invalidate()
 

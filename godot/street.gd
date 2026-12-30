@@ -79,6 +79,10 @@ func location(who: String,at: int) -> int:
 		return schedules[who].rendezvous
 	return schedules[who].location(day,at)
 
+static func region_bounds(p: Vector2) -> Rect2:
+	if p.x < WEST.position.x: return Plan.TOWN
+	return ESTATE if p.x >= ESTATE.position.x else WEST
+
 static func blocked(p: Vector2,from: Vector2) -> bool:
 	if p.x < WEST.position.x: return Honmachi.blocked(p)
 	if p.x >= ESTATE.position.x:

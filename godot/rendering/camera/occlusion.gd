@@ -105,10 +105,13 @@ func _project_targets(town,camera,editing: bool):
 		var radius: float = camera.veil_radius*_focal_px/maxf(camera.near,player.z)
 		var vertical := radius*lerpf(.5,1.,sin(-camera.rotation.x))
 		town.grade.set_shader_parameter('veil',Vector4(player.x,player.y,1./radius,1./vertical))
-	town.world.sight.set_shader_parameter('player_screen',_targets[0])
-	town.grade.set_shader_parameter('player_screen',_targets[0])
+	var silhouette: bool = town.mystery and not town.indoors
+	var cutout := Vector4.ZERO if silhouette else _targets[0]
+	town.world.sight.set_shader_parameter('player_screen',cutout)
+	town.grade.set_shader_parameter('player_screen',cutout)
 	if town.mystery:
-		town.world.shops.glazing.set_shader_parameter('player_screen',_targets[0])
+		town.actors[0].show_silhouette(silhouette)
+		town.world.shops.glazing.set_shader_parameter('player_screen',cutout)
 	town.world.sight.set_shader_parameter('actor_count',0 if editing else town.actors.size())
 
 func _fade_actors(town,opacity: float,blend: float):

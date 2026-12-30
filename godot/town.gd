@@ -36,9 +36,10 @@ enum InteractionMode { EXPLORE, MENU, BUILD, INVENTORY, DIALOGUE }
 var street_visit: bool:
 	get: return mode != SessionMode.NORMAL
 var travel = preload('res://travel.gd').new(self)
+var notebook = preload('res://ui/notebook.gd').new(self)
 var preview_wild
 var preview_clock: Vector2i
-var crossing_on_foot := false
+var _visited_maps := {}
 var clock := preload('res://core/time/calendar.gd').new()
 var climate := preload('res://rendering/environment/climate.gd').new()
 var quality := preload('res://core/settings/quality.gd').new()
@@ -177,22 +178,49 @@ func _ready():
 	atlas.town = self
 	hud.add_child(atlas)
 	add_child(pad)
-	camera.environment = Environment.new()
-	camera.environment.background_mode = Environment.BG_COLOR
-	camera.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	camera.environment.fog_enabled = true
-	camera.environment.fog_mode = Environment.FOG_MODE_DEPTH
+	var env := Environment.new()
+	camera.environment = env
+	env.background_mode = Environment.BG_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_sky_contribution = 0.0
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.sky = Sky.new()
+	env.sky.radiance_size = Sky.RADIANCE_SIZE_128
+	env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+	var horizon := ProceduralSkyMaterial.new()
+	horizon.sky_curve = .34
+	horizon.ground_curve = .29
+	horizon.sun_angle_max = 4.0
+	env.sky.sky_material = horizon
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_DEPTH
 	if RenderingServer.get_current_rendering_method() == 'forward_plus':
-		camera.environment.ssao_radius = .65
-		camera.environment.ssao_intensity = 1.2
-		camera.environment.glow_intensity = .48
-		camera.environment.glow_hdr_threshold = .94
-		camera.environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-		camera.environment.tonemap_exposure = 1.13
-		camera.environment.tonemap_white = 5.0
+		env.ssao_radius = .71
+		env.ssao_intensity = 1.48
+		env.ssao_detail = .58
+		env.ssao_light_affect = .12
+		env.ssil_radius = 2.3
+		env.ssil_intensity = .86
+		env.ssr_depth_tolerance = .16
+		env.volumetric_fog_length = 49.0
+		env.volumetric_fog_ambient_inject = .24
+		env.volumetric_fog_anisotropy = .34
+		env.volumetric_fog_temporal_reprojection_amount = .78
+		env.glow_hdr_threshold = 1.02
+		env.glow_hdr_scale = 1.18
+		env.glow_hdr_luminance_cap = 7.5
+		env.set_glow_level(0,.23)
+		env.set_glow_level(1,.53)
+		env.set_glow_level(2,.37)
+		env.set_glow_level(3,.19)
+		env.set_glow_level(4,.09)
+		env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+		env.tonemap_exposure = 1.08
+		env.tonemap_white = 5.0
 	viewport.add_child(camera)
 	sun.shadow_bias = .035
-	sun.shadow_normal_bias = .55
+	sun.shadow_normal_bias = .42
+	sun.light_specular = .68
 	sun.directional_shadow_blend_splits = true
 	sun.shadow_enabled = true
 	viewport.add_child(sun)
@@ -209,7 +237,9 @@ func quality_menu():
 
 func visit_street(destination := Vector2(-3.1,-.65)):
 	if precinct.other: return
-	if wild: wild.beasts.stay_on_mountain(wild)
+	if wild:
+		wild.build.leave_upper(wild)
+		wild.beasts.stay_on_mountain(wild)
 	if street_visit:
 		wild = null
 		story.day = preview_clock.x
@@ -220,7 +250,14 @@ func visit_street(destination := Vector2(-3.1,-.65)):
 	positions[1] = destination
 	street_floor = 0
 	load_area(true)
-	tell('M 步行地图　·　Tab 手帐与全局大地图')
+	tell('M 地图　·　Tab 手帐')
+
+func trading_bag():
+	if wild: return wild
+	if not preview_wild:
+		preview_wild = preload('res://wild_world.gd').new()
+		preview_wild.start(self,false)
+	return preview_wild
 
 func return_mountain():
 	story.calendar = false
@@ -228,8 +265,7 @@ func return_mountain():
 	precinct.pos = precinct.SPAWN
 	if street_visit:
 		preview_clock = Vector2i(story.day,story.slot)
-		if not preview_wild: preview_wild = preload('res://wild_world.gd').new()
-		wild = preview_wild
+		wild = trading_bag()
 	load_area(false)
 	sounds.play('page')
 
@@ -416,7 +452,7 @@ func load_area(to_street: bool,restoring = false):
 	player = precinct.pos if precinct.active else positions[int(mystery)]
 	stride = 0.0
 	remaining = 0
-	if street_visit and wild and not wild.town: wild.start(self)
+	if street_visit and wild: story.sync_clock(minutes)
 	viewport.add_child(world)
 	world.sun_yaw = sun.rotation.y
 	world.mount(self)
@@ -428,7 +464,7 @@ func load_area(to_street: bool,restoring = false):
 	shadows.clear()
 	for i in (4 if mystery else 1):
 		var actor: Actor = PlayerScene.instantiate()
-		actor.mount(world,artists[i].frame(0,0,''))
+		actor.mount(world,artists[i].frame(0,0,''),mystery and i == 0)
 		actors.append(actor)
 		shadows.append(actor.shadow)
 	place_animals(0)
@@ -440,7 +476,13 @@ func load_area(to_street: bool,restoring = false):
 	update_controls()
 	minimap.refresh()
 	step(0)
-	if wild or street_visit: start_entry()
+	enter_region()
+
+func enter_region():
+	var region = travel.current()
+	if (wild or street_visit) and not _visited_maps.has(region):
+		_visited_maps[region] = true
+		start_entry()
 
 func toggle_night_rain():
 	climate.preview = ''
@@ -809,12 +851,6 @@ func dispatch(code: int):
 		if development and interaction_mode() == InteractionMode.EXPLORE and not session.preparing and not session.pending.is_valid(): development.menu(self)
 		return
 	if street_visit:
-		if code == Interaction.QUALITY:
-			quality_menu()
-			return
-		if code == Interaction.RETURN_TITLE:
-			_switch_scene('res://town.tscn')
-			return
 		if code == KEY_F5: return
 		if code == KEY_R and not cabin.editing and not pack.visible:
 			toggle_night_rain()
@@ -822,17 +858,21 @@ func dispatch(code: int):
 	if code == KEY_TAB and (wild or street_visit):
 		if not cabin.editing and not pack.visible and not story.calendar: travel.open()
 		return
+	if (wild or street_visit) and not session.preparing and interaction_mode() == InteractionMode.EXPLORE:
+		if code == KEY_V:
+			notebook.open()
+			return
+		if code == KEY_M:
+			atlas.open()
+			return
 	if wild and not mystery and code not in [KEY_Q,KEY_E]:
 		wild.ui.dispatch(wild,code)
 		return
 	if session.preparing and code not in [KEY_TAB,KEY_ESCAPE,KEY_Q,KEY_E]: return
-	if wild and mystery:
-		if code == KEY_V:
-			if not story.text: wild.ui.street_directory(wild)
-			return
-		if code == KEY_I and not story.text:
-			wild.ui.inventory(wild)
-			return
+	if (wild or preview_wild) and mystery and code == KEY_I and not story.text:
+		var inventory = trading_bag()
+		inventory.ui.inventory(inventory)
+		return
 	if code == KEY_V:
 		commands.open(controls,key)
 		return
@@ -850,7 +890,7 @@ func dispatch(code: int):
 				minimap.stop()
 				if controls.job == 'house': tell(interaction())
 				else: precinct.interact(self)
-			KEY_M: precinct.travel(self)
+			KEY_M: atlas.open()
 			Interaction.CRAFT: life.crafting.menu(self)
 		return
 	if not cabin.editing:
@@ -884,6 +924,10 @@ func dispatch(code: int):
 			minimap.stop()
 			return
 		if code == KEY_F and not story.text:
+			if controls.job == 'stall':
+				var inventory = trading_bag()
+				inventory.market.visit_stall(inventory)
+				return
 			if controls.job == 'shop':
 				wild.market.shop(wild)
 				return
@@ -898,7 +942,9 @@ func dispatch(code: int):
 		if wild and code == KEY_T:
 			minimap.stop()
 			advance(story.next_stop(minutes)-minutes)
-		else: story.key(code,player)
+		else:
+			story.key(code,player)
+			if code == KEY_J and not story.calendar: commands.resume()
 		if wild: save_in = minf(save_in,5)
 		if session.target and not story.text: session.release()
 		if code != KEY_J: minimap.refresh()
@@ -953,7 +999,7 @@ func passable(p: Vector2,from: Vector2,walker: Cabin) -> bool:
 	if wild and precinct.active: return not wild.blocked(p)
 	if precinct.active:
 		return precinct.bounds().has_point(p) and (precinct.inside or Mountain.walkable(p)) and not walker.blocked(p) and not sacred_art.blocked(p)
-	if not Street.WEST.has_point(p) and not Street.ESTATE.has_point(p) and not Street.Plan.TOWN.has_point(p): return false
+	if not Street.region_bounds(from).has_point(p): return false
 	if world.shops.blocked(p,null if walker == cabin else walker): return false
 	if not Street.WEST.has_point(p): return not Street.blocked(p,from)
 	if p.y < -3.5: return true
@@ -980,7 +1026,6 @@ func _step_to(next: Vector2):
 		if precinct.active: sacred_art.step_to(player)
 
 func walk(input: Vector2, delta: float, running = false):
-	var region = travel.current() if mystery else 0
 	var start = player
 	var motion = input.normalized().rotated(-quarter*PI/2)*delta*move_speed(running)
 	var parts = maxi(1,ceili(motion.length()/.08))
@@ -1014,9 +1059,6 @@ func walk(input: Vector2, delta: float, running = false):
 		# The planted leg takes weight one frame after each half-stride starts.
 		if floori(next_stride*2-.25) != floori(stride*2-.25):
 			sounds.play(footing(),-2.0 if running else -5.0,1.07 if running else 1.0)
-		if mystery and (wild or street_visit) and travel.current() != region:
-			start_entry()
-			crossing_on_foot = true
 		stride = fposmod(next_stride,1.0)
 
 var ground := .07
@@ -1042,9 +1084,7 @@ func step(delta: float):
 	present(delta)
 
 func simulate(delta: float):
-	if entry_time >= 0 and not commands.visible:
-		if not movement(): crossing_on_foot = false
-		elif not crossing_on_foot: finish_entry()
+	if entry_time >= 0 and not commands.visible and movement(): finish_entry()
 	remaining -= delta
 	if not hud.visible and (commands.visible or pack.visible or (mystery and story.text != '') or (wild and wild.naming)): hud.show()
 	gait = ''
@@ -1117,7 +1157,6 @@ func street_time() -> int:
 
 # Start after the destination has resolved its terrain, cutaway and floor.
 func start_entry():
-	crossing_on_foot = false
 	entry_time = 0.0
 	camera.reset_focus()
 	world.sight.set_shader_parameter('entry_origin',player)

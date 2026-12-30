@@ -28,8 +28,12 @@ func prompt(context,modal: bool,occupied: bool,compact: bool):
 	_set_hint(action,context.primary,modal,width)
 	if modal: return
 	_hint_width = width
-	var left_bottom = more.position.y-GAP if more.visible else BOTTOM
-	basics.position = Vector2(EDGE,left_bottom-basics.size.y)
+	var beside = more.visible and more.size.x+GAP+basics.size.x <= width
+	if beside:
+		basics.position = Vector2(more.position.x+more.size.x+GAP,BOTTOM-basics.size.y)
+	else:
+		var left_bottom = more.position.y-GAP if more.visible else BOTTOM
+		basics.position = Vector2(EDGE,left_bottom-basics.size.y)
 	support.position = Vector2(size.x-EDGE,BOTTOM)-support.size
 	var right_bottom = support.position.y-GAP if support.visible else BOTTOM
 	action.position = Vector2(size.x-EDGE,right_bottom)-action.size

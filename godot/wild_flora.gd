@@ -13,6 +13,8 @@ static var _ordinary := []
 static var _spirit := []
 static var RECIPES = preload('res://data/recipes/mountain.gd').sections.flora
 const DIRECTIONS = [Vector3i.RIGHT,Vector3i.LEFT,Vector3i(0,0,1),Vector3i(0,0,-1)]
+const QUALITY = ['普通','优良','特级']
+const ORCHARD = ['苹果树','梅树','柿子树','栗树']
 var data := {'cells':{},'drops':{}}
 var chunks := {}
 var host: WeakRef
@@ -27,6 +29,33 @@ static func _static_init():
 		CROPS[crop.id] = [crop.seasons,crop.days,crop.habit,crop.color]
 		if crop.spirit_only: _spirit.push_front(crop.id)
 		else: _ordinary.append(crop.id)
+
+# Plain goods remain implicit so old inventories and ordinary w.give calls need no migration.
+func award(w,id:String,n:int,quality:int):
+	if n<=0: return
+	w.give(id,n)
+	if quality>0:
+		var bins=data.get_or_add('quality',{}).get_or_add(id,[0,0,0])
+		bins[quality]+=n
+
+func grade(w,id:String)->int:
+	if not data.has('quality') or not data.quality.has(id) or not w.count(id): return 0
+	return 2 if data.quality[id][2] else 1
+
+func grades(w,id:String,n:int=-1)->Array:
+	var total=w.count(id) if n<0 else mini(n,w.count(id))
+	if not data.has('quality') or not data.quality.has(id): return [total,0,0]
+	var bins=data.quality[id]
+	var top=mini(total,bins[2]); var good=mini(total-top,bins[1])
+	return [total-top-good,good,top]
+
+func consume_grade(_w,id:String,n:int):
+	if not data.has('quality') or not data.quality.has(id): return
+	var bins=data.quality[id]
+	var top=mini(n,bins[2])
+	bins[2]-=top
+	bins[1]=maxi(0,bins[1]-(n-top))
+	if not bins[1] and not bins[2]: data.quality.erase(id)
 
 func _sector(k:Vector3i)->Vector3i: return Vector3i(k.x>>4,k.y,k.z>>4)
 
@@ -83,21 +112,21 @@ func seed(w):
 		for x in [-13,13]:
 			for z in [-12,-6,0,6,12]:
 				var edge=Vector3i(x,side,z)
-				if w.available(edge): _put(edge,_tree('杉树' if z<0 else ('樱花树' if not side else '御神木'),47))
+				if not w.trials.reserved(edge) and w.available(edge): _put(edge,_tree('杉树' if z<0 else ('樱花树' if not side else '御神木'),47))
 		for gx in range(-69,70,6):
 			for gz in range(-69,70,6):
 				var k = Vector3i(gx,side,gz); var v = _roll(k,30011)
 				k += Vector3i(v%3,0,(v/5)%3)
 				var meadow = sin(gx*.081+side)*cos(gz*.067)>.38
 				var avenue=absi(absi(k.x)-13)<3 and absi(k.z)<=14
-				if not avenue and (not meadow or v%5==0) and not Mountain.trail(k.x,k.z,3.2) and w.available(k):
+				if not avenue and (not meadow or v%5==0) and not w.trials.reserved(k) and not w.build.in_yard(k) and not Mountain.trail(k.x,k.z,3.2) and w.available(k):
 					var id = woods[v%woods.size()]
 					if v%5<2: id = ('白桦树' if gz< -65 else ('竹子' if gz>50 else '杉树'))
 					if id=='御神木' and not side and v%9!=0: id='橡树'
 					_put(k,_tree(id,10+v%55))
 				for j in 2:
 					var p = k+Vector3i(2+j,0,1+v%3-2*j)
-					if not w.available(p): continue
+					if w.trials.reserved(p) or w.build.in_yard(p) or not w.available(p): continue
 					var id = UNDER[_roll(p,UNDER.size())]
 					if id=='萤光草' and not side: id='艾草'
 					if id=='松茸' and (not data.cells.has(k) or data.cells[k].id!='松树'): id='香菇'
@@ -105,6 +134,22 @@ func seed(w):
 					if id=='山葵' and not w.water.wet(p): id='蕨菜'
 					if meadow and v%3!=0: id = '牧草' if j else '野谷穗'
 					_put(p,_wild(id,3))
+
+# Older saves can already have trees here. Only clear on request, never on load.
+func yard_growth() -> Array:
+	var keys = []
+	var yard = preload('res://wild_build.gd').YARD
+	for x in range(yard.position.x,yard.end.x):
+		for z in range(yard.position.y,yard.end.y):
+			var k = Vector3i(x,0,z)
+			if k in data.cells and data.cells[k].type!='田': keys.append(k)
+	return keys
+
+func clear_yard(w) -> String:
+	for k in yard_growth():
+		_remove(k)
+		w.dirty(k)
+	return '已清除试建场内的树木和草丛'
 
 func occupied(_w,k:Vector3i)->bool: return data.cells.has(k) or data.drops.has(k)
 func blocks(w,p:Vector2)->bool:
@@ -180,15 +225,11 @@ func day(w):
 			if wet: r.water=3 if k.y==0 and '东月井' in w.town.precinct.seals else 2
 			if r.id=='':
 				r.idle+=1
-				if r.idle>=8 and not r.rack: add[k]=_wild('杂草',1)
-			else:
-				var info=CROPS[r.id]; var mature = r.age>=info[1]
-				if not mature and info[0].contains(w.season) and r.water>0 and (info[2] not in ['水','稻'] or w.water.wet(k)):
-					if r.pest and w.beasts.protected_crop(k): r.pest=false
-					if not r.pest: r.age=mini(info[1],r.age+1+int(r.fert>0))
-					if not r.poll and r.age>=info[1]-2 and w.beasts.pollinated(k): r.poll=true
-					if r.age<info[1] and v%17==0 and not w.beasts.protected_crop(k): r.pest=true
-					r.fert=maxi(0,r.fert-1)
+				if r.idle%2==0:
+					r.soil=mini(4,r.get('soil',2)+1)
+					r.erase('previous')
+				if r.idle>=8 and not r.rack and not w.water.paddy(k) and not w.trials.reserved(k): add[k]=_wild('杂草',1)
+			elif r.age<CROPS[r.id][1]: _grow(w,k,r,v)
 			r.water=maxi(0,r.water-1)
 		elif r.type=='树':
 			if r.age<0 or r.rest>0:
@@ -203,6 +244,12 @@ func day(w):
 					if r.age<4 or _room(w,k,2): r.age+=1; r.health=mini(4,r.health+1)
 			else:
 				r.age=mini(90,r.age+1); r.health=mini(4,r.health+1); r.stock=mini(3,r.stock+int(v%3==0))
+				if r.id in ORCHARD:
+					if w.season=='冬': r.poll=false
+					elif w.season=='春' and not r.get('poll',false) and w.beasts.pollinated(k): r.poll=true
+					if TREES[r.id][1].contains(w.season):
+						if r.get('pruned',false): r.stock=mini(4,r.stock+1)
+						if v%9==0 and not r.get('net',false): r.stock=maxi(0,r.stock-1)
 				if w.days%3==0 and v%193==0 and r.id!='御神木': _spread(w,k,r.id,v,add)
 		else:
 			if w.season!='冬' or k.y: r.age=mini(4,r.age+1)
@@ -210,8 +257,43 @@ func day(w):
 	for k in add: _put(k,add[k])
 	w.dirty()
 
+func _grow(w,k,r,v):
+	var info=CROPS[r.id]
+	if not info[0].contains(w.season): return
+	if not r.water or (info[2] in ['水','稻'] and not w.water.wet(k)):
+		r.stress=mini(2,r.get('stress',0)+1)
+		return
+	var fish=info[2]=='稻' and w.water.rice_fish(k)
+	if fish: r.symbiosis=true
+	if r.pest and (fish or w.beasts.protected_crop(k)): r.pest=false
+	if r.pest:
+		r.stress=mini(2,r.get('stress',0)+1)
+		return
+	if not r.poll and _bloom(w,r) and w.beasts.pollinated(k): r.poll=true
+	r.age=mini(info[1],r.age+1+int(r.fert>0))
+	if r.age<info[1] and not fish and v%17==0 and not w.beasts.protected_crop(k): r.pest=true
+	r.fert=maxi(0,r.fert-1)
+
+func _quality(r)->int:
+	var score=r.get('soil',2)+r.get('line',0)+int(r.poll)+int(r.get('symbiosis',false))-r.get('stress',0)
+	return 2 if score>=5 else (1 if score>=3 else 0)
+
+func _rotation(r,id)->int:
+	var previous=r.get('previous','')
+	if not previous: return 0
+	return -1 if CROPS[previous][2]==CROPS[id][2] else 1
+
+func _soil_note(r)->String:
+	var soil=r.get('soil',2)
+	var note='地力 %d/4'%soil
+	if r.id:
+		note+=' · '+QUALITY[_quality(r)]+'预估'+(' · 已授粉' if r.poll else '')
+		if r.get('symbiosis',false): note+=' · 稻鱼共生'
+	elif r.get('previous',''): note+=' · 前茬'+r.previous+' · 休耕%d夜恢复'%(2-r.idle)
+	return note
+
 func _seed_space(w,p,add) -> bool:
-	if p in data.cleared or Mountain.trail(p.x,p.z,3.2) or not _room(w,p,2): return false
+	if w.trials.reserved(p) or w.build.in_yard(p) or p in data.cleared or Mountain.trail(p.x,p.z,3.2) or not _room(w,p,2): return false
 	if w.town.precinct.active and p.y==int(w.other) and w.player.distance_squared_to(w.pos(p))<4: return false
 	var sector=_sector(p)
 	var count=0
@@ -225,7 +307,7 @@ func _seed_space(w,p,add) -> bool:
 
 func _spread(w,k,id,v,add):
 	var is_tree=TREES.has(id); var p=k+DIRECTIONS[v%4]*(3 if is_tree else 1)
-	if chunks.get(_sector(p),{}).size()>=42 or not w.available(p) or add.has(p) or w.water.paddy(p): return
+	if w.trials.reserved(p) or w.build.in_yard(p) or chunks.get(_sector(p),{}).size()>=42 or not w.available(p) or add.has(p) or w.water.paddy(p): return
 	if is_tree and not _seed_space(w,p,add): return
 	if id in ['苔藓','山葵','紫阳花','香菇','松茸'] and w.weather!='雨' and not w.water.wet(p): return
 	if id=='藤蔓' and habitat(p,'树木',3)==null and not w.build.near(p,'石墙',2): return
@@ -237,8 +319,17 @@ func draw(w,a,c:Vector2i):
 		if r!=null:
 			if r.type=='树':
 				if not moving.has(k) or r.age<0: Paint.tree(a,k.x,y,k.z,r,k.y,w.season,v)
+				if r.get('net',false):
+					for i in 5:
+						a.box(k.x-.6+i*.3,y+1.95,k.z,.024,.024,1.4,'abc0b6')
+						a.box(k.x,y+1.95,k.z-.6+i*.3,1.4,.024,.024,'abc0b6')
 			elif r.type=='草': Paint.wild(a,k,y,r,w.season,v)
-			else: Paint.plot(a,k,y,r,CROPS.get(r.id,[]))
+			else:
+				Paint.plot(a,k,y,r,CROPS.get(r.id,[]))
+				if r.id:
+					a.box(k.x-.39,y+.23,k.z+.36,.032,.4,.032,'8c6641')
+					a.box(k.x-.39,y+.41,k.z+.36,.17,.11,.05,['b89b74','87cf92','ffd454'][_quality(r)])
+					if r.poll: a.box(k.x-.39,y+.52,k.z+.36,.07,.07,.07,'ffb9ce')
 		if data.drops.has(k): Paint.bundle(a,k,y,data.drops[k],r!=null)
 	Paint.flush(a)
 
@@ -310,6 +401,8 @@ func _collect(w,k)->String:
 func _name(r):
 	if r.type=='田':
 		if r.id=='': return '空畦'
+		if CROPS[r.id][2]=='稻' and not r.pest:
+			return r.id+' · '+['返青','分蘖','拔节','孕穗','抽穗','灌浆','成熟待割'][mini(6,r.age)]
 		return '%s · %s' % [r.id,'可收成' if r.age>=CROPS[r.id][1] else ('虫害' if r.pest else '生长 %d/%d'%[r.age,CROPS[r.id][1]])]
 	if r.type=='草': return r.id+(' · 再生中' if r.age<2 else '')
 	if r.age>=10 and r.stock==0: return r.id+' · 已采净'
@@ -323,6 +416,7 @@ func menu(w):
 	if data.cells.has(k): choices['面前 · '+_name(data.cells[k])]=_cell_menu.bind(w,k)
 	elif w.available(k):
 		choices['锄地 · 开一畦田']=_hoe.bind(w,k)
+		if data.has('root'): choices['移栽 · '+data.root.id]=_replant.bind(w,k)
 		if w.tool('锄')>=2: choices['连片开垦 · 跳过已有植被和设施']=_batch.bind(w,k,false)
 		for id in w.items:
 			if w.count(id)>0 and (SEEDS.find_key(id)!=null or id.ends_with('根株') or id=='菌棒'):
@@ -335,6 +429,10 @@ func _guide(w):
 	for id in CROPS:
 		var i=CROPS[id]; var note='· 搭架' if i[2]=='架' else ('· 湿水田' if i[2] in ['稻','水'] else '')
 		options['%s　%s　%d 天 %s'%[id,i[0],i[1],note]]=Callable()
+	options['轮作增地力，连作减地力，豆类养地，休耕两夜复原']=Callable()
+	options['地力＋种级＋授粉／稻鱼－缺水虫害：3 优良，5 特级']=Callable()
+	options['选育少收一件，优良以上可使种级升一档']=Callable()
+	options['稻束 → 晒架脱粒、晒稻谷 → 磨坊碾米；水稻也可磨糠']=Callable()
 	w.menu('野谷穗可采种 · 稻种泡水育秧 · 晒架脱粒',options)
 
 func _open(w,k):
@@ -358,21 +456,36 @@ func _cell_menu(w,k):
 			if r.age>=10:
 				var harvest=TREES[r.id][0] if TREES[r.id][1].contains(w.season) else '树枝'
 				opts['采集 · '+harvest+' / '+SEEDS[r.id]]=_gather.bind(w,k)
-			if r.id!='御神木' and r.age>=5: opts['挥斧']=_chop.bind(w,k)
+			if r.id in ORCHARD:
+				detail+=' · '+('花期' if _bloom(w,r) else TREES[r.id][1]+'季结果')+(' · 已授粉' if r.get('poll',false) else '')
+				opts['带根移起 · 石铲 · 到空地移栽']=_lift.bind(w,k)
+				if r.age>=10:
+					opts['果园管理 · 修枝 / 嫁接 / 防鸟网']=_orchard.bind(w,k)
 			if r.age<5: opts['移起幼苗 · 铲']=_dig.bind(w,k)
+			if r.id!='御神木' and r.age>=5: opts['挥斧']=_chop.bind(w,k)
 	elif r.type=='草':
 		opts['采摘 / 留种']=_gather.bind(w,k); opts['带土移植 · 铲']=_dig.bind(w,k); opts['清理草丛 · 镰刀']=_cut.bind(w,k)
 	else:
-		detail=' · %s · 肥力%d'%['湿润' if r.water or w.water.wet(k) else '干燥',r.fert]
-		opts['浇水 · 清水×1']=_water.bind(w,k); opts['施肥']=_feed.bind(w,k)
+		detail=' · %s · '%['湿润' if (w.water.wet(k) or (not w.water.paddy(k) and r.water)) else '缺水']+_soil_note(r)
+		if w.water.paddy(k):
+			opts['排水收割 · 断水过夜鱼会死亡' if w.water.wet(k) else '开闸引水']=w.water._toggle.bind(w,k)
+			if w.water.pond(k): opts['稻田养鱼 · 鱼讯与投喂']=w.water._fish_menu.bind(w,k)
+			if w.water.pond(k): opts['排水前捕捞 · 渔网']=w.water._cast.bind(w,k,'渔网')
+			for rice in ['稻秧','灵稻秧']:
+				if rice=='稻秧' or k.y: opts['浸种 · '+rice+'×3 · 种子×2 清水×1']=w.forge.craft.bind(w,w.forge.sources[rice][0])
+		if not w.water.paddy(k): opts['浇水 · 清水×1']=_water.bind(w,k)
+		opts['施肥 · 余%d天'%r.fert]=_feed.bind(w,k)
 		if r.id=='':
 			if not r.rack: opts['扎藤架 · 木棍×2 绳子×1']=_rack.bind(w,k)
 			for id in CROPS:
 				var seed_id=_seed_id(id)
-				if w.count(seed_id)>0: opts['栽种 · '+seed_id]=_sow.bind(w,k,id)
+				if w.count(seed_id)>0:
+					var rotation=['连作 −1','','轮作 +1'][_rotation(r,id)+1]
+					opts['栽种 · '+QUALITY[grade(w,seed_id)]+seed_id+' '+rotation]=_sow.bind(w,k,id)
 		else:
 			if r.pest: opts['捉去菜虫']=_weed.bind(w,k)
 			opts['收成 · '+r.id]=_harvest.bind(w,k)
+			if r.age>=CROPS[r.id][1] and _quality(r)>r.get('line',0): opts['选育 · 少收一件，种级提高一档']=_harvest.bind(w,k,true)
 			if w.tool('镰刀')>=2: opts['连片收割 · 只收成熟作物']=_batch.bind(w,k,true)
 		opts['翻除农畦 · 锄']=_clear.bind(w,k)
 	w.menu(_name(r)+detail,opts,_cell_menu.bind(w,k))
@@ -387,11 +500,15 @@ func _gather(w,k)->String:
 		if r.age<10 or r.stock<=0: return '树上尚没有可以采下的东西。'
 		var product=info[0] if info[1].contains(w.season) else '树枝'
 		var n=r.stock
+		var quality=0
 		if product in ['苹果','梅子','柿子','栗子']:
-			n+=int(w.beasts.pollinated(k))+int(k.y==0 and '西风铃' in w.town.precinct.seals)
-		w.give(product,n); w.give(SEEDS[r.id]); r.stock=0
+			var poll=r.get('poll',false) or w.beasts.pollinated(k)
+			n+=int(poll)+int(k.y==0 and '西风铃' in w.town.precinct.seals)
+			quality=int(poll)+int(r.get('pruned',false))
+			r.pruned=false
+		award(w,product,n,quality); w.give(SEEDS[r.id]); r.stock=0
 		if r.id=='御神木': w.give('灵木')
-		w.dirty(); return '拾得 %s×%d，留下了树种。'%[product,n]
+		w.dirty(); return '拾得 %s%s×%d，留下了树种。'%[QUALITY[quality],product,n]
 	if r.age<2: return '刚萌芽，等它长好再采。'
 	if BLOOMS.has(r.id) and not _bloom(w,r): return '还没开花 · '+BLOOMS[r.id]+('夜间可采' if r.id=='萤光草' else '可采')
 	var id=r.id; r.age=0
@@ -403,6 +520,51 @@ func _gather(w,k)->String:
 	if id in BLOOMS: w.give('花瓣')
 	if id in ['牧草','芒草']: w.give('杂草')
 	w.give(id+'根株'); w.dirty(); return '采得 '+id+'，另留一株供繁殖。'
+
+func _orchard(w,k):
+	var r=data.cells[k]
+	var opts={}
+	if not r.get('pruned',false): opts['修枝 · 剪毛剪或镰刀 · 催果提质']=_prune.bind(w,k)
+	opts['取下防鸟网' if r.get('net',false) else '覆盖防鸟网 · 渔网×1']=_net.bind(w,k)
+	for id in ORCHARD:
+		if id!=r.id: opts['换种嫁接 · '+SEEDS[id]+'＋绳子 · 缓苗两天']=_graft.bind(w,k,id)
+	w.menu('%s · 存果 %d · %s'%[r.id,r.stock,'已修枝' if r.get('pruned',false) else '未修枝'],opts,_cell_menu.bind(w,k))
+
+func _prune(w,k)->String:
+	var r=data.cells[k]
+	if r.age<10 or r.get('pruned',false): return '暂不需要修枝。'
+	if not w.count('剪毛剪') and not w.use_tool('镰刀',0): return '需要剪毛剪或镰刀。'
+	r.pruned=true; w.give('树枝'); w.dirty(k)
+	return '已剪下弱枝，下一批果实加快生长、品质提高。'
+
+func _net(w,k)->String:
+	var r=data.cells[k]
+	if r.erase('net'): w.give('渔网')
+	elif w.take('渔网'): r.net=true
+	else: return '需要一张渔网。'
+	w.dirty(k); return '已架网防鸟。' if r.has('net') else '已收回渔网。'
+
+func _graft(w,k,id)->String:
+	var r=data.cells[k]
+	if r.age<10 or r.id==id or id not in ORCHARD: return '需要另一种果树的成树。'
+	if not _room(w,k,2): return '先腾出树冠周围两格空间。'
+	if not w.pay({SEEDS[id]:1,'绳子':1}): return '需要'+SEEDS[id]+'与绳子各一。'
+	r.id=id; r.age=8; r.stock=0; r.poll=false; r.pruned=true
+	w.dirty(k); return '已换接为'+id+'，非冬季缓苗两天。'
+
+func _lift(w,k)->String:
+	if data.has('root'): return '请先在空地栽下手中的'+data.root.id
+	var r=data.cells[k]
+	if r.id not in ORCHARD or r.age<0 or r.rest: return '仅可移栽有根的果树。'
+	if not w.use_tool('铲',1): return '带根移栽需要石铲。'
+	data.root=r; _remove(k); w.dirty(k)
+	return '已起树，面向两格内没有邻树与建筑的空地，从山林菜单移栽。'
+
+func _replant(w,k)->String:
+	if not data.has('root'): return '没有待移栽的果树。'
+	if not w.available(k) or w.water.paddy(k) or not _room(w,k,2) or w.key(w.player)==k: return '请选择离树和建筑两格以外的旱地。'
+	_put(k,data.root); data.erase('root'); w.dirty(k)
+	return '移栽完成，树龄与果实保留。'
 
 func _dig(w,k)->String:
 	var r=data.cells.get(k)
@@ -434,6 +596,7 @@ func _chop(w,k)->String:
 	_motion(w,k,r,true)
 	var n=3 if r.age<10 else (7 if r.age>=45 else 5)
 	var items={'树枝':2,'树叶':2}; items['竹材' if r.id=='竹子' else '原木']=n; items[SEEDS[r.id]]=1
+	if r.erase('net'): items['渔网']=1
 	_drop(k,items); r.age=-1; r.rest=0; w.dirty(k); return '树倒下了。靠近树桩拾起木料与种子。'
 
 func _plant(w,k,item)->String:
@@ -498,7 +661,8 @@ func _feed(w,k)->String:
 	var r=_plot(k)
 	if r==null or r.fert>=3: return '这块地不需要再施肥。'
 	if not w.take('肥料') and not w.take('粪肥'): return '需要肥料或粪肥。'
-	r.fert=3; w.dirty(); return '肥土可促进三天的生长。'
+	r.soil=mini(4,r.get('soil',2)+2)
+	r.fert=3; w.dirty(); return '地力 %d/4，促进三天生长。'%r.soil
 
 func _rack(w,k)->String:
 	var r=_plot(k)
@@ -514,7 +678,10 @@ func _sow(w,k,id)->String:
 	if i[2]=='架' and not r.rack: return '先扎藤架。'
 	if i[2] in ['水','稻'] and not (w.water.paddy(k) and w.water.wet(k)): return '需要引水后的水田。'
 	if i[2] not in ['水','稻'] and w.water.paddy(k): return '旱地作物不能栽进水田。'
+	var quality=grade(w,_seed_id(id))
 	if not w.take(_seed_id(id)): return '没有 '+_seed_id(id)
+	r.line=quality; r.stress=0; r.symbiosis=false
+	r.soil=clampi(r.get('soil',2)+_rotation(r,id),0,4)
 	r.id=id; r.age=0; r.idle=0; r.poll=false; r.pest=false; w.dirty(); return '种下 '+id
 
 func _weed(w,k)->String:
@@ -522,19 +689,24 @@ func _weed(w,k)->String:
 	if r==null or not r.pest: return '没有发现害虫。'
 	r.pest=false; w.dirty(); return '叶背的虫已捉净。'
 
-func _harvest(w,k)->String:
+func _harvest(w,k,select=false)->String:
 	var r=_plot(k)
 	if r==null or r.id=='': return '田中没有作物。'
 	var id=r.id; var info=CROPS[id]
 	if r.age<info[1]: return '还没有成熟。'
 	if info[2]=='稻' and w.water.wet(k): return '稻穗已黄，先关闭水闸或截断水路排水。'
-	var n=2+int(r.poll)+int(r.fert>0); var out=id
+	var quality=_quality(r); var line=r.get('line',0)
+	if select and quality<=line: return '品质尚不足以选育更高一级的种子。'
+	var n=2+int(r.poll)+int(r.fert>0)-int(r.get('soil',2)==0)-int(select); var out=id
 	if info[2]=='稻': out='稻束' if id=='水稻' else '灵稻束'
-	w.give(out,n); w.give(id+'种子',2)
+	var seed_quality=line+int(select)
+	award(w,out,n,quality); award(w,id+'种子',2,seed_quality)
 	if info[2] in ['谷','稻']: w.give('稻草',2)
+	r.previous=id; r.soil=clampi(r.get('soil',2)+(2 if info[2]=='豆' else -1),0,4)
 	if info[2] in ['果','架']: r.age=maxi(1,info[1]-3)
 	else: r.id=''; r.age=0
-	r.idle=0; r.poll=false; r.pest=false; w.dirty(k); return '收获 %s×%d，另存两份种子。'%[out,n]
+	r.idle=0; r.poll=false; r.pest=false; r.stress=0; r.symbiosis=false
+	w.dirty(k); return '收获 %s%s×%d，另存两份%s种子。'%[QUALITY[quality],out,n,QUALITY[seed_quality]]
 
 func _clear(w,k)->String:
 	var r=_plot(k)

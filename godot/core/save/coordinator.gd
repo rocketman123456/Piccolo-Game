@@ -31,14 +31,14 @@ func start(development):
 	if town.persistence:
 		town.menu('鸣坂 1996　·　春日手帐',{'继续游戏　·　第 %02d 册' % journal.book:_continue_game,'从头开始　·　另开一本手帐':_new_book,'选择存档':_books,
 			'鸣坂本町　·　站前雨夜（不存档）':town._switch_scene.bind('res://honmachi_visit.tscn'),
-			'四小区　·　街区漫步（不存档）':town._switch_scene.bind('res://estate_visit.tscn'),
+			'住宅区　·　街区漫步（不存档）':town._switch_scene.bind('res://estate_visit.tscn'),
 			'商店街　·　雨夜漫步（不存档）':town._switch_scene.bind('res://street_visit.tscn'),'画质设置':town.quality_menu})
 		town.commands.feedback.text = journal.warning
 		town.hud.modulate.a = 1.0
 
 func _continue_game():
 	town.sounds.play('page')
-	if town.wild and not town.mystery and not town.wild.known: town.tell('南参道可拾树枝、碎石。C 制作石斧，M 下山逛街，Tab 看委托。')
+	if town.wild and not town.mystery and not town.wild.known: town.tell('南参道可拾树枝、碎石。C 制作石斧，M 打开地图，Tab 打开手帐。')
 
 func _summary(data: Dictionary) -> String:
 	if not data: return journal.warning if journal.warning else '空白'

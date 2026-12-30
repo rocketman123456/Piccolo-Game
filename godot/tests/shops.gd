@@ -66,13 +66,13 @@ func residence(home):
 		journal.restore(town,bytes_to_var(var_to_bytes(journal.capture(town))))
 		town.step(0)
 		assert('601 室' in town.hud.mission.text)
-		var next = '樱庭1栋2单元'
+		var next = '樱庭2栋1单元'
 		town.minimap.guide(next,town.minimap.doors[next])
 		town.minimap.advance(240)
 		town.step(0)
 		assert(town.minimap.status == '已到达'+next and town.world.shops.active.address.title == next,town.minimap.status)
 		assert(town.world.shops.active.storey == 0)
-		town.minimap.guide('标记点',Vector2(262,164))
+		town.minimap.guide('标记点',town.minimap.Plan.CENTERS[4])
 		town.minimap.advance(60)
 		town.step(0)
 		assert(not town.world.shops.active and town.shower.visible)
@@ -162,10 +162,13 @@ func run():
 	assert(town.street_visit and town.night_rain and not town.persistence and not town.commands.visible)
 	weather_preview()
 	tap(KEY_TAB)
-	assert(town.commands.visible and '恢复晴天' in town.commands.entries)
+	assert(town.commands.visible and '系统设置' in town.commands.entries)
+	town.commands.list.get_child(town.commands.entries.find('系统设置')).pressed.emit()
+	assert('恢复晴天' in town.commands.entries)
 	assert('画质设置' in town.commands.entries and '配乐' in str(town.commands.entries) and '天气调试' not in town.commands.entries)
 	tap(KEY_R)
 	assert(town.night_rain and town.commands.visible)
+	tap(KEY_ESCAPE)
 	tap(KEY_ESCAPE)
 	tap(KEY_F4)
 	assert(not town.hud.visible and town.street_closeup)
@@ -199,7 +202,7 @@ func run():
 		var district = town.minimap.zone(building.lot_bounds.get_center())
 		for page in town.atlas.tabs.size():
 			if town.minimap.district == district: break
-			tap(KEY_TAB)
+			tap(KEY_PERIOD)
 		assert(town.minimap.district == district and label in town.atlas.labels)
 		for row in town.atlas.labels.size():
 			if town.atlas.labels[town.atlas.selected] == label: break
@@ -217,8 +220,9 @@ func run():
 		var home = town.world.shops.active
 		assert(home == building,'%s: %s at %s' % [label,town.minimap.status,town.player])
 		settle_camera()
-		assert(town.camera.rotation.is_equal_approx(outside) and town.camera.camera_distance < distance*.8)
-		assert(town.camera.camera_distance <= (6.7 if mode == KEY_F4 else 9.7))
+		assert(town.camera.rotation.is_equal_approx(outside))
+		assert(is_equal_approx(town.camera.camera_distance,minf(distance,town.camera.shop_distance)))
+		assert(not town.actors[0].material_override.next_pass)
 		assert(town.camera.is_position_in_frustum(town.feet[0]))
 		if mode: tap(mode)
 		assert(home and home.lot_bounds.get_center().x == x and not town.shower.visible)
@@ -278,7 +282,7 @@ func run():
 	assert(not town.night_rain)
 	tap(KEY_P)
 	town.step(0)
-	assert(town.night_rain and town.shower.visible and town.controls.basics.contains('P  恢复晴天'))
+	assert(town.night_rain and town.shower.visible and town.controls.hint(KEY_R) == 'P  恢复晴天')
 	InputMap.action_erase_events(&'toggle_weather')
 	for event in bindings: InputMap.action_add_event(&'toggle_weather',event)
 	town.free()

@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Windows = preload('res://shop_windows.gd')
+const StallArt = preload('res://stall_art.gd')
 const Plan = preload('res://estate_plan.gd')
 const FIRST = 6
 const BAKERY = 9
@@ -45,6 +46,10 @@ static func furnish(home):
 	home.put(home.SINK,1,1)
 	home.put(home.BOOKCASE,17,21,0,1)
 	home.put(home.BOOKCASE,17,25,0,1)
+	var stall = home.address.get('stall',{})
+	if not stall.is_empty():
+		StallArt.furnish(home,stall.group)
+		return
 	match id:
 		BAKERY:
 			home.put(home.STOVE,5,1)
@@ -131,7 +136,12 @@ static func facade(a,home,item):
 	var brand = 0
 	var tube = 'ffdf9217'
 	var band = trim
-	if kind == 'shop':
+	var stall = lot.get('stall',{})
+	if not stall.is_empty():
+		trim = StallArt.ink(stall)
+		band = trim
+		tube = StallArt.LIGHT[stall.group]+'14'
+	elif kind == 'shop':
 		var trade = id-BAKERY
 		var title: String = lot.get('title',home.design.title)
 		brand = Plan.TRADES[trade].find(title.substr(title.rfind('·')+1))
@@ -144,12 +154,17 @@ static func facade(a,home,item):
 			_villa(a,axes,height,trim,TILE[(district+id)%4],item.inscription)
 		else:
 			if not lot.is_empty(): _terrace(a,height,band,kind == 'flat')
-			if kind == 'shop': _shop_sign(a,axes,id,brand,trim,tube,item.inscription)
+			if not stall.is_empty():
+				StallArt.sign(a,stall.group,height,trim,tube)
+				_letter(a,axes,item.inscription,0,height+.175,.875,minf(.295,2.93/item.inscription.length()))
+			elif kind == 'shop': _shop_sign(a,axes,id,brand,trim,tube,item.inscription)
 			else:
 				a.box(0,2.048,1.078,2.85,.35,.175,'484b55')
 				a.box(0,2.048,1.172,2.78,.294,.03,trim)
 				_letter(a,axes,item.inscription,0,2.05,1.198,minf(.21,2.62/item.inscription.length()))
 		a.glow(0,1.65,.87,'b3ebff' if id == LAUNDRY else 'ffd392',1.85)
+	elif not stall.is_empty():
+		StallArt.window(a,home,item,axes,stall,side,trim,tube)
 	elif kind == 'shop':
 		Windows.display(a,home,item,axes,trim,tube)
 		_shop_window(a,id,brand,side,trim,tube,item.sill*home.CELL,item.panes*home.CELL)
@@ -231,13 +246,13 @@ static func _letter(a,axes,text,x,y,z,size):
 	a.art.add_child(label)
 
 static func _mailboxes(a,trim):
-	a.box(0,.476,.206,.94,.608,.228,'4d535d')
+	a.box(0,.476,.206,.94,.608,.228,'@4d535d')
 	for i in 3:
 		var x = (i-1)*.304
-		a.box(x,.469,.329,.29,.535,.033,'c8c4b0')
+		a.box(x,.469,.329,.29,.535,.033,'@c8c4b0')
 		a.box(x,.625,.35,.223,.057,.015,'333942')
 		a.box(x,.523,.35,.182,.072,.016,'fff1cb')
-		a.box(x+.075,.32,.36,.056,.055,.04,trim)
+		a.box(x+.075,.32,.36,.056,.055,.04,'@'+trim)
 		if i == 1: a.box(x,.59,.372,.154,.091,.018,'ede0b2')
 	a.box(0,.792,.217,.973,.053,.298,trim)
 
@@ -245,16 +260,16 @@ static func _balcony(a,trim,side,seed):
 	# Sashes are centred 1.125 m off axis; extend the outer edge to the party wall.
 	a.box(side*.125,.015,.546,2.5,.137,.92,'bcb9a8')
 	a.box(side*.125,.04,.998,2.5,.076,.043,trim)
-	a.box(side*.125,.824,.97,2.5,.068,.072,'d9d4bc')
-	a.box(side*.125,.197,.97,2.5,.058,.054,trim)
-	for k in 10: a.box(side*.125+(k-4.5)*.25,.489,.97,.032,.645,.032,trim)
+	a.box(side*.125,.824,.97,2.5,.068,.072,'@d9d4bc')
+	a.box(side*.125,.197,.97,2.5,.058,.054,'@'+trim)
+	for k in 10: a.box(side*.125+(k-4.5)*.25,.489,.97,.032,.645,.032,'@'+trim)
 	a.box(side*1.265,1,.67,.22,2,.654,'c4c0a9')
 	a.box(side*1.265,1,1.004,.142,2,.044,trim)
 	if (seed+int(side>0))%2:
 		for x in [-.88,.88]:
-			a.box(x,1.37,.68,.041,1.165,.043,'687079')
-			a.box(x,1.78,.409,.048,.053,.609,'a6aaa1')
-		a.box(0,1.553,.689,1.92,.034,.035,'d3cec0')
+			a.box(x,1.37,.68,.041,1.165,.043,'@687079')
+			a.box(x,1.78,.409,.048,.053,.609,'@a6aaa1')
+		a.box(0,1.553,.689,1.92,.034,.035,'@d3cec0')
 		for i in 3:
 			var x = (i-1)*.531
 			var dye = CLOTH[(seed+i)%6]
@@ -281,13 +296,13 @@ static func _balcony(a,trim,side,seed):
 
 static func _shop_sign(a,axes,id,brand,trim,tube,nameplate):
 	var width = [3.68,4.84,4.38][id-BAKERY]
-	var frame = '593830' if id == BAKERY else '354553'
+	var frame = '@593830' if id == BAKERY else '@354553'
 	# Folded metal cap, recessed luminous border and a light under the drip edge.
 	for s in [-1,1]: a.box(s*1.25,2.126,.318,.095,.126,.484,frame)
 	a.box(0,2.214,.701,width,.524,.389,frame)
 	a.box(0,2.214,.909,width-.07,.455,.034,tube)
 	a.box(0,2.214,.935,width-.126,.405,.026,trim+'92')
-	a.box(0,2.49,.723,width+.052,.049,.512,'b19a79' if id == BAKERY else '8fa4aa')
+	a.box(0,2.49,.723,width+.052,.049,.512,'@b19a79' if id == BAKERY else '@8fa4aa')
 	a.box(0,1.945,.85,2.08,.031,.091,'fff3c512' if id != LAUNDRY else 'dfffff12')
 	_letter(a,axes,nameplate,0,2.214,.961,minf(.303,2.34/nameplate.length()))
 	for side in [-1,1]:
@@ -308,7 +323,7 @@ static func _shop_sign(a,axes,id,brand,trim,tube,nameplate):
 		for i in lamps:
 			var x = (float(i)/(lamps-1)-.5)*3.76
 			a.box(x,2.557,.845,.049,.089,.35,frame)
-			a.box(x,2.521,1.036,.213,.078,.137,'475564')
+			a.box(x,2.521,1.036,.213,.078,.137,'@475564')
 			a.box(x,2.472,1.036,.165,.023,.096,'fff8c112')
 	else:
 		# Stepped bars inspired by wings, a sunrise, folded linen and dew.
@@ -322,8 +337,8 @@ static func _shop_window(a,id,brand,side,trim,tube,sill,h):
 	# End stays follow the existing folded awning. Keep all hems behind
 	# the runoff plane (z=.958) so the glass still catches the rain.
 	for s in [-1,1]:
-		a.box(s*.638,1.668,.501,.041,.042,.837,'595153')
-		a.box(s*.638,1.652,.928,.059,.069,.054,'be985f')
+		a.box(s*.638,1.668,.501,.041,.042,.837,'@595153')
+		a.box(s*.638,1.652,.928,.059,.069,.054,'@be985f')
 	if id == BAKERY:
 		for i in 7:
 			a.box((i-3)*.19,1.528,.922,.135,.046,.046,trim if i%2==0 else 'f5dfa9')
@@ -332,16 +347,16 @@ static func _shop_window(a,id,brand,side,trim,tube,sill,h):
 			a.box((i-1.5)*.38,1.481,.921,.171,.168,.041,trim)
 			a.box((i-1.5)*.38,1.417,.947,.167,.02,.012,'ffdc93')
 	else:
-		a.box(0,1.524,.921,1.326,.049,.055,'364c65')
+		a.box(0,1.524,.921,1.326,.049,.055,'@364c65')
 		a.box(0,1.524,.951,1.28,.021,.01,tube)
 	# A narrow rain leader with brass straps on the outer pier.
 	if side > 0:
-		a.box(.611,.882,.189,.074,2.216,.085,'49545f')
-		for y in [.14,1.385]: a.box(.611,y,.188,.099,.046,.138,'b39c75')
+		a.box(.611,.882,.189,.074,2.216,.085,'@49545f')
+		for y in [.14,1.385]: a.box(.611,y,.188,.099,.046,.138,'@b39c75')
 	else:
 		a.box(-.599,.88,.156,.128,.317,.061,'514a4a')
 		a.box(-.599,.94,.194,.094,.123,.027,'ffdf8933')
-		a.box(-.599,.806,.191,.081,.053,.016,'b9b2a3')
+		a.box(-.599,.806,.191,.081,.053,.016,'@b9b2a3')
 	for row in 2:
 		var y = sill+(.035 if not row else h*.43+.019)
 		var seed = brand+row+int(side>0)*2
@@ -387,7 +402,7 @@ static func _service_hatch(a,id,trim,tube):
 				a.box(x,.197,.391,.108,.065,.018,'fff7d4')
 				a.box(x,.026,.387,.077,.045,.044,tube)
 			a.box(.311,.146,.359,.162,.349,.033,'354854')
-			a.box(.311,.244,.383,.107,.027,.023,'d3c8a8')
+			a.box(.311,.244,.383,.107,.027,.023,'@d3c8a8')
 			a.box(.311,.082,.395,.061,.069,.048,'ffa046')
 			a.box(-.114,-.106,.358,.483,.086,.029,'273342')
 
@@ -484,7 +499,13 @@ static func draw(a,home,item) -> bool:
 		_workbench(a,(_number(id)+item.level)%4 == 2,TRIM[id-FIRST])
 		return true
 	if item.level or residential(id): return false
-	if item.kind == home.DESK: _counter(a,id)
+	var stall = home.address.get('stall',{})
+	if not stall.is_empty():
+		if item.kind == home.DESK: _counter(a,id,stall)
+		elif item.kind == home.BOOKCASE or item.kind == home.TABLE:
+			StallArt.display(a,stall,item,item.kind == home.BOOKCASE)
+		else: return false
+	elif item.kind == home.DESK: _counter(a,id)
 	elif item.kind == home.BOOKCASE:
 		if id == LAUNDRY: _washers(a)
 		else: _shelves(a,id,item.rect.position.y)
@@ -495,9 +516,9 @@ static func draw(a,home,item) -> bool:
 	elif item.kind == home.STOVE and id == BAKERY:
 		a.box(0,.739,0,.979,1.478,.716,'6a6261')
 		for y in [.432,1.084]:
-			a.box(0,y,.363,.881,.512,.035,'b8b4a5')
+			a.box(0,y,.363,.881,.512,.035,'@b8b4a5')
 			a.box(0,y,.387,.754,.326,.021,'7d392b')
-			a.box(0,y+.197,.421,.619,.041,.078,'44383e')
+			a.box(0,y+.197,.421,.619,.041,.078,'@44383e')
 			for i in [-1,0,1]: a.box(i*.222,y-.051,.407,.178,.151,.022,'ffab4b35')
 	else: return false
 	return true
@@ -508,18 +529,18 @@ static func _wash_station(a,trim):
 	a.box(.414,.932,-.166,.095,.079,.014,'f6e5bf')
 	a.box(.414,1.057,-.231,.044,.068,.044,'d6d1b6')
 	a.box(.38,1.098,-.231,.11,.021,.043,'f4ead1')
-	for x in [-.423,-.043]: a.box(x,.544,.371,.031,.036,.078,'b18e56')
-	a.box(-.233,.544,.404,.426,.029,.032,'e0bf87')
+	for x in [-.423,-.043]: a.box(x,.544,.371,.031,.036,.078,'@b18e56')
+	a.box(-.233,.544,.404,.426,.029,.032,'@e0bf87')
 	a.box(-.233,.373,.411,.276,.366,.043,'f1ddbb')
 	for i in 2: a.box(-.233,.23+i*.042,.436,.273,.019,.011,trim)
 
 static func _workbench(a,sewing,trim):
 	a.box(-.142,.833,0,.531,.064,.367,trim)
 	if sewing:
-		a.box(.033,.997,-.084,.137,.283,.159,'363443')
-		a.box(-.116,1.126,-.084,.419,.113,.166,'454454')
-		a.box(-.278,1.026,-.084,.087,.102,.132,'333544')
-		a.box(-.278,.92,-.084,.012,.111,.014,'b8c4bd')
+		a.box(.033,.997,-.084,.137,.283,.159,'@363443')
+		a.box(-.116,1.126,-.084,.419,.113,.166,'@454454')
+		a.box(-.278,1.026,-.084,.087,.102,.132,'@333544')
+		a.box(-.278,.92,-.084,.012,.111,.014,'@b8c4bd')
 		a.box(-.141,1.227,-.088,.073,.094,.072,'d86f59')
 		for i in 3: a.box(.316,.882+i*.051,-.111,.326,.049,.24,CLOTH[i])
 	else:
@@ -530,8 +551,9 @@ static func _workbench(a,sewing,trim):
 			for i in 7: a.box(-.33+i*.061,.875,.028+j*.052,.047,.029,.042,'e5ccb2')
 		a.box(.357,.902,-.126,.256,.083,.193,'a05c46')
 
-static func _counter(a,id):
-	a.box(0,.365,0,1.186,.73,.69,TRIM[id-FIRST])
+static func _counter(a,id,stall = {}):
+	var trim = TRIM[id-FIRST] if stall.is_empty() else StallArt.ink(stall)
+	a.box(0,.365,0,1.186,.73,.69,trim)
 	a.box(0,.759,0,1.243,.074,.746,'d2a574')
 	for y in [.121,.656]: a.box(0,y,.353,1.183,.029,.021,'eac78c')
 	a.box(.259,.866,0,.504,.14,.401,'d6c8a9')
@@ -539,7 +561,9 @@ static func _counter(a,id):
 	a.box(.259,1,.196,.356,.096,.017,'293e45')
 	for i in 5: a.box(.15+i*.055,1,.209,.031,.044,.011,'a4ffb926')
 	for i in 6: a.box(.121+i*.055,.945,-.109,.043,.022,.053,'ba4934' if i==5 else '564749')
-	if id == PRODUCE:
+	if not stall.is_empty():
+		StallArt.product(a,stall.group,-.29,.796,0,stall.item.hash())
+	elif id == PRODUCE:
 		a.box(-.305,.913,0,.306,.234,.275,'ac4539')
 		a.box(-.305,1.044,0,.413,.042,.348,'bcc1b6')
 		a.box(-.305,.919,.145,.198,.138,.018,'f3e5c3')
@@ -579,8 +603,8 @@ static func _washers(a):
 		a.box(-.203,y+.71,.266,.362,.085,.018,'243540')
 		for i in 3: a.box(.128+i*.095,y+.713,.268,.057,.057,.024,'ff865329' if i==2 else 'c4e4d8')
 		_porthole(a,0,y+.342,.255,.532)
-		a.box(.34,y+.336,.256,.048,.206,.042,'637681')
+		a.box(.34,y+.336,.256,.048,.206,.042,'@637681')
 		for j in 3: a.box(-.284+j*.072,y+.713,.278,.041,.047,.012,'88f5d324')
-		a.box(.358,y+.712,.273,.104,.099,.031,'adb7b0')
+		a.box(.358,y+.712,.273,.104,.099,.031,'@adb7b0')
 		a.box(.358,y+.733,.293,.074,.019,.018,'2b3d4c')
-		for k in 3: a.box(-.36,y+.109+k*.048,.244,.136,.019,.017,'627282')
+		for k in 3: a.box(-.36,y+.109+k*.048,.244,.136,.019,.017,'@627282')

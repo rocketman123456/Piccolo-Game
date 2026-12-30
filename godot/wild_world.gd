@@ -14,9 +14,11 @@ var flora = preload('res://wild_flora.gd').new()
 var build = preload('res://wild_build.gd').new()
 var beasts = preload('res://wild_beasts.gd').new()
 var forge = preload('res://wild_forge.gd').new()
-var systems = [build,water,mines,flora,beasts,forge]
-var ui = preload('res://wild_ui.gd').new()
+var trials = preload('res://trial_grounds.gd').new()
+var village = preload('res://village_life.gd').new()
 var market = preload('res://market.gd').new()
+var systems = [build,water,mines,flora,beasts,forge,village,market,trials]
+var ui = preload('res://wild_ui.gd').new()
 var player: Vector2:
 	get: return town.player
 var other: bool:
@@ -61,15 +63,15 @@ func _climate():
 	current_season = town.season(climate_day)
 	current_weather = town.weather(climate_day)
 
-func start(scene):
+func start(scene,sync_time := true):
 	town = scene
-	town.story.sync_clock(minutes)
+	if sync_time: town.story.sync_clock(minutes)
 	for system in systems:
 		if system.has_method('seed'): system.seed(self)
 
 func snapshot() -> Dictionary:
-	var state = {items=items,known=known,durability=durability,held=held,food=food,energy=energy,effects=effects,sanctuary=sanctuary}
-	state.forge = forge.data.duplicate()
+	var state = {items=items.duplicate(),known=known.duplicate(),durability=durability.duplicate(),held=held,food=food,energy=energy,effects=effects.duplicate(),sanctuary=sanctuary}
+	state.forge = forge.data.duplicate(true)
 	state.pages = _pages.pack(self,state)
 	return state
 
@@ -78,8 +80,9 @@ func restore(state: Dictionary):
 	if not groups: return
 	sanctuary = state.sanctuary
 	for id in groups: get(id).data = groups[id]
-	forge.data = state.forge
-	for id in ['items','known','durability','effects','held','food','energy']: set(id,state[id])
+	forge.data = state.forge.duplicate(true)
+	for id in ['items','known','durability','effects']: set(id,state[id].duplicate())
+	for id in ['held','food','energy']: set(id,state[id])
 
 func count(id: String) -> int: return items.get(id,0)
 
@@ -92,6 +95,7 @@ func give(id: String,n: int = 1):
 
 func take(id: String,n: int = 1) -> bool:
 	if count(id) < n: return false
+	flora.consume_grade(self,id,n)
 	items[id] -= n
 	if not items[id]:
 		items.erase(id)
@@ -160,6 +164,7 @@ func available(k: Vector3i) -> bool:
 	return true
 
 func blocked(p: Vector2) -> bool:
+	if build.upstairs(self) and p.distance_squared_to(player)<1.: return build.blocks(self,p)
 	if not town.precinct.bounds().has_point(p) or town.sacred_art.blocked(p) or town.cabin.blocked(p): return true
 	if not walkable(p): return true
 
@@ -248,6 +253,7 @@ func advance(amount: float):
 		dirty()
 	_vitals(end)
 	forge.update(self)
+	if int(end/60)!=floori(before/60.): market.settle(self)
 	if before != int(end):
 		if (town.story.sync_clock(end) or schedule_changed) and town.mystery:
 			town.controls_dirty = true

@@ -227,7 +227,7 @@ static func _back(a,title,level,trim):
 	var warm = title in [HALL,WORKSHOP,LIBRARY]
 	for s in [-1,1]:
 		var x = s*4.6
-		a.box(x,1.78,.218,1.8,.067,.186,'676866')
+		a.box(x,1.78,.218,1.8,.067,.186,'@676866')
 		a.box(x,1.734,.237,1.66,.038,.119,'ffe3a824' if warm else 'fffce61a')
 		a.glow(x,1.54,3.75,'ffd29e' if warm else 'fff5d9',2.52)
 		if title == SCHOOL and (level or s > 0):
@@ -238,7 +238,7 @@ static func _back(a,title,level,trim):
 			for i in 4: a.box(x-.43*i,.57,.26,.16,.033,.032,'f9e8bc')
 	if title == STATION:
 		_sign(a,'售票处',-4.65,1.36,2.51,2.45,.36,trim)
-		for x in [-5.75,-3.55]: a.box(x,1.72,2.51,.032,.36,.032,'424746')
+		for x in [-5.75,-3.55]: a.box(x,1.72,2.51,.032,.36,.032,'@424746')
 		# Keep the strip map in the clear bay between lockers and machines.
 		a.box(0,.633,.156,3.86,.743,.061,'3f5356')
 		a.box(0,.633,.194,3.74,.627,.023,'ffedc9')
@@ -281,11 +281,11 @@ static func _furniture(a,h,item,title):
 		a.box(-.432,.799,.063,.023,.031,.28,'b94230')
 		if title == STATION or (title == CLINIC and not item.level and item.rect.position.x < 32):
 			# Counter grille, speaking slot and document tray.
-			for x in [-.561,.561]: a.box(x,1.06,.259,.043,.56,.047,'3b5759')
-			for y in [.935,1.317]: a.box(0,y,.259,1.13,.046,.054,'577679')
-			for x in [-.442,-.324,.324,.442]: a.box(x,1.124,.259,.022,.35,.021,'7c9794')
-			a.box(0,.804,.274,.514,.044,.151,'485358')
-			a.box(0,.829,.274,.456,.011,.117,'a9afa2')
+			for x in [-.561,.561]: a.box(x,1.06,.259,.043,.56,.047,'@3b5759')
+			for y in [.935,1.317]: a.box(0,y,.259,1.13,.046,.054,'@577679')
+			for x in [-.442,-.324,.324,.442]: a.box(x,1.124,.259,.022,.35,.021,'@7c9794')
+			a.box(0,.804,.274,.514,.044,.151,'@485358')
+			a.box(0,.829,.274,.456,.011,.117,'@a9afa2')
 		elif title == LIBRARY:
 			a.box(.36,.891,-.12,.306,.069,.243,'ac553c')
 			a.box(.36,.892,.004,.266,.048,.016,'efdfba')
@@ -294,7 +294,7 @@ static func _furniture(a,h,item,title):
 	elif item.kind == h.TABLE and title in [LIBRARY,SCHOOL]:
 		a.box(.27,.725,-.13,.091,.016,.087,'343a40')
 		if title == LIBRARY:
-			a.box(.27,.786,-.128,.026,.134,.028,'ad8744')
+			a.box(.27,.786,-.128,.026,.134,.028,'@ad8744')
 			a.box(.175,.856,-.128,.318,.077,.149,'307267')
 			a.box(.175,.811,-.128,.29,.023,.113,'ffdf9621')
 		else:
@@ -302,15 +302,15 @@ static func _furniture(a,h,item,title):
 	elif item.kind == h.BED:
 		a.box(0,.55,.28,1,.036,1.1,'f1efdb')
 		for z in [.55,.63]: a.box(0,.573,z,1,.012,.032,'65b3b4')
-		for x in [-.45,.45]: a.box(x,.462,.844,.042,.608,.045,'829799')
-		a.box(0,.756,.844,.936,.054,.054,'acbcb9')
+		for x in [-.45,.45]: a.box(x,.462,.844,.042,.608,.045,'@829799')
+		a.box(0,.756,.844,.936,.054,.054,'@acbcb9')
 		a.box(0,.636,.881,.317,.234,.031,'467478')
 		a.box(0,.641,.903,.266,.187,.015,'f7edd1')
 		for i in 3: a.box(0,.694-i*.052,.915,.201,.015,.012,'bd5042' if not i else '858982')
 	elif item.kind == h.TABLE and title == WORKSHOP:
 		for i in 3: a.box(0,.618+i*.061,.26,.89,.06,.119,'e2a663' if i%2 else 'e5bb84')
 		a.box(-.227,.628,-.21,.47,.046,.052,'604031')
-		a.box(.018,.628,-.21,.089,.095,.211,'465060')
+		a.box(.018,.628,-.21,.089,.095,.211,'@465060')
 	elif item.kind == h.CABINET and title in [SCHOOL,STATION]:
 		for i in 3:
 			for j in 4:
@@ -318,7 +318,7 @@ static func _furniture(a,h,item,title):
 				var y = .26+j*.445
 				a.box(x,y,.303,.309,.429,.041,'719190' if title == STATION else 'acb9af')
 				a.box(x,y+.108,.331,.18,.052,.026,'fff2c4')
-				a.box(x+.09,y-.029,.336,.034,.075,.034,'354049')
+				a.box(x+.09,y-.029,.336,.034,.075,.034,'@354049')
 
 static func _roof(a,home,title,trim):
 	var y = home.RISE
@@ -332,8 +332,8 @@ static func _roof(a,home,title,trim):
 		a.box(0,y+1.68,0,10.94 if title == HALL else 16.77,.17,.68,tile)
 		if title == WORKSHOP:
 			for x in [3,5]:
-				a.box(x,y+1.63,-2,.52,1.37,.52,'5a5551')
-				for i in 3: a.box(x,y+2.18+i*.096,-2,.66,.048,.66,'a5a095')
+				a.box(x,y+1.63,-2,.52,1.37,.52,'@5a5551')
+				for i in 3: a.box(x,y+2.18+i*.096,-2,.66,.048,.66,'@a5a095')
 	else:
 		a.box(0,y+.065,0,16,.13,10,'616d77')
 		for s in [-1,1]:
@@ -341,17 +341,17 @@ static func _roof(a,home,title,trim):
 			a.box(0,y+.432,s*4.9,16.1,.045,.25,trim)
 			a.box(s*7.9,y+.27,0,.2,.28,9.6,'b8b9ab')
 			a.box(s*5.6,y+.5,-2,1.48,.74,.86,'c1c2b3')
-			for i in 6: a.box(s*5.6,y+.263+i*.09,-1.548,1.2,.046,.05,'525966')
-			a.box(s*5.6,y+.886,-2,1.547,.052,.914,'858f8b')
+			for i in 6: a.box(s*5.6,y+.263+i*.09,-1.548,1.2,.046,.05,'@525966')
+			a.box(s*5.6,y+.886,-2,1.547,.052,.914,'@858f8b')
 			a.box(s*5.6,y+.92,-2,.712,.041,.709,'414957')
-			for j in 7: a.box(s*5.6+(j-3)*.096,y+.949,-2,.029,.025,.713,'a4aba3')
+			for j in 7: a.box(s*5.6+(j-3)*.096,y+.949,-2,.029,.025,.713,'@a4aba3')
 			for z in [-2.162,-1.883]:
-				a.box(s*6.877,y+.245,z,1.139,.091,.092,'999c92')
-				a.box(s*7.397,y+.198,z,.117,.138,.114,'676f70')
+				a.box(s*6.877,y+.245,z,1.139,.091,.092,'@999c92')
+				a.box(s*7.397,y+.198,z,.117,.138,.114,'@676f70')
 			if title == LIBRARY:
 				a.box(s*3,y+.24,0,2.26,.22,5.22,trim)
 				a.box(s*3,y+.38,0,2.1,.06,5,'73969b')
-				for i in 6: a.box(s*3,y+.426,i-2.5,2.14,.035,.049,'dcdace')
+				for i in 6: a.box(s*3,y+.426,i-2.5,2.14,.035,.049,'@dcdace')
 		if title == CLINIC:
 			a.box(0,y+.91,4.53,1.59,1.56,.49,trim)
 			a.box(0,y+.94,4.793,1.17,.35,.048,'e4ffed23')

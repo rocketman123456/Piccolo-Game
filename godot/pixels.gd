@@ -26,8 +26,10 @@ func _init(recipe: Dictionary):
 	var skin := Looks.color(look,'skinTone')
 	var eyes := Looks.color(look,'eyeColor')
 	_dyes.merge({
-		'd': hair.lerp(INK,0.64), 'b': hair.lerp(INK,0.33), 'h': hair,
-		'l': hair.lerp(Color('efb986'),0.22), 'H': hair.lerp(IVORY,0.38),
+		'd': hair.lerp(INK,0.78), 'b': hair.lerp(Color('302337'),0.48), 'h': hair,
+		'l': hair.lerp(Color('f2b573'),0.30), 'H': hair.lerp(IVORY,0.57),
+		'J': Looks.color(look,'coat').lerp(INK,0.68),
+		'K': Looks.color(look,'pants').lerp(INK,0.66), 'Y': Color('ffe099'),
 		'q': skin.lerp(Color('44232f'),0.79), 'z': skin.lerp(Color('ce6654'),0.25),
 		's': skin.lerp(Color('833e38'),0.39), 'f': skin, 'F': skin.lerp(IVORY,0.19),
 		'p': skin.lerp(Color('c9594f'),0.43), 'm': skin.lerp(Color('501e28'),0.78),
@@ -39,9 +41,9 @@ func _init(recipe: Dictionary):
 
 func _ramp(field: String, shade: String, dye: String, light: String):
 	var base := Looks.color(look,field)
-	_dyes[shade] = base.lerp(INK,0.34)
+	_dyes[shade] = base.lerp(INK,0.44)
 	_dyes[dye] = base
-	_dyes[light] = base.lerp(IVORY,0.24)
+	_dyes[light] = base.lerp(IVORY,0.38)
 
 func frame(direction: int, step: int, action: String) -> Texture2D:
 	if not _frames.has(action): _frames[action] = {}
@@ -69,259 +71,156 @@ func _stroke(a: Vector2i, b: Vector2i, width: int, k: String):
 		var point := Vector2(a).lerp(Vector2(b),float(i)/span).round()
 		_box(int(point.x)-radius,int(point.y)-radius,width,width,k)
 
-# Crowns wrap around the head. Bangs, temples and the nape cover the join at row 6.
-const CROWNS = [
-	[
-		'       ####  ##', '    ###hhhh##h#', '  ##hhllllhhhh##',
-		' #hhlHHllhhhhhhh#', ' #hllllhhhhhhbbhb#', '#bhhhhhhbhhhhhbbb#'
-	],[
-		'     #### ####', '   ##hhhh#hhhh#', '  #hhllhhbhhhhh#',
-		' #hllHhlhbbhllhh#', ' #lHllhhbbdhhllhb#', '#bhllhhbbdbbhhhhh#'
-	],[
-		'      #######', '    ##hhhhhhh##', '  ##hhhllllhhhh#',
-		' #hhhllHllhhhhhh#', ' #hlHllhhhhhhllhb#', '#bhllhhhhbhhhhhhb#'
-	],[
-		'       #####', '    ###hhhhh##', '  ##hhhllllhhh##',
-		' #bhhllHHlllhhhh#', ' #hhlllhhhhhhhhhh#', '#bhhhhhhhhhhbbhhb#'
-	],[
-		'    ####   ###', '  ##hllh###hhh##', ' #hhlllhhhllhhhb#',
-		' #lHlhhhlHlhhbbh#', '#bhhhbbhllhhbhhhh#', '#hhllhhhhbbhhhllh#'
-	],[
-		'     ########', '   ##hhhhhhhh##', '  #hhhllllhhhhb#',
-		' #hhllHllllhhhhb#', ' #hlHHllhhhhllhh#', '#bhlhllhhhhhhllhb#'
-	]
+# The cap carries the key light. A different edge meets each of the three views.
+const CAPS = [
+	['         dd  d','     ddddlhddh#','   ddlHllhhhlhb#','  dHllhhhhlhhbb#',' dhllhhlhhbbhhhb#','dhlhhlHlhhhbhhbb#','dlhhlhhbbhhbhbbb#'],
+	['     dddd  dd','   ddlHllddhhd','  dHllhhhbdhlhd',' dlhhhlhbbdhllh#','dlhlHlhhbdbhhlhb#','dhllhhbbddbhhhbb#','dhhhbbbd  dbbhbb#'],
+	['      ddddd','    ddlHllhdd','  ddlHllhhhhlh#',' dhlhlhhhhhhhbb#',' dlhlhhhlhhhhhbd','dhlHHllllhhlhhbb#','dllhhlhhlhhhbhbb#'],
+	['      ddddd','   dddllHllhd','  dhlHllhhhllhd',' dhllhhhlhhhhhb#',' dlhlhhlhhhbbbb#','dhHlllhhhbbhhhbb#','dhhllhhbbhhhhhbd#'],
+	['   ddd  dddd','  dlHhddllhhdd',' dhllhlHhhblhh#','dlhbbhllhhlhbbhd','dhlhlhbbbhhhhblh#',' dlHlhhhlHhbbhhb#','dlhhbbhlhhbhhbbd'],
+	['     dddddd','   ddlHllhhd d','  dlHllhhhhhdh#',' dhllhhhhhlhhhb#',' dlhlhhhhhhhbhb#','dhlHHllhlHllhbbb#','dlhlhhhlhhhlhbhb#']
 ]
-const BANGS = [
-	[
-		'#bhhhhhhbhhhbbhhb#', '#bhhhhbbhhbbdbbbb#', '#bhhbbdhbbds sdbb#',
-		' #bbdsdbds    sdb#', ' #bds ds       db#', ' #bd           db#', '  d            d'
-	],[
-		'#bhhhhbbdsdbbhhhb#', '#bhhhbbds  sbbhhb#', '#bhbbds     sdbhb#',
-		'#bbbds       sdbb#', '#dbd          dbd#', ' #bd          db#', '  d            d'
-	],[
-		'#bhhhhhhhbhhhhhhb#', '#bhhhhbbbhhhhhbhb#', '#bhhhbbdhhhbbbhhb#',
-		'#bhhbdshbbds  bhb#', '#bhbd  ds     bhb#', '#bhb          bhb#',
-		'#bbd          dbb#', '#bbd          dbb#', '#bhb          bhb#',
-		'#bhb          bhb#', '#bbb         dbb#', ' #bbd        dbb#', ' #dbd        dbd#', '  #d#        #d#'
-	],[
-		'#bbbhhhhhhhbbbhhb#', '#dbbhhhhhbbdsbbhb#', ' #bbhhhbbds  sdbb#',
-		' #bbbbds      db#', ' #hbd         db#', ' #bd          db#', '  d           db#', '               d'
-	],[
-		'#bhhhbbhhhbhhlhhb#', '#bbbhhhbbbhhhbbbd#', ' #bhhbbdhhbdbbhb#',
-		'#bhbds  bds sdbhb#', '#bbd    s     dbb#', ' #bd          db#', '  d            d'
-	],[
-		'#bhhhhhhhhhhhhhhb#', '#bhhhhhhhbhhhhbhb#', '#bhbbbbbbdbbbbhhb#',
-		'#bhbdssss ssddbhb#', '#bhb          bhb#', '#bhb          bhb#',
-		'#bhb          bhb#', '#bhb          bhb#', '#bhb          bhb#',
-		'#bbb          bbb#', '#bbb          bbb#', '#dbbd        dbbd#', ' #ddd        ddd#', '  ###        ###'
-	]
+const FRINGE = [
+	['dhhbhhblhhbhbbhb#','dbbhlhbbhbbdbbh#',' #bhbdsbbds sdb#',' dbbd  dd    db#','  db   d     bd','  d          d'],
+	['dlhhbbd   sdbbhb#','dhhbbd      dbbb#','dbbd         dbb#',' db           bd','  d           d'],
+	['dhhhlhhbhhbbhhbb#','dhhbhhbbhhbdhbhb#','dhhbbbdshbd dbhb#','dhhbd  sbd  dbhb#','dlhb    d   dbhb#','dhhb         bhb#','dbhb         bhb#','dbhbd       dbbb#','dbbbd       dbbd#',' dbbd        dbd','  dbd         d','   d'],
+	['dhhlhbbhhbdbhhb#','dbhhbbhbd  dbbb#',' dbbhhbd    dbb#',' dbhb        bb#',' dbbd        db#',' dbd          d','  d'],
+	['dbhlhbbhbbhhbhbb#',' dbbbd bhbdbbbb#','dbbd   dd    dbb#',' #bd          bd','  db          d','   d'],
+	['dhhhbhhhbhhhbhhb#','dlhbbbhbbbbbhhhb#','dhhbdsddsdssdbhb#','dhhb         bhb#','dhhb         bhb#','dhbb         bhb#','dhbb         bbh#','dbbb         bbh#','dbbd         dbb#',' dbd         dbd','  d           d']
 ]
-# Right-facing fringe and temple. The hairline opens above the visible eyebrow.
-const SIDE = [
-	[
-		'#bhhbbhhhlhhbbhhhh#', '#bhbbhhhhlhhbbbhhhb#', ' #bbhhbbhhbhdsdbhhb#',
-		'#bbhhbbbhhbd   sdbb#', '#bhbbdbbhbd      #d#', ' #bbd  bbd        #', ' #dbd  dbd',
-		'#bbbd   d', '#ddbbd', '  #bbbd', '  #dbbdd', '   #d##'
-	],[
-		'#bhhhbhhbbbhhhbhb#', '#bhhbhhbbdbbhhhbb#', '#bbhhhbbds sdbbhb#',
-		'#bhhhbbds     sdb#', '#bbhbds         d#', ' #bbd   d', ' #dbd',
-		'  #bd', '  #dbd', '   #dd', '    ##'
-	],[
-		'#bhhbhhhbhhhbhhhb#', '#bhhbhhhbhhbbhhbb#', '#bhhbhhbbhbdssdbb#',
-		'#bhhbhhbbbd    sd#', '#bhhbbhbbbd', '#bhhbbhbbbd', '#bhhbbhbbbd',
-		'#bhhbbhbbbd', '#bhbbbhbbbd', '#bhbbbhbbbd', '#bhbbbbbbbd',
-		'     dbbbbd', '     dbbbd#', '      #dd#', '       ##'
-	],[
-		'#bbbhhhbbbhhhbhhb#', '#dbbhhhhhbbhhhbbb#', ' #dbbbhhhhbbdssdb#',
-		' #dbbhhbbbds    d#', ' #dbbds dbd', '  #bd   dd', '  #dd   d',
-		'   #d', '   #dd', '    ##'
-	],[
-		'#hhbhhlhbhhhbhhhb#', '#bhhbhhhbhhbbhbhb#', ' #bbhhbbbhbdssdbb#',
-		'#bhhbbbhbbds    d#', '#bbhbds dbd', ' #dbd   dd', '#bhbd   d',
-		'#dbbd', ' #dbbd', '  #bdd', '   ###'
-	],[
-		'#bhhhhhbhhhhhhhhb#', '#bhhhbhbhhbhhhbhb#', '#bhhhbhbhhbbbbbbb#',
-		'#bhhhbhbhbds ssdd#', '#bhhhbhbhbd', '#bhhhbhbhbd', '#bhhhbhbhbd',
-		'#bhhhbhbhbd', '#bhhbbhbhbd', '#bhhbbhbhbd', '#bbhbbhbbbd',
-		'#dbbbbbbbbd', ' #dddddddd#', '  ########'
-	]
+const TEMPLE = [
+	['dhhbbhlhhbhhhhhhb#','dbbhhbhhbbbdhhbhb#',' dhbbbhlbbs dbbdb#','dbbhbbhbbd   db d',' dbbd bhbd    d','dbbb  dbd',' dbbd  d','  dbbd','  #dbbd','    d d'],
+	['dhhbhhlhhbd dbhb#','dbhlhlhhbd   dbh#','dhhlhhbbd     db#',' dbhbbbd       d',' dbbb  d','  dbd','  dbb','   dbd','    d'],
+	['dhhhlhhhlhhbbhhb#','dlhhlhbhhlhbdbb#','dhhlhhbhhhbd db#','dhhlhbbhhbb   d','dhhhb  dhbb','dhhbb  dbhb','dhhbbd dbhb','dhbbbd dbbb','dhbbbd  dbb','dbbbbd  dbd','dbbbbd   d'],
+	['dhhhbbhhbbhhbhhb#','dbbhhlhbbdbhhbhb#',' dbhhbbd   dbbhb#',' dbbbd      dbb#','  dbd   b    db#','  db   db     d','   bd   d','   dd'],
+	['dhhblhhbhblhhbhb#',' dbhhbbhlhbbhbb#','dhhbbhbbbd  dbhb#','dbbbbhbbd    dbd',' dbbd  db     d','dbbb   db',' dbbd   d',' dbbd','  dd'],
+	['dhhlhhhhlhhbhhhb#','dlhhlhbhhhbbbbbb#','dhhlhhbhhhbdssdd','dhhhbhbhhhb','dhhhbhbhhhb','dhhhbhbhhhb','dhhbbhbhhbb','dhbbbhbhbbb','dbbbbbbbbbd','dbbbbbbbbd',' dddddddd']
 ]
-const BACK = [
-	'#bhhhhhhbhhhhhhhb#', '#bhhhhhbhhhhhhhbb#', '#bbhhhbhhhhhbbhbb#',
-	'#bbhhbhhhhbbbhbbb#', '#dbbbhhhhbbbhbbbd#', ' #bbbhhhbbbhbbbb#',
-	' #dbbhbbbhbbdbbd#', '  #bbbbbhbbdbbd#', '  #dbdbbbbdbbdd#',
-	'   #ddbbdddbdd#', '    #dd#ddd#d#', '     ##s#d#s#', '       sssss'
+const NAPES = [
+	['dhhbhhlhhbbhhbhb#','dbhhlhhhbhhbhbbb#','dhhbbhbhhhbbhbbd#',' dbbhhbhbbbhbbbd','dbbhbbbbbhbbbdb#',' dbbbdbbbdbbbbd','  dbdbbbdbbdbd','  d dbdddbd d','     d  d'],
+	['dhhlhbhhhbhhlhbb#','dhhhbhhhbbhhbhbb#','dbhhbhhhbbhhbbbd#',' dbbhhhbhbbbdbb#',' dbbbbhbbbbbdbd#','  dbbbbbbbdbbd#','   ddbbbbbbdd','     dddddd'],
+	['dhhhhlhbhhhhlhbb#','dhhlhbhhbhhhbhbb#','dhhlhhhbbhhbbhhb#','dhlhhhbbhhbbbhhb#','dhhlhbhhhhbhbhhb#','dhhhbbhhbhhhbhbb#','dhhhbbbhhhbbbhbb#','dhhbbhbhhhbbbhbb#','dhhbhhbhhbbbhhbb#','dhbbhhbhbbbhhbbbd','dhbbhbbhbbbhhbbbd','dbbhbbbhbbbhbbbd#','dbbhbbbhbbbhbbbd#','dbbbdbbbbdbbbbdd',' dbbdbbbbdbbbdd',' dbd dbbddbbd d','  d   dbd dd','       d'],
+	['dhhhbbhhbbhhbhbb#','dbhhhhbbdbbhhhbb#',' dbhhbbdddbbhbb#',' dbbbbdrrrdbbbb#','  dbbbrAgRrbbb#','   dbbbrrrbbbd','    ddbbbbbdd','      ddddd'],
+	['dhhbbhhlhhbbhbhb#',' dbhhlhbbhhblhh#','dhbbhhbbhbhhhbbd#','dbhhbbhhbbbhhbb#',' dbbbhbbbdbhbbb#','  dbbbdbbbdbbd#','   ddbbbdbbbdd','     dd d dd'],
+	['dhhlhbhhhbhhhbhb#','dhhlhhhbhhhbhhhb#','dhhhhhhbbhhbhhhb#','dhhlhbhbbhhbhhbb#','dhhhhbhbhhbbbhbb#','dhbhhbhbhhbbhhbb#','dbbhbbbbhhbbbbbb#','dbbbbbbbbbbbbbb#',' dbbbbbbbbbbbbd','  dddddddddddd']
 ]
-# Long hair falls in broad overlapping locks, with a loose, moving hem.
-const FALL = [
-	'#bhhhhhhbhhhhhhhb#', '#bhhhhhbhhhhhhhbb#', '#bhhhhbblhhhhhbhb#',
-	'#bhhlhbhllhhbhbhb#', '#bhllhbhhlhhbhhbb#', '#bhlhhbhhhhhbhhbb#',
-	'#bhhhbhhhhhbbhhbb#', '#bhhhbhhhhhbbhhbb#', '#bhhhbhhhhbbhhbbb#',
-	'#bbhhbhhhhbbhhbbb#', '#bbhhbhhhbbbhbbbd#', '#bbhbbhhbbbbhbbbd#',
-	'#bhhbbhhbbbhhbbbd#', '#bhhbbhhbbbhhbbbd#', '#bhbbbhbbbhhbbbbd#',
-	'#bhbbdhbbbhbbbbbd#', '#bbbdbbbbhbbdbbbd#', '#bbddbbbbbdddbbd#',
-	' #dd#dbbbdd##dd#', '  ##  #dd#   ##', '       ##'
-]
-const BOB_END = ['#bhbbbhhhbbbhbbbd#', '#dbbbbhbbbbbbbbdd#', ' #ddddbbbbddddd##', '  ####dddd####', '      ####']
-const SIDE_FALL = ['#bhhhbhbbbd','#bhhhbhbbbd','#bhhbbhbbbd','#bhhbbhbbbd','#bhbbbhbbbd','#bhbbbhbbd#','#bbbbbhbbd#','#bbdbbbbd#',' #d#dbbd#','  # #dd#','     ##']
-const TAIL = [
-	'   #####', '  #hlhhh##', ' #hlhhbbRR#', '#bhhhb#rAg#', '#bhhb# ###',
-	'#bhbb#', '#bhbb#', '#bhbb#', ' #bhbb#', ' #bhhb#', '  #bhb#',
-	'  #dbbb#', '   #dbb#', '    #db#', '     #d#', '      #'
-]
-const TRAILING_TAIL = [
-	'     #####', '   ##hlhhh##', '  #hlhhbbbRR#', ' #hlhhbb#rAg#', ' #bhhb## ###',
-	'#bhhb#', '#bhbb#', '#bhbb#', '#bhbb#', '#bhb#', '#dbb#', '#db#', ' #d#', '  #'
-]
+const PONY = ['    dddd','  ddlHhhdd',' dlHlhhbbbd',' dhhbbdRAgR','dhhbbd rRr','dlhbbd','dhhbbd','dhhbbbd',' dbhhbbd','  dbhhbbd','   dbhbbd','   dhbbbd','  dbbbbd',' ddbbbd','   ddd']
 
-func _locks(x: int, y: int, direction: int, sway: int, running := false):
-	if look.cut == 3 and direction != 1:
-		if direction == 2 and running:
-			_stamp(x-10,y+2+sway,TRAILING_TAIL)
-		else:
-			_stamp(x+(-8 if direction == 2 else -6),y+2+sway,TAIL)
+func _locks(x: int,y: int,direction: int,sway: int,running := false):
+	if look.cut == 3:
+		var offset := -9 if direction == 2 else (-1 if direction == 1 else -5)
+		for i in PONY.size():
+			var drift := (sway - (5 if running and direction == 2 else 0))*i/14
+			_stamp_row(x+offset+drift,y+i+(6 if direction == 1 else 2),PONY[i])
 	elif look.cut == 2 or look.cut == 5:
-		if direction == 2:
-			if look.cut == 2: _stamp(x+sway,y+15,SIDE_FALL)
-		else:
-			var long_hair: bool = look.cut == 2
-			for row in (FALL.size() if long_hair else 10):
-				_stamp_row(x+(sway if row >= 12 else 0),y+6+row,FALL[row])
-			if not long_hair: _stamp(x+sway,y+16,BOB_END)
+		var locks: Array = NAPES[look.cut]
+		for i in locks.size():
+			var row: String = locks[i]
+			if direction == 2: row = row.left(7)
+			_stamp_row(x+(sway if i>9 else 0),y+7+i,row)
 
-# Half widths for cheeks, jaw and chin. The eye line stays registered to the hair.
-const JAWS = [[7,7,6,4,2],[8,8,7,6,4],[8,8,8,7,5]]
-
-# The nose projects past the brow; the jaw recedes towards the neck, not the ear.
-const PROFILE_JAWS = [
-	['dssffzfffFFfq',' dssfffffffq','  dssffffsfq','    qsssss#','      ####'],
-	['dssffzfffFFFfq',' dssffffffFfq','  dssffffffq','    qsssssq','     #####'],
-	['dssffzfffFFFfq',' dssfffffffFq',' dsssffffffsq','   qsssssssq','    #######']
-]
-
-func _profile(x: int, y: int, bent: bool):
-	_stamp(x+5,y+7,[
-		'dsssssssssssq', 'dsssfffffffFq', 'dssffFFFFFFFq',
-		'dssfffFFFFFFq', 'ssssfFFFFFFFq', 'fsfsfFFFFFFFfq', 'ssfssfFFFFFFFq'
-	])
-	_stamp(x+5,y+14,PROFILE_JAWS[look.face])
-	_stamp(x+4,y+10,[' dss','qfFfs','qzsf',' qfs','  ss'])
-	_eye(x+14,y+11,false,bent)
-	_stamp_row(x+11,y+14,'zpz')
-	_stamp(x+14,y+15,['m',' mm'] if look.expression == 1 else ['mm'])
-
-func _face(x: int, y: int, bent: bool):
-	for row in range(6,19):
-		var half: int = 8 if row < 14 else JAWS[look.face][row-14]
-		var left := x+9-half
-		var width := 2*half
-		_box(left,y+row,width,1,'q')
-		if row == 18: break
-		_box(left+1,y+row,width-2,1,'s')
-		if row < 8: continue
-		_box(left+1,y+row,width-3,1,'f')
-		if row < 17: _box(left+2,y+row,width-5,1,'F')
-	_stamp(x,y+11,[' q              q','qFs            sfq','qpf            fpq',' qs            sq'])
-	_eye(x+5,y+11,false,bent)
-	_eye(x+12,y+11,true,bent)
-	_stamp(x+4,y+14,['zpz  s zpz','    W'])
-	if look.expression == 1:
-		_stamp(x+7,y+15,['m  m',' mm'])
-	else:
-		_stamp_row(x+8,y+16,'mmm' if look.expression == 2 else 'mm')
-
-func _eye(x: int, y: int, right: bool, bent: bool):
-	if look.expression == 2:
-		_stamp(x-1,y-1,[' dd','d'] if right else ['dd','  d'])
-	else:
-		_stamp_row(x-1,y-1,'bbs' if right else 'sbb')
-	if bent:
+func _eye(x: int,y: int,closed: bool,right := false):
+	if closed:
 		_stamp_row(x-1,y+1,'d##' if right else '##d')
 	else:
-		_stamp(x-1,y+1,['e##','EeW'] if right else ['##e','WeE'])
+		_stamp(x,y,['##','#e','eE'] if right else ['##','e#','Ee'])
+	if look.expression == 2: _stamp_row(x,y-1,'sd' if right else 'ds')
 
-func _head(p: Vector2i, direction: int, bent: bool, sway: int):
-	var x := p.x-9
+func _face(x: int,y: int,profile: bool,closed: bool):
+	if profile:
+		_stamp(x+4,y+6,['dssssssssssq','dsszzzffzffq','dssfffffFFFq','dssfFFFFFFFq','dssffFFFFFFq','dssfFFFFFFFfq','dsssffzffffFq'])
+		_stamp(x+5,y+13,[['ssszfffffsq',' qssfffffq','   qsssss#','     qqqq'],['sssffffffFq',' qssfffffsq','  qssssssq','    qqqqq'],['sssffffffFq',' ssfffffffq',' qsssssssq','  qqqqqqq']][look.face])
+		_stamp(x+4,y+10,[' qss','qffz','qzsf',' qs'])
+		_eye(x+12,y+10,closed)
+		_stamp_row(x+10,y+13,'pz')
+		_stamp_row(x+14,y+14,'ms' if look.expression == 1 else 's')
+	else:
+		_stamp(x+1,y+6,[' qsssssssssssq',' qsssszzzzsssq',' qzfFFFFFFFfsq',' qsFFFFFFFFfsq','qsfFFFFFFFFffsq','zffFFFFFFFFffsz','qsfffffFfffffsq',' qszpffFffpzsq'])
+		_stamp(x+2,y+14,[['  qsfffffsq','   qszffsq','     qqq'],[' qszffffffsq','  qsszffssq','    qqqqq'],[' qsfffffffsq',' qsszzfzsssq','  qqqqqqqqq']][look.face])
+		_stamp_row(x+7,y+14,[' s','smz','sms'][look.expression])
+
+func _head(p: Vector2i,direction: int,bent: bool,sway: int):
+	var x := p.x-8
 	var y := p.y
 	var profile := direction == 2
-	if direction == 1: _locks(x,y,direction,sway)
-	elif profile: _profile(x,y,bent)
-	else: _face(x,y,bent)
-	_stamp(x,y,CROWNS[look.cut])
-	if direction == 0:
-		_stamp(x,y+6,BANGS[look.cut])
-	elif direction == 1:
-		if look.cut != 2 and look.cut != 5: _stamp(x,y+6,BACK)
-		if look.cut == 3: _stamp(x+5+sway,y+5,TAIL)
+	if direction != 1: _face(x,y,profile,bent)
+	_stamp(x,y,CAPS[look.cut])
+	if direction == 1:
+		if look.cut not in [2,5]: _stamp(x,y+7,NAPES[look.cut])
+		_locks(x,y,direction,sway)
 	else:
-		_stamp(x,y+6,SIDE[look.cut])
+		_stamp(x,y+7,TEMPLE[look.cut] if profile else FRINGE[look.cut])
+		if not profile:
+			_eye(x+5,y+10,bent)
+			_eye(x+10,y+10,bent,true)
 	match look.extras:
-		2:
-			_stamp(x+(4 if profile else 1),y+6,['   Ar',' RARr','rwyR',' Rrr',' r'])
+		2: _stamp(x+(4 if profile else 1),y+5,[' Rr R','AWgAR',' rYR',' ARr'])
 		3:
-			if profile: _stamp(x+7,y+10,['     BBBBB','BoooBy   B','     B   B','     o   o','      OOO'])
-			elif direction == 0: _stamp(x+3,y+10,['BBBBB  BBBBB','y   BBBB   o','B   B  B   B','o   o  o   o',' OOO    OOO'])
+			if profile: _stamp(x+6,y+9,['     BBBBB','oOOoBy   B','     B   o','     o   o','      OOO'])
+			elif direction == 0: _stamp(x+3,y+9,['BBBBB BBBBB','y   BOB   o','B   B B   B','o   o o   o',' OOO   OOO'])
 		4:
-			if profile:
-				_stamp(x-3,y+6,['   #rrRRRRRAAAAAAAAr#','  #rRRRRRRRRRRRRRRRr#',' #RAr#','#R# R#',' #  r#','    #'])
-			else:
-				_stamp(x,y+6,['#rAAAAAAAAAAAAARr#','#rRRRRRRRRRRRRRrr#'])
-			if direction == 1: _stamp(x+6,y+6,['Rr  Rr',' rAAr',' RrRr','Rr  Rr'])
+			_stamp(x,y+5,['rRAAAARRRRRRRRrr#','rRRRRRrrrrrrrrrr#'])
+			if direction != 0: _stamp(x+(-3 if profile else 5),y+5,['   ARr',' rRYR','rRr Rr','Rr  rr','r   r'])
 
-# Front, back and side seams, in order: sailor collar, utility jacket, knit, kimono.
+# Short school blazer, carpenter's apron, cable knit and wrap jacket.
 const FRONTS = [
-	['RRwvssvwRR','cRRwffwRRc','ccRRwwRRcj','CccjAAjccj','CccRrrRccj','cccRjRcccj','cccjjRcccj','ccccjycCcj','cCccjcccjj','ccjcjyccjj','jjjjjjjjjj'],
-	['CCwvssvwCc','RCCvwwvCRc','ARjCvvCjAR','ARccjjjcAR','gycccccjgy','iPPPPPPPii','iijjjjjiii','iiPPPPiiii','iiiiykiiii','jiiiiiiiik','jikkkkkkik'],
-	['Ccvwsswvcc','CCcRwwRccj','CCCcrrcccj','cCccccccCj','cRccRRccRj','RARRAARRAr','cRccRRccRj','CccCcccccj','cCcccccjcj','ccccjjccjj','cjcjcjcjcj'],
-	['CCwvssvwCc','ccCwvfwCcj','cccCwwCccj','Ccccwvcccj','cccwvCcccj','ccwvCccjcj','rRRRRRRRrr','RAAgyAAARr','rrRRRRRrrr','jccCccjcjj','jccCccjcjj']
+	['CvwqssqwvC','cCvwsswvCj','ccCvwRvCcj','CccjRArccj','cCccrRrjcj','cCccjRjccj','ccccjrcvcj','ccCccYjccj','cCcccjcccj','cjcjcgjcjj','jcccjjccjj','jjjjjjjjjJ'],
+	['CcwqssqwCc','ACcvwwvcAR','ARcjvvjcAr','ARccjjccAr','YriiiiiiYr','iPPPPPPiik','iijjjjjjii','iiccccjiii','iiPiiykiik','iiiiiikiik','kPiiiiiiik','kkkkiikkkk'],
+	['CRrqssqrRc','rRRAAAARRr','RAAARRRrrr','rrRRrrrRAr','cCccccjRAr','CcCccCjRRr','cRccRRjRrr','RARRAARggy','cRccRRccRj','CcCccCcccj','ccjcjccjcj','jcjcjcjcjj'],
+	['Cvwqssqwvc','cCvwsswvCj','ccCvwvwCcj','CccCvwCccj','cCccwvCcjj','cccwvCccjj','ccwvCccjcj','rRRRRRRRrr','RAAyYgAARr','rrRRrrRrrr','jccCjccjcj','jcCjjcccjj']
 ]
 const BACKS = [
-	['CvvvvvvvvC','cRwwwwwwRc','cRvvvvvvRc','cRRRRRRRRc','cjccccccjc','ccCccccccj','jcCccccccj','jcccccccjj','jccjcccjjj'],
-	['CwwwwwwwwC','cARccccARc','ccARccARcc','cccARRRccc','ccccRrcccc','cccRccRccc','ccARccARcc','ciPPPPPiic','jikkkkkkij'],
-	['CvvvvvvvvC','cRRRRRRRRc','ccCccccCcc','cccCccCccc','cRccRRccRj','RARRAARRAr','cRccRRccRj','CccCcccccj','cCcccccjcj','ccccjjccjj','cjcjcjcjcj'],
-	['CvvvvvvvvC','ccCccccCcc','ccccjccccc','ccccjccccc','cRRrccrRRc','cAARRRRAAc','rRRRgyRRRr','rRRRrrRRRr','rrrRrrRrrr']
+	['CvvvvvvvvC','cCwwwwwwCj','ccRvvvvRcj','ccjRRRRjcj','cCccjjcccj','ccCccjcccj','cCcccjcccj','cCcccjcccj','ccjccjccjj','ccjccjccjj','jjjjjjjjjJ','JjjjjJjjjJ'],
+	['Cvvvvvvvvc','CARccccARj','cCARccARcj','ccCARARccj','cCccYgcccj','ccARjrRccj','cARccjrRcj','ARcccjcrRj','iPPPPPPPii','iiikkkiiii','jcccjjccjj','jjjjjjjjJJ'],
+	['cRRRrrRRRc','rRAAAAARRr','rRRRRRRrrr','RArRrrrjjj','RArccCcccj','RrrCcccCcj','gyccRRccRj','RARRAARRAr','cRccRRccRj','cCcCccCccj','cjcjcjcjcj','jcjcjcjcjj'],
+	['Cvvvvvvvvc','ccCwwwwCcj','cccCvvCccj','cCccjjcccj','ccCccjcccj','cRRrccrRRj','cAARRRRAAc','rRARgyRARr','rRRRrrRRRr','rrrRrrRrrr','cCcccjccjj','jcjccjccjj']
 ]
 const SIDES = [
-	['vwwwwv','ccccvw','cccccR','cccccR','cccccR','cccccR'],
-	['vwwwwv','cccccR','ccccRc','cccRcc','ccRcci','ccccii','ccciii','cciiii','ciiiii'],
-	['vwwwwv','RRRRRR','cccccv','cccccC','RccRRc','ARRAAR','RccRRc'],
-	['vwwwwv','cccccw','cccccw','cccccC','ccccCc','ccccCc','RRRRRR','AAAAAA','rrrrrr']
+	['vwwwvw','ccCcvw','ccccvR','cccccA','cCccjr','cCcccR','ccccjr','ccccjc','ccjcjc','jjccjc','ccjjjj','jjjjjJ'],
+	['vwwwwv','cCcARc','cccARc','cccARc','cccAYi','cCcjPi','ccccii','cccjii','iiiPii','kkkiik','cccjii','jjjjkk'],
+	['RRRAAr','AARRRR','RRRrrr','rjcjRA','ccccRr','ccCjRr','ccRcRr','RARRgy','ccRccj','cCcccj','ccjcjc','jcjcjj'],
+	['vwwwwv','ccccvw','cccccw','cccccC','cCcccC','cccccC','ccccCj','RRRRRr','AAAAAr','rrrrrr','ccccCj','jjccjj']
 ]
 
-func _coat(p: Vector2i, direction: int, build: int):
+func _coat(p: Vector2i,direction: int,build: int):
 	var profile := direction == 2
 	var half := (5 if profile else 7)+build
 	var x := p.x-half
 	var y := p.y
-	_box(x+2,y,half*2-4,12,'#')
-	_box(x+1,y+1,half*2-2,11,'#')
-	_box(x,y+2,half*2,9,'#')
-	_box(x+1,y+2,half*2-2,9,'j')
-	_box(x+1,y+2,half*2-3,6,'c')
-	_stamp(x+1,y+2,['CC','C','C','C','c','jc','jcC','jcc'])
+	for i in 14:
+		var inset := 2 if i == 0 else int(i == 1 or (i in [8,9] and look.outfit != 2))
+		var width := 2*(half-inset)
+		_box(x+inset,y+i,width,1,'#')
+		_box(x+inset+1,y+i,width-2,1,'J' if i>11 else 'j')
+		if i<12: _box(x+inset+1,y+i,width-3,1,'c')
 	if profile:
-		_stamp(p.x-3,y+1,SIDES[look.outfit])
-		_stamp(p.x+half-2,y+2,['C#','cC#','cc#','cj#','jj#','j#'])
-		if look.outfit == 0: _stamp(p.x+half-2,y+1,['ww','vR#','Ar#',' R#',' r#'])
-	elif direction == 1: _stamp(p.x-5,y+1,BACKS[look.outfit])
-	else: _stamp(p.x-5,y+1,FRONTS[look.outfit])
-	if look.outfit == 3:
-		_box(x,y+11,half*2,5,'#')
-		_box(x+1,y+11,half*2-2,4,'i')
-		_box(x+1,y+14,half*2-2,1,'k')
-		_stamp(p.x-3,y+11,['Pkiiik','PkiiPi','ikiiPi','ikkiik'])
-	elif look.outfit == 1:
-		_box(x+1,y+10,half*2-2,2,'o')
-		_stamp(p.x+(half-4 if profile else -1),y+10,['gyy','yBy'])
+		_stamp(p.x+half-7,y+1,SIDES[look.outfit])
+		if look.outfit == 2: _stamp(x-3,y+1,['  RAAR',' RARRr','RAr#','Rr#','r#'])
+	else:
+		_stamp(p.x-5,y+1,BACKS[look.outfit] if direction == 1 else FRONTS[look.outfit])
+	if look.outfit in [1,3]:
+		var skirt: bool = look.outfit == 3
+		var hem := (half+1 if skirt else half-1)
+		for i in (7 if skirt else 4):
+			var span := hem-int(i<2 and skirt)
+			_box(p.x-span,y+12+i,span*2,1,'#')
+			_box(p.x-span+1,y+12+i,span*2-2,1,'k')
+			_box(p.x-span+1,y+12+i,span*2-4,1,'i')
+		if skirt:
+			_stamp(p.x-3,y+12,['Pkiiik','PkiiPi','ikiiPi','ikkiik','Pikiik','Pkiiik','kkKkkk'])
+			_stamp(p.x+hem-4,y+15,[' R','RYR',' R'])
+		elif direction != 1:
+			_stamp(p.x-3,y+11,['PPPPPi','kiiiik','kiiyik',' kkkk'])
+		else: _stamp(p.x-3,y+10,['roOOor','rRgyRr','Rr  rR'])
 
-func _satchel(p: Vector2i, direction: int, build: int):
+func _satchel(p: Vector2i,direction: int,build: int):
 	var side := 1 if direction == 1 else -1
-	var bag := p+Vector2i(side*(5+build),9)
-	if direction == 2: bag += Vector2i(-2,-1)
+	var bag := p+Vector2i(side*(5+build),10)
+	if direction == 2: bag += Vector2i(-1,-1)
 	var strap := p+Vector2i(-side*4,1)
-	_stroke(strap,bag,3,'o')
+	_stroke(strap,bag,3,'B')
 	_stroke(strap,bag,1,'O')
-	_stamp(bag.x-4,bag.y-1,[' #######','#OyyyyyOo#','#OOOOOOoo#','#oOOOOooB#','#BooBBooB#','#OoowyoB#','#OOoyooB#','#ooooooB#',' #######'])
+	_stamp(bag.x-4,bag.y-1,['  #BB##','#ByyyOoo#','#yOOOOoo#','#OoOOooo#','#BoBygBB#','#OoBYgBo#','#OooBooo#','#BoooooB#',' #######'])
 
 # One leg from landing through push-off and recovery: reach, heel lift, knee reach.
 # The other leg and the same-side arm are half a cycle ahead.
@@ -357,7 +256,7 @@ func _leg(side: int, direction: int, pose: Vector3i, bend: int, pelvis: Vector2i
 	else:
 		knee.x += side*((absi(pose.z)+pose.y)/6)
 		knee.y -= absi(pose.z)/3
-	var shadow := profile and side < 0
+	var shadow := (profile and side < 0) or (not profile and pose.y >= 3)
 	var trouser := 'k' if shadow else 'i'
 	var width := 6+build
 	_stroke(hip,knee,width+1,'#')
@@ -366,26 +265,26 @@ func _leg(side: int, direction: int, pose: Vector3i, bend: int, pelvis: Vector2i
 	_stroke(knee,foot,width-2,trouser)
 	if not shadow:
 		_stroke(hip+Vector2i.LEFT,knee+Vector2i.LEFT,1,'P')
-		_stamp(knee.x-1,knee.y,['iP',' kk'])
-		if foot.y-knee.y > 3: _stamp(foot.x-2,foot.y-3,['Piik','iiik','PPii'])
+		_stamp(knee.x-2,knee.y-1,[' Pii','Piik',' kkK'])
+		if foot.y-knee.y > 3: _stamp(foot.x-2,foot.y-3,['iiiK','Pikk','kKkk'])
 	if look.outfit == 1:
-		_box(foot.x-2,foot.y-2,4,2,'o')
+		_stamp(foot.x-2,foot.y-3,['oOoB','ByoB','BooB'])
 	elif look.outfit == 3:
 		_box(foot.x-2,foot.y-2,4,3,'v' if shadow else 'w')
 	if profile:
 		if pose.x < -3 and pose.y >= 3:
-			_stamp(foot.x-4,foot.y-1,['#Boo#','#BooO#',' #BooO#','  #BoO#','   #BB#','    ##'])
+			_stamp(foot.x-4,foot.y-1,['#Boo#','#BoOO#',' #Booy#','  #Boo#','   #BB#','    ##'])
 		else:
-			_stamp(foot.x-3,foot.y,['#BooO##','#BoooOOo#','#BBBBBBB#',' #######'])
+			_stamp(foot.x-3,foot.y,['#BooO##','#BoooOyo#','#BB#BBBB#',' ## ####'])
 	elif direction == 1 and pose.y >= 3:
-		_stamp(foot.x-3,foot.y,[' ####','#oOOo#','#BBBB#','#BooB#',' ####'])
+		_stamp(foot.x-3,foot.y,[' #oo#','#ByOo#','#BoBB#','#BooB#',' ####'])
 	elif direction == 1:
-		_stamp(foot.x-3,foot.y,['#oOoo#','#oooo#','#BBBB#',' ####'])
+		_stamp(foot.x-3,foot.y,['#Byoo#','#OooB#','#BBBB#',' ####'])
 	else:
-		_stamp(foot.x-3,foot.y,['#oooo#','#OOoo#','#BBBB#',' ####'])
+		_stamp(foot.x-3,foot.y,['#BooB#','#yOoo#','#ooBB#',' ####'])
 
 func _hand(p: Vector2i):
-	_stamp(p.x-2,p.y-2,[' qqq','qFFfq','qFfsq','qsfsq',' qqq'])
+	_stamp(p.x-2,p.y-1,['qFFsq','qFfzq',' qssq','  qq'])
 
 func _swing_arm(shoulder: Vector2i, side: int, direction: int, swing: int, running: bool):
 	var hand: Vector2i
@@ -411,16 +310,25 @@ func _arm(shoulder: Vector2i, hand: Vector2i, far: bool, elbow := Vector2i.ZERO)
 		elbow = (shoulder+hand)/2
 		elbow.y += 2 if absi(hand.x-shoulder.x) > 4 else 0
 	var cuff := Vector2i(Vector2(elbow).lerp(Vector2(hand),0.55).round())
-	var width := 7 if look.outfit == 3 else 6
-	_stroke(shoulder,elbow,width,'#')
+	var width := 8 if look.outfit == 3 else 6
+	# Round the sleeve cap into the collar instead of squaring off the shoulders.
+	var inward := signi(32-shoulder.x)
+	var cap := shoulder+Vector2i(inward,-1)
+	_stroke(cap,shoulder,width-1,'#')
+	_stroke(shoulder+Vector2i.DOWN,elbow,width,'#')
 	_stroke(elbow,cuff,width,'#')
 	_stroke(cuff,hand,5,'#')
-	_stroke(shoulder,elbow,width-2,'j' if far else 'c')
+	_stroke(cap,shoulder,width-3,'j' if far else 'c')
+	_stroke(shoulder+Vector2i.DOWN,elbow,width-2,'j' if far else 'c')
 	_stroke(elbow,cuff,width-2,'j' if far else 'c')
 	if not far:
 		_stroke(shoulder+Vector2i(-1,-2),elbow+Vector2i(-2,-1),1,'C')
-		_stamp(shoulder.x-2,shoulder.y-2,[' CCc','CCcj','Cc j','c  j'])
-		if look.outfit == 2: _stamp(shoulder.x-2,shoulder.y+1,['RccR','ARRA','RccR'])
+		_stamp(shoulder.x-2,shoulder.y-2,[' CC','CCcj','Cc j','c  J'])
+		match look.outfit:
+			0: _stamp(shoulder.x-2,shoulder.y+1,['Cccj','cRAj','cyrj'])
+			1: _stamp(elbow.x-2,elbow.y-2,['Cccj','wwvv','vVjj'])
+			2: _stamp(shoulder.x-2,shoulder.y+1,['RccR','ARRA','RccR'])
+			3: _stamp(elbow.x-3,elbow.y-1,['Cccj j','cRccjj','RYRjjJ','jRjjJJ',' jJJJ#'])
 	_stroke(cuff,hand,3,'s')
 	if far: _box(cuff.x-2,cuff.y-1,4,2,'j')
 	elif look.outfit == 1: _stamp(cuff.x-2,cuff.y-1,['wvvV','vVVj'])
@@ -453,8 +361,8 @@ func paint(direction: int, step: int, action: String) -> Image:
 	var lean := bend if profile else (bend>>1)
 	var build: int = look.build-1
 	var height: int = 2*(1-look.height)
-	var coat := Vector2i(32+lean,22+bend+height)
-	var head := coat+Vector2i(lean,-18+maxi(0,bend>>1))
+	var coat := Vector2i(32+lean,20+bend+height)
+	var head := coat+Vector2i(lean,-16+maxi(0,bend>>1))
 	if action == 'inspect':
 		# Tilt only the upper body. The stance and hands stay relaxed.
 		coat += Vector2i(1 if profile else 0,1)
@@ -473,11 +381,11 @@ func paint(direction: int, step: int, action: String) -> Image:
 		sway = signi(swing)
 		if running:
 			if profile: coat.x += 2
-			head = coat+Vector2i(2,-17) if profile else coat+Vector2i(0,-16 if direction == 0 else -18)
+			head = coat+Vector2i(2,-15) if profile else coat+Vector2i(0,-14 if direction == 0 else -16)
 	var near_arm := coat+Vector2i(-1 if profile else 7+build,4)
 	var far_arm := coat+Vector2i(2 if profile else -7-build,4)
-	var near_hand := near_arm+Vector2i(0 if profile else 1,10)
-	var far_hand := far_arm+Vector2i(0 if profile else -1,10)
+	var near_hand := near_arm+Vector2i(0 if profile else 1,11)
+	var far_hand := far_arm+Vector2i(0 if profile else -1,11)
 	if working:
 		near_hand = MOTION[action][step]
 		if direction == 1: near_hand.y -= 3
@@ -487,7 +395,7 @@ func paint(direction: int, step: int, action: String) -> Image:
 	var pelvis := Vector2i(32,coat.y+10)
 	_leg(-1,direction,far_leg,bend,pelvis,build)
 	_leg(1,direction,near_leg,bend,pelvis,build)
-	if direction != 1: _locks(head.x-9,head.y,direction,sway,running)
+	if direction != 1: _locks(head.x-8,head.y,direction,sway,running)
 	if moving:
 		if profile or direction == 1: _swing_arm(far_arm,-1,direction,swing,running)
 		if direction == 1: _swing_arm(near_arm,1,direction,-swing,running)
@@ -495,17 +403,20 @@ func paint(direction: int, step: int, action: String) -> Image:
 	_coat(coat,direction,build)
 	if moving:
 		if direction == 0: _swing_arm(far_arm,-1,direction,swing,running)
-	elif not profile: _arm(far_arm,far_hand,false)
+	elif not profile: _arm(far_arm,far_hand,false,far_arm+Vector2i(-2,6))
 	if look.extras == 1: _satchel(coat,direction,build)
 	if action == 'sow':
 		_stamp(far_hand.x-2,far_hand.y-3,[' ######','#gggggg#','#wwwwww#','#wwLGww#','#wwGLww#','#vvvvvv#',' ######'])
 		_hand(far_hand)
 	if moving:
 		if direction != 1: _swing_arm(near_arm,1,direction,-swing,running)
-	elif profile and not working:
-		_arm(near_arm,near_hand+Vector2i(2,0),false,near_arm+Vector2i(-1,5))
+	elif not working:
+		if profile: _arm(near_arm,near_hand+Vector2i(3,0),false,near_arm+Vector2i(-1,5))
+		else: _arm(near_arm,near_hand,false,near_arm+Vector2i(2,6))
 	else: _arm(near_arm,near_hand,false)
-	if profile:
+	if direction == 1:
+		_stamp(coat.x-4,coat.y-4,['#qqssssq#','#qsssssq#','#ssfffsq#',' #vvvvv#',' #vwwwv#'])
+	elif profile:
 		_stamp(coat.x-3,coat.y-2,['#ssssf#','#ssssf#','#vvvvww#'])
 		if look.outfit == 0: _stamp(coat.x-2,coat.y+1,['#wvvvR#',' #ccr#'])
 	_head(head,direction,bend >= 3 or (action == 'inspect' and step == 2),sway)

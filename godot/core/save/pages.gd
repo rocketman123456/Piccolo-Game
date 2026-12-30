@@ -17,7 +17,11 @@ func pack(world,state: Dictionary) -> Dictionary:
 	var pages = {}
 	for id in SPATIAL:
 		var fields = world.get(id).data
-		state[id] = fields.duplicate()
+		state[id] = {}
+		for name in fields:
+			if name in SPATIAL[id]: continue
+			var value = fields[name]
+			state[id][name] = value.duplicate(true) if value is Dictionary or value is Array else value
 		for field in SPATIAL[id]:
 			state[id][field] = {}
 			var cells = fields[field]
@@ -42,7 +46,7 @@ static func unpack(state: Dictionary) -> Dictionary:
 	var result = {}
 	for id in SPATIAL:
 		if not state.get(id) is Dictionary: return {}
-		result[id] = state[id].duplicate()
+		result[id] = state[id].duplicate(true)
 		for field in SPATIAL[id]:
 			var empty = state[id].get(field)
 			if not empty is Dictionary or not empty.is_empty(): return {}

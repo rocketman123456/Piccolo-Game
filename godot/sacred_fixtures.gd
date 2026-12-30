@@ -3,6 +3,7 @@ extends RefCounted
 # All measurements are local to a construction piece, including the light anchors.
 const RED = 'bd4028'
 const GOLD = 'eebc62'
+const GILT = '@'+GOLD
 const WOOD = '653234'
 const INK = '343445'
 const PAPER = 'fff1cc'
@@ -13,32 +14,32 @@ static func portico(a):
 		var x = s*.952
 		a.box(x,.917,.082,.16,1.834,.235,'a73625')
 		a.box(x,.133,.082,.203,.266,.272,INK)
-		for y in [.281,1.553]: a.box(x,y,.082,.185,.047,.265,'d2994e')
+		for y in [.281,1.553]: a.box(x,y,.082,.185,.047,.265,'@d2994e')
 		a.box(x,1.624,.148,.252,.099,.34,WOOD)
 		a.box(x,1.718,.231,.36,.091,.49,RED)
 		a.box(x,1.816,.359,.223,.111,.79,WOOD)
-		a.box(x,1.815,.764,.147,.073,.023,GOLD)
+		a.box(x,1.815,.764,.147,.073,.023,GILT)
 		a.box(x,1.897,.419,.498,.067,.674,RED)
 		# Paper glows through the bronze cage, separate from the votive flames.
 		var lamp = s*1.118
-		a.box(lamp,1.774,.623,.03,.218,.03,INK)
+		a.box(lamp,1.774,.623,.03,.218,.03,'@'+INK)
 		a.box(lamp,1.462,.623,.235,.339,.235,'ffb44e26')
 		for y in [1.287,1.637]:
-			a.box(lamp,y,.623,.287,.046,.287,INK)
-			a.box(lamp,y+.012,.623,.298,.016,.298,GOLD)
+			a.box(lamp,y,.623,.287,.046,.287,'@'+INK)
+			a.box(lamp,y+.012,.623,.298,.016,.298,GILT)
 		for u in [-.111,.111]:
-			for v in [-.111,.111]: a.box(lamp+u,1.462,.623+v,.026,.338,.026,WOOD)
-		a.box(lamp,1.462,.623,.247,.025,.247,'bd6128')
-		a.box(lamp,1.228,.623,.056,.076,.056,GOLD)
+			for v in [-.111,.111]: a.box(lamp+u,1.462,.623+v,.026,.338,.026,'@'+WOOD)
+		a.box(lamp,1.462,.623,.247,.025,.247,'@bd6128')
+		a.box(lamp,1.228,.623,.056,.076,.056,GILT)
 		a.box(lamp,1.126,.623,.065,.13,.065,RED)
 	a.box(0,1.948,.449,2.89,.108,.79,WOOD)
 	# Exposed rafter tails, with gilt caps beneath the projecting canopy.
 	for j in range(-6,7):
 		var x = j*.207
 		a.box(x,2.031,.53,.098,.082,.922,'a5472b')
-		a.box(x,2.031,.997,.086,.066,.022,GOLD)
+		a.box(x,2.031,.997,.086,.066,.022,GILT)
 		a.box(x,2.031,1.012,.034,.031,.014,WOOD)
-	a.box(0,1.961,.856,2.941,.042,.044,GOLD)
+	a.box(0,1.961,.856,2.941,.042,.044,GILT)
 	a.box(0,2.176,.773,2.663,.37,.446,RED)
 	for i in 4:
 		a.box(0,2.486-i*.031,.326+i*.232,2.92+i*.072,.104,.232,'344459')
@@ -54,10 +55,10 @@ static func portico(a):
 		a.box(x,y-.04,1.124,.15,.073,.035,'df9c48')
 		a.box(x,y+.047,1.006,.15,.103,.414,'26394a')
 		a.box(x,y+.113,1.008,.054,.05,.433,'809596')
-		a.box(x,y+.05,1.221,.078,.081,.028,GOLD)
+		a.box(x,y+.05,1.221,.078,.081,.028,GILT)
 	for j in 8:
 		var angle = j*TAU/8
-		a.box(.108*cos(angle),2.607+.108*sin(angle),1.145,.066,.066,.049,GOLD)
+		a.box(.108*cos(angle),2.607+.108*sin(angle),1.145,.066,.066,.049,GILT)
 	a.box(0,2.607,1.163,.101,.101,.05,'fff0ad')
 	# Split, short noren: keep the middle of the walkway open.
 	for i in 6:
@@ -97,36 +98,36 @@ static func _offering(a,stage,preview):
 		a.box(-.22,.385,.291,.044,.042,.019,'a58950')
 		return
 	for side in [-1,1]:
-		a.box(side*.388,.516,.31,.082,.089,.055,GOLD)
+		a.box(side*.388,.516,.31,.082,.089,.055,GILT)
 		a.box(side*.331,.322,.268,.047,.318,.029,WOOD)
 		for h in [.213,.427]:
 			a.box(side*.331,h,.288,.123,.061,.022,'bf7938')
-			a.box(side*.331,h,.307,.037,.035,.019,GOLD)
+			a.box(side*.331,h,.307,.037,.035,.019,GILT)
 		for h in [.25,.362]: a.box(side*.222,h,.264,.174,.012,.017,'862f28')
-	for i in range(-2,3): a.box(0,.308+i*.044,.267,.27-abs(i)*.088,.044,.02,GOLD)
+	for i in range(-2,3): a.box(0,.308+i*.044,.267,.27-abs(i)*.088,.044,.02,GILT)
 	a.box(0,.308,.28,.073,.072,.014,RED)
 	if stage < 3: return
 	for side in [-1,1]: a.box(side*.39,.836,-.276,.083,1.672,.09,RED)
 	a.box(0,1.65,-.276,.97,.098,.13,WOOD)
-	a.box(0,1.518,-.276,.166,.173,.16,GOLD)
-	a.box(0,1.433,-.276,.22,.053,.21,'cd853c')
-	a.box(0,1.481,-.276,.183,.025,.183,'ffdd8a')
+	a.box(0,1.518,-.276,.166,.173,.16,GILT)
+	a.box(0,1.433,-.276,.22,.053,.21,'@cd853c')
+	a.box(0,1.481,-.276,.183,.025,.183,'@ffdd8a')
 	a.box(0,1.445,-.276,.029,.086,.224,WOOD)
 	for side in [-1,1]:
 		a.box(side*.39,.123,-.276,.115,.246,.123,INK)
-		a.box(side*.39,1.581,-.276,.121,.052,.141,GOLD)
+		a.box(side*.39,1.581,-.276,.121,.052,.141,GILT)
 	for i in 10: a.box(0,1.38-i*.059,-.276,.06,.06,.06,PAPER if i%2 else RED)
-	a.box(0,.773,-.276,.1,.084,.097,GOLD)
+	a.box(0,.773,-.276,.1,.084,.097,GILT)
 	a.box(0,.683,-.276,.12,.113,.112,RED)
 	if stage == 4:
 		for side in [-1,1]:
 			var x = side*.25
-			a.box(x,1.516,-.276,.024,.18,.024,GOLD)
+			a.box(x,1.516,-.276,.024,.18,.024,GILT)
 			a.box(x,1.303,-.276,.166,.236,.166,'ffbd5200')
 			for u in [-.078,.078]:
 				for v in [-.078,.078]: a.box(x+u,1.303,-.276+v,.018,.236,.018,WOOD)
 			a.box(x,1.303,-.276,.176,.019,.176,'d57a2c')
-			a.box(x,1.129,-.276,.054,.067,.054,GOLD)
+			a.box(x,1.129,-.276,.054,.067,.054,GILT)
 			for y in [1.18,1.426]: a.box(x,y,-.276,.187,.04,.187,INK)
 			if not preview: a.glow(x,1.3,-.17,'ffac42',.72)
 
@@ -165,35 +166,35 @@ static func _basin(a,well):
 
 static func _mirror(a):
 	a.box(0,.09,0,.8,.18,.48,WOOD)
-	a.box(0,.197,0,.93,.056,.52,GOLD)
+	a.box(0,.197,0,.93,.056,.52,GILT)
 	a.box(0,.31,0,.256,.19,.164,RED)
 	for side in [-1,1]:
 		a.box(side*.271,.343,0,.085,.252,.134,WOOD)
-		a.box(side*.271,.458,0,.113,.066,.158,GOLD)
-		a.box(side*.419,.795,0,.095,.138,.191,'ca8637')
+		a.box(side*.271,.458,0,.113,.066,.158,GILT)
+		a.box(side*.419,.795,0,.095,.138,.191,'@ca8637')
 		a.box(side*.419,.795,0,.059,.059,.208,PAPER)
-		a.box(side*.419,.64,0,.018,.205,.018,GOLD)
+		a.box(side*.419,.64,0,.018,.205,.018,GILT)
 		a.box(side*.419,.493,0,.064,.144,.062,RED)
-		a.box(side*.419,.55,0,.076,.028,.074,GOLD)
+		a.box(side*.419,.55,0,.076,.028,.074,GILT)
 	for i in range(-6,7):
 		var w = sqrt(42.25-i*i)*.126
 		var y = .796+.063*i
-		a.box(0,y,0,w+.099,.063,.136,GOLD)
+		a.box(0,y,0,w+.099,.063,.136,GILT)
 		a.box(0,y,0,w,.063,.159,'8fd7ef38')
 		if abs(i) < 5: a.box(i*.039-.103,y,.085,.092,.063,.013,'fffce400')
 
 static func _altar(a):
 	for side in [-1,1]: a.box(side*.35,.268,0,.124,.536,.49,WOOD)
 	a.box(0,.48,0,.88,.114,.594,RED)
-	a.box(0,.556,0,.98,.054,.692,GOLD)
+	a.box(0,.556,0,.98,.054,.692,GILT)
 	a.box(0,.6,0,1,.06,.73,WOOD)
 	a.box(0,.364,0,.647,.13,.118,WOOD)
 	for side in [-1,1]:
 		a.box(side*.35,.064,0,.16,.128,.552,INK)
-		a.box(side*.35,.149,0,.139,.035,.527,GOLD)
+		a.box(side*.35,.149,0,.139,.035,.527,GILT)
 		a.box(side*.35,.39,0,.198,.081,.558,RED)
-		a.box(side*.35,.392,0,.067,.053,.573,GOLD)
-		a.box(0,.598,side*.364,.32,.043,.024,'dfad54')
+		a.box(side*.35,.392,0,.067,.053,.573,GILT)
+		a.box(0,.598,side*.364,.32,.043,.024,'@dfad54')
 	a.box(0,.652,0,.41,.044,.54,RED)
 	a.box(0,.72,0,.284,.104,.251,PAPER)
 	a.box(0,.815,0,.204,.09,.204,'ffffe7')
@@ -212,9 +213,9 @@ static func screen(a,chimes):
 	a.box(0,1.599,0,1.179,.032,.139,'586879')
 	for side in [-1,1]:
 		a.box(side*.536,.173,0,.111,.171,.119,INK)
-		a.box(side*.536,.268,0,.116,.025,.125,GOLD)
+		a.box(side*.536,.268,0,.116,.025,.125,GILT)
 		a.box(side*.536,1.415,0,.156,.061,.141,WOOD)
-		a.box(side*.536,1.418,0,.054,.042,.162,GOLD)
+		a.box(side*.536,1.418,0,.054,.042,.162,GILT)
 	if chimes:
 		const GLASS = ['7cdbcc7f','e784697f','95c8fa7f']
 		for i in 5:
@@ -226,16 +227,16 @@ static func screen(a,chimes):
 			a.box(x,y-.152,0,.023,.138,.023,WOOD)
 			a.box(x,y-.36,0,.083,.285,.021,PAPER if i%2 else 'ee8072')
 			a.box(x-.029,y+.015,0,.021,.042,.124,'ddfff8')
-			a.box(x,y-.148,0,.056,.049,.056,GOLD)
+			a.box(x,y-.148,0,.056,.049,.056,GILT)
 			for n in 3: a.box(x,y-.286-.043*n,0,.049-.011*n,.021,.026,INK)
 	else:
 		for row in 3:
 			var h = 1.342-.38*row
-			a.box(0,h,0,1.08,.046,.057,GOLD)
+			a.box(0,h,0,1.08,.046,.057,GILT)
 			for i in 4:
 				var x = (i-1.5)*.24
 				a.box(x,h-.056,0,.027,.13,.03,RED)
-				a.box(x,h-.122,0,.123,.05,.041,GOLD)
+				a.box(x,h-.122,0,.123,.05,.041,GILT)
 				a.box(x,h-.223,0,.208,.16,.047,'edb36e' if (i+row)%2 else 'f7d89c')
 				a.box(x,h-.167,0,.183,.025,.053,'b96e3c')
 				a.box(x,h-.207,0,.066,.047,.055,RED)
@@ -254,15 +255,15 @@ static func fence(a,finish):
 			a.box(0,1.751,0,.318,.074,.23,'923322')
 			for side in [-1,1]:
 				a.box(side*.244,1.84,0,.165,.124,.245,'a73e29')
-				a.box(side*.244,1.84,0,.071,.066,.249,GOLD)
-			for y in [.256,1.69]: a.box(0,y,0,.221,.065,.221,GOLD)
+				a.box(side*.244,1.84,0,.071,.066,.249,GILT)
+			for y in [.256,1.69]: a.box(0,y,0,.221,.065,.221,GILT)
 			a.box(0,1.81,0,a.width,.134,.234,WOOD)
 			a.box(0,1.939,0,a.width,.122,.25,RED)
 			a.box(0,1.823,0,.191,.093,.53,WOOD)
 			a.box(0,1.922,0,.263,.103,.697,RED)
 			for face in [-1,1]:
-				a.box(0,1.923,face*.355,.166,.076,.026,GOLD)
-				a.box(0,1.815,face*.271,.104,.077,.023,'eec690')
+				a.box(0,1.923,face*.355,.166,.076,.026,GILT)
+				a.box(0,1.815,face*.271,.104,.077,.023,'@eec690')
 			a.box(0,.065,0,.313,.13,.313,'797578')
 			a.box(0,.147,0,.272,.034,.272,'ada295')
 		3:

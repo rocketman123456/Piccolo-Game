@@ -24,8 +24,13 @@ func _ready():
 	img.fill(Color('ffcfce'))
 	img.set_pixel(0,0,Color.TRANSPARENT)
 	var texture = ImageTexture.create_from_image(img)
+	var material = ShaderMaterial.new()
+	material.shader = preload('res://field_sprite.gdshader')
+	material.set_shader_parameter('pigment',texture)
 	for i in 76:
-		petals.append(sprite(texture,Vector3.ZERO,.028))
+		var petal = sprite(texture,Vector3.ZERO,.028)
+		petal.material_override = material
+		petals.append(petal)
 
 func invalidate():
 	climate_day = -1
@@ -34,7 +39,7 @@ func invalidate():
 func menu(town):
 	var options = {'恢复自动天气':_choose.bind(town,'')}
 	for kind in CLOUD: options[kind] = _choose.bind(town,kind)
-	town.menu('天气调试　·　当前：'+sky+'　/　仅预览画面',options)
+	town.menu('天气调试　·　当前：'+sky+'　/　预览画面与配乐',options)
 
 func _choose(town,kind: String):
 	town.night_rain = false
@@ -77,8 +82,10 @@ func refresh(town):
 		town.world.shops.glazing.set_shader_parameter('raining',rain)
 		_surface_weather(town.world.shops.road,amount,frost)
 		town.world.shops.road.set_shader_parameter('actor_count',town.actors.size())
+	town.grade.set_shader_parameter('wetness',minf(1.0,amount*.78))
 	if RenderingServer.get_current_rendering_method() == 'forward_plus':
-		town.camera.environment.ssr_enabled = wet and not town.mystery and town.quality.level != 0
+		var quality = town.quality
+		town.camera.environment.ssr_enabled = quality.level == quality.Level.HIGH or (quality.level == quality.Level.STANDARD and wet and not town.mystery)
 	var tint = Color('ff8740') if time == '秋' else Color.WHITE
 	for flake in petals:
 		flake.visible = not shower.visible and not sheltered and time in ['春','秋']
@@ -92,8 +99,9 @@ func _surface_weather(material: ShaderMaterial,amount: float,frost: float):
 func light_at(town,now: int):
 	if light_minute == now: return
 	light_minute = now
-	town.music.select(town.mystery,now)
-	Daylight.apply(town,1230 if town.precinct.other else now)
+	var minute := 1230 if town.precinct.other else now
+	town.music.select(town.travel.current(),minute,sky)
+	Daylight.apply(town,minute)
 	storm_sun = town.sun if sky == '雷雨' and not sheltered else null
 	base_energy = town.sun.light_energy
 	if town.mystery:
@@ -102,6 +110,7 @@ func light_at(town,now: int):
 		if town.night_rain:
 			town.camera.environment.fog_light_color = Color('121d3a')
 			town.camera.environment.background_color = town.camera.environment.fog_light_color
+		if rain and not sheltered: town.world.shops.reflect_light(town.camera.environment)
 	if town.precinct.other:
 		town.camera.environment.fog_light_color = Color('161527')
 		town.camera.environment.background_color = town.camera.environment.fog_light_color

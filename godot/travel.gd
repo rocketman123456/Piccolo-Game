@@ -1,7 +1,7 @@
 extends RefCounted
 
 const Plan = preload('res://estate_plan.gd')
-const REGIONS = ['北山','旧商街','四小区','鸣坂本町']
+const REGIONS = ['北山','旧商街','住宅区','鸣坂本町']
 const STREET_STOPS = [Vector2(-3.1,-.65),Plan.START,Plan.STATION]
 var town
 
@@ -55,5 +55,8 @@ func go(index: int):
 	town.minimap.refresh()
 	town.climate.invalidate()
 	town.simulate(0)
-	town.start_entry()
+	town.finish_entry()
+	town.camera.reset_focus()
+	town.present(0)
+	town.enter_region()
 	town.sounds.play('page')

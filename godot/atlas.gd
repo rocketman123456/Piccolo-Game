@@ -1,18 +1,25 @@
 extends Control
 
 const Supplies = preload('res://supplies.gd')
+const Bindings = preload('res://core/input/bindings.gd')
 const Minimap = preload('res://minimap.gd')
 const Paper = preload('res://paper.gd')
 const GOLD = Paper.GOLD
-const MINT = Paper.SAGE
+const Panorama = preload('res://region_panorama.gd')
+var panorama: ImageTexture
 const INK = Paper.INK
 @onready var mark = get_theme_stylebox('selected','Button')
 const STOPS = [Vector2(338,235),Vector2(540,370),Vector2(788,510),Vector2(252,496)]
 const LANDMARKS = ['神社 / 御神道 / 御神镜','沿街商铺 / 川岸木廊','朝日 / 青叶 / 水岸 / 樱庭','鸣坂站 / 高中 / 河堤公园']
-var global_map = Button.new()
-var return_title = Button.new()
+@onready var global_map: Button = $GlobalMap
+@onready var return_title: Button = $ReturnTitle
+@onready var quick_travel: Button = $QuickTravel
 var town
 var world_view = false
+var opened_world := false
+var local_selection := -1
+var local_overview := false
+var world_selection := -1
 const PAGE_SIZE = 14
 var overview := false
 var summaries: Array[String] = []
@@ -21,23 +28,13 @@ var choices: Array[Button] = []
 var labels: Array = []
 var tabs: Array[Button] = []
 var corner: Vector2
-@onready var switcher: Button = $Switcher
 @onready var close_button: Button = $Close
 @onready var cancel: Button = $Cancel
 
-func button(node: Button,at: Vector2,extent: Vector2,callback: Callable):
-	node.position = at
-	node.size = extent
-	node.focus_mode = FOCUS_NONE
-	node.pressed.connect(callback)
-	add_child(node)
-
 func _ready():
-	switcher.pressed.connect(flip)
-	button(global_map,Vector2(374,76),Vector2(143,44),toggle_world)
-	global_map.add_theme_font_size_override('font_size',17)
-	button(return_title,Vector2(500,76),Vector2(186,44),town._switch_scene.bind('res://town.tscn'))
-	return_title.text = '返回春日手帐'
+	global_map.pressed.connect(toggle_world)
+	quick_travel.pressed.connect(open_travel)
+	return_title.pressed.connect(town._switch_scene.bind('res://town.tscn'))
 	close_button.pressed.connect(close)
 	cancel.pressed.connect(stop_route)
 	$Overview.pressed.connect(toggle_overview)
@@ -47,19 +44,26 @@ func _ready():
 		var kind = String(node.name)
 		node.pressed.connect(jump_to.bind(kind))
 		node.add_theme_color_override('font_color',Minimap.LOT_COLORS.get(kind,Minimap.GATE))
-	for i in Minimap.ZONES.size():
+	for i in range(1,Minimap.Plan.CENTERS.size()):
 		var tab = Button.new()
 		tab.text = Minimap.ZONES[i]
 		tab.focus_mode = FOCUS_NONE
+		tab.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 		tab.add_theme_font_size_override('font_size',14)
 		tab.custom_minimum_size.x = 64
 		tab.pressed.connect(section.bind(i))
 		$Districts.add_child(tab)
 		tabs.append(tab)
+	for node in get_children()+$Categories.get_children():
+		if node is Button: node.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 
 func open(show_world = false):
 	town.commands.suspend()
+	opened_world = show_world
 	world_view = show_world
+	local_selection = -1
+	local_overview = false
+	world_selection = -1
 	overview = false
 	town.story.calendar = false
 	show()
@@ -69,11 +73,7 @@ func open(show_world = false):
 	if town.mystery:
 		town.minimap.destinations(Minimap.zone(town.player))
 		if summaries.is_empty():
-			summaries.append('旧商店街　/　川岸木廊')
-			for i in range(1,tabs.size()):
-				if i == Minimap.Plan.HONMACHI:
-					summaries.append('鸣坂站 · 高中 · 河堤公园')
-					continue
+			for i in range(1,Minimap.Plan.CENTERS.size()):
 				var blocks = {}
 				var households = 0
 				var shops = 0
@@ -92,9 +92,21 @@ func open(show_world = false):
 
 func close():
 	town.sounds.play('cancel')
-	_dismiss(true)
+	_dismiss()
 
-func _dismiss(resume_menu = false):
+func back():
+	if overview: toggle_overview()
+	elif world_view != opened_world: toggle_world()
+	else:
+		town.sounds.play('cancel')
+		_put_away()
+		town.commands.resume()
+
+func _dismiss():
+	_put_away()
+	town.commands.dismiss()
+
+func _put_away():
 	var map = town.minimap
 	map.reparent(town.hud,false)
 	map.position = corner
@@ -105,29 +117,33 @@ func _dismiss(resume_menu = false):
 	else: map.refresh(false)
 	map.sync(false)
 	map.redraw_markers()
-	if resume_menu: town.commands.resume()
-	else: town.commands.dismiss()
 
-func flip():
-	if world_view:
-		toggle_world()
-		return
-	if town.mystery and (town.street_visit or town.wild):
-		section((town.minimap.district+1)%tabs.size())
-		return
-	if town.precinct.active:
-		_dismiss()
-		town.precinct.travel(town)
-		return
-	toggle_world()
+func open_travel():
+	_put_away()
+	var menu = town.commands
+	menu.suspended = false
+	menu.parents.append({build=_restore_local.bind(selected,opened_world,world_selection),row=-1})
+	town.precinct.travel(town)
+
+func _restore_local(selection: int,from_world: bool,region: int):
+	open()
+	opened_world = from_world
+	world_selection = region
+	select(selection-selected)
 
 func toggle_world():
+	if world_view:
+		world_selection = selected
+	else:
+		local_selection = selected
+		local_overview = overview
 	world_view = not world_view
-	overview = false
-	if town.mystery: town.minimap.frame_street()
-	rebuild()
+	overview = local_overview and not world_view
+	if town.mystery and not world_view: town.minimap.frame_street()
+	rebuild(world_selection if world_view else local_selection)
 
 func toggle_overview():
+	if not $Overview.visible: return
 	overview = not overview
 	town.minimap.frame_street()
 	town.sounds.play('page')
@@ -138,7 +154,7 @@ func section(i: int):
 	town.minimap.destinations(i)
 	rebuild()
 
-func rebuild():
+func rebuild(selection = -1):
 	town.sounds.play('page')
 	town.minimap.visible = not world_view
 	town.minimap.redraw_markers()
@@ -149,17 +165,18 @@ func rebuild():
 	choices.clear()
 	var shrine = town.precinct.active
 	var street = town.mystery and not world_view
-	global_map.visible = not world_view and not town.precinct.other and (town.wild != null or town.street_visit)
+	quick_travel.visible = shrine and not world_view
 	return_title.visible = world_view and town.street_visit
-	$Districts.visible = street
-	$Overview.visible = street
+	$Districts.visible = street and Minimap.Plan.ESTATE.has_point(town.player)
+	$Overview.visible = $Districts.visible
 	$Categories.visible = street and not overview and town.minimap.district != 0
 	$Categories/civic.visible = town.minimap.district == Minimap.Plan.HONMACHI
 	$Previous.hide()
 	$Next.hide()
-	cancel.position.x = 704 if street else 820
-	cancel.size.x = 423 if street else 280
+	cancel.position.x = 704 if street or shrine else 820
+	cancel.size.x = 423 if street or shrine else 280
 	var hill = not world_view and not town.mystery and not shrine
+	var shrine_stride = 44
 	if hill:
 		town.minimap.update_resources()
 		labels = ['储物','卖货','农田',town.minimap.home_label]
@@ -167,12 +184,15 @@ func rebuild():
 		labels.append('工作台')
 		labels.append_array(Supplies.LABELS)
 	else: labels = town.travel.REGIONS if world_view else town.minimap.points.keys()
+	if shrine and not world_view: shrine_stride = mini(44,370/ceili(labels.size()*.5))
 	for i in labels.size():
 		var node = Button.new()
 		var at = Vector2(820,164+i*46)
 		if world_view:
 			at = STOPS[i]+Vector2(28,-23)
-			node.text = labels[i]+('  ·  所在地' if i == town.travel.current() else '  ·  前往')
+			var here = i == town.travel.current()
+			node.disabled = town.precinct.other and not here
+			node.text = labels[i]+('  ·  所在地' if here else ('  ·  未开放' if node.disabled else '  ·  传送'))
 		else:
 			node.text = labels[i]
 			var kind = Supplies.LABELS.find(labels[i])
@@ -182,10 +202,14 @@ func rebuild():
 				if labels[i] in town.minimap.addresses:
 					var lot = town.minimap.addresses[labels[i]]
 					node.add_theme_color_override('font_color',Minimap.LOT_COLORS[lot.kind])
+					if lot.stall:
+						node.text += ' · '+['售','收','制',''][lot.stall.kind]+lot.stall.item
+						node.add_theme_font_size_override('font_size',15)
 				elif labels[i] in town.minimap.gates:
 					node.add_theme_color_override('font_color',Minimap.GATE)
 			elif shrine:
-				at.y = 154+i*31
+				at = Vector2(704+(i%2)*215,190+(i/2)*shrine_stride)
+				node.add_theme_font_size_override('font_size',17)
 				if labels[i] in town.precinct.seals: node.text += '  ·  已得印'
 				if labels[i] == '松风坪': node.text += '  ·  野餐'
 				if labels[i] == '月见台': node.text += '  ·  眺望'
@@ -200,13 +224,26 @@ func rebuild():
 				if node.disabled: node.text += '  ·  暂无成树' if kind == Supplies.TREE else '  ·  采尽'
 			if labels[i] == town.minimap.objective: node.text += '  ·  推荐'
 		var width = 220 if world_view else (156 if hill and labels[i] not in Supplies.LABELS else 280)
-		if street:
+		var height = 32 if hill else 42
+		if street or (shrine and not world_view):
 			width = 208
-			node.hide()
+			height = 35 if street else shrine_stride-4
+			node.clip_text = true
+			node.tooltip_text = node.text
+		if street: node.hide()
+		if not node.disabled:
+			node.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 			node.mouse_entered.connect(point_to.bind(i))
-		button(node,at,Vector2(width,35 if street else (31 if shrine and not world_view else (32 if hill else 42))),choose.bind(i))
+		node.position = at
+		node.size = Vector2(width,height)
+		node.focus_mode = FOCUS_NONE
+		node.pressed.connect(choose.bind(i))
+		add_child(node)
 		choices.append(node)
-	selected = (1 if town.travel.current() == 0 else 0) if world_view else maxi(0,labels.find(town.minimap.objective))
+	if world_view:
+		selected = 1 if town.travel.current() == 0 and not town.precinct.other else 0
+	else: selected = maxi(0,labels.find(town.minimap.objective))
+	if selection >= 0 and not choices[selection].disabled: selected = selection
 	select(0)
 
 func jump_to(kind: String):
@@ -222,8 +259,7 @@ func show_page():
 	for i in choices.size(): choices[i].visible = not overview and i / PAGE_SIZE == page
 	$Previous.visible = not overview and labels.size() > PAGE_SIZE
 	$Next.visible = $Previous.visible
-	$Overview.text = '片区详图' if overview else '街区总览'
-	for i in tabs.size(): tabs[i].disabled = i == town.minimap.district and not overview
+	for i in tabs.size(): tabs[i].disabled = i+1 == town.minimap.district and not overview
 	queue_redraw()
 
 func turn_page(step: int):
@@ -236,24 +272,25 @@ func point_to(i: int):
 func select(step: int):
 	if step: town.sounds.play('tick')
 	choices[selected].remove_theme_stylebox_override('normal')
+	choices[selected].remove_theme_stylebox_override('hover')
 	if step:
 		selected = posmod(selected+step,choices.size())
-		while choices[selected].disabled: selected = posmod(selected+step,choices.size())
+		while choices[selected].disabled: selected = posmod(selected+signi(step),choices.size())
 	choices[selected].add_theme_stylebox_override('normal',mark)
-	if town.mystery and not world_view:
-		show_page()
-		town.minimap.redraw_markers()
-	if world_view or not step: queue_redraw()
+	choices[selected].add_theme_stylebox_override('hover',mark)
+	if town.mystery and not world_view: show_page()
+	if not world_view: town.minimap.redraw_markers()
+	queue_redraw()
 
 func choose(index: int):
+	if choices[index].disabled: return
 	if world_view:
 		if index == town.travel.current():
-			flip()
+			toggle_world()
 			return
 		_dismiss()
 		town.travel.go(index)
 	else:
-		if choices[index].disabled: return
 		var label = labels[index]
 		town.minimap.guide(label,town.minimap.points[label])
 
@@ -263,35 +300,40 @@ func stop_route():
 	_dismiss()
 
 func key(code: int):
-	if code in [KEY_Q,KEY_E] and (global_map.visible or world_view):
-		toggle_world()
-		return
+	match code:
+		KEY_M:
+			close()
+			return
+		KEY_ESCAPE:
+			back()
+			return
+		KEY_TAB,KEY_Q,KEY_E:
+			toggle_world()
+			return
+		KEY_R:
+			if quick_travel.visible: open_travel()
+			elif $Overview.visible: toggle_overview()
+			return
 	if town.mystery and not world_view:
-		if overview:
-			match code:
-				KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN:
-					var step = -1 if code in [KEY_LEFT,KEY_UP] else 1
-					town.minimap.destinations(posmod(town.minimap.district+step,tabs.size()))
-					rebuild()
-					return
-				KEY_ENTER,KEY_SPACE,KEY_F,KEY_ESCAPE:
-					toggle_overview()
-					return
-		elif code == KEY_UP and selected < 2:
+		if code in [KEY_BRACKETLEFT,KEY_BRACKETRIGHT] or (overview and code in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]):
+			var step = -1 if code in [KEY_BRACKETLEFT,KEY_LEFT,KEY_UP] else 1
+			if not $Districts.visible: return
+			town.minimap.destinations(1+posmod(town.minimap.district-1+step,tabs.size()))
+			rebuild()
+			return
+		if overview and code in [KEY_ENTER,KEY_SPACE,KEY_F]:
 			toggle_overview()
 			return
 	match code:
-		KEY_M: close()
-		KEY_ESCAPE:
-			if world_view and town.pad.active: flip()
-			else: close()
-		KEY_TAB: flip()
 		KEY_LEFT: select(-1)
 		KEY_RIGHT: select(1)
 		KEY_UP,KEY_DOWN:
 			var step = -1 if code == KEY_UP else 1
-			if town.mystery and not world_view:
-				select(step*2)
+			if not world_view and (town.mystery or town.precinct.active):
+				var column = selected%2
+				var rows = (labels.size()+1-column)/2
+				var next = posmod(selected/2+step,rows)*2+column
+				select(next-selected)
 				return
 			var grid = labels.size()-Supplies.LABELS.size()
 			if not world_view and not town.mystery and not town.precinct.active and selected < grid:
@@ -299,18 +341,24 @@ func key(code: int):
 				if next >= 0 and next < grid:
 					select(step*2)
 					return
-				choices[selected].remove_theme_stylebox_override('normal')
-				selected = 0 if step < 0 else grid-1
+				select((-1 if step < 0 else grid)-selected)
+				return
 			select(step)
 		KEY_ENTER,KEY_SPACE,KEY_F: choose(selected)
 		KEY_X:
 			if cancel.visible: stop_route()
 
+# Buttons consume GUI mouse events, including a right click over their label.
+func _input(event):
+	if visible and event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+		get_viewport().set_input_as_handled()
+		back()
+
 func _gui_input(event):
 	if not event is InputEventMouseButton or not event.pressed: return
-	if event.button_index == MOUSE_BUTTON_RIGHT: key(KEY_ESCAPE)
-	elif overview and event.button_index == MOUSE_BUTTON_LEFT and Rect2(704,246,423,210).has_point(event.position):
-		section(floori((event.position.y-246)/35))
+	if event.button_index == MOUSE_BUTTON_RIGHT: back()
+	elif overview and event.button_index == MOUSE_BUTTON_LEFT and Rect2(704,246,423,tabs.size()*35).has_point(event.position):
+		section(1+floori((event.position.y-246)/35))
 	elif world_view and event.button_index == MOUSE_BUTTON_LEFT:
 		for i in STOPS.size():
 			if event.position.distance_to(STOPS[i]) < 26: choose(i)
@@ -320,35 +368,57 @@ func text(at: Vector2,value: String,px: int,color = Paper.PINE):
 
 func _draw():
 	var pad = town.pad.active
-	switcher.text = ('Y' if pad else 'Tab')+('   返回区域地图' if world_view else '   全局大地图')
-	global_map.text = ('Back' if pad else town.controls.label(&'rotate_left',false))+'  全局地图'
-	if not world_view:
-		if town.precinct.active: switcher.text = ('Y' if pad else 'Tab')+'   快速路引'
-		if town.mystery and (town.street_visit or town.wild): switcher.text = ('Y' if pad else 'Tab')+'   下一片区'
-	close_button.text = ('L3' if pad else 'Esc')+'   关闭'
+	var switch_key = Bindings.pair(&'inventory',&'switch_area',true) if pad else Bindings.label(&'notebook',false)+' / '+Bindings.pair(&'rotate_left',&'rotate_right',false)
+	var action_key = Bindings.label(&'adjust_width' if pad else &'rotate_piece',pad)
+	global_map.text = '%s   %s' % [switch_key,'本地地图' if world_view else '全局地图']
+	quick_travel.text = action_key+'   快速路引'
+	$Overview.text = action_key+('   片区详图' if overview else '   住宅区总览')
+	close_button.text = Bindings.label(&'map',pad)+'   关闭地图'
 	Paper.page(self,Rect2(120,54,1040,612))
-	var title = '北山区域地图'
-	if world_view: title = '全局大地图'
-	elif town.precinct.active: title = '里界路引' if town.precinct.other else '御神道'
-	elif town.mystery: title = '街区路引'
-	text(Vector2(174,108),title if global_map.visible else '鸣坂  /  '+title,26)
+	var title = '北山地图'
+	var scope = '本地 · 北山'
+	if world_view:
+		title = '全局大地图'
+		scope = '鸣坂 · 区域索引'
+	elif town.precinct.active:
+		title = '正殿' if town.precinct.inside else ('里世界' if town.precinct.other else '御神道')
+	elif town.mystery:
+		title = '住宅区总览' if overview else Minimap.ZONES[town.minimap.district]
+		scope = '本地 · '+town.travel.REGIONS[town.travel.current()]
+	text(Vector2(172,82),scope,14,Paper.RUST)
+	text(Vector2(172,113),title,30)
+	draw_line(Vector2(172,129),Vector2(1127,129),Paper.RULE)
 	if world_view: draw_regions()
 	else:
+		draw_line(Vector2(693,143),Vector2(693,604),Paper.RULE)
 		if town.mystery: draw_directory()
-		else: text(Vector2(820,154),'选择导航地点',18)
-		if not town.mystery and not town.precinct.active: text(Vector2(820,383),'资源  ·  可采点数 / 总数',17,Paper.RUST)
-		if cancel.visible: cancel.text = ('X' if pad else 'Delete')+'   停止导航至'+town.minimap.target
-	var hint = '方向键选目标     '+('A 选择     B 返回' if pad else '空格 / Enter 选择     Tab 切地图     Esc 关闭')
-	if not world_view and town.precinct.active: hint = hint.replace('切地图','快速路引')
-	if not world_view and town.mystery and (town.street_visit or town.wild):
-		hint = '方向键选目标     '+('A 选择     Y 换区     B 返回' if pad else 'Enter 选择     Tab 换区     Esc 返回')
-	text(Vector2(174,640),hint,17,INK)
-	var tip = '点击地图任意空地即可寻路'
-	if world_view: tip = '试玩模式  ·  不存档' if town.street_visit else '共用手帐  ·  选择所在地查看路引'
-	elif town.precinct.active: tip = '点击地标步行前往  ·  绕开陡壁与深水'
-	if town.mystery and not world_view:
-		tip = '首行 ↑ 看总览　·　左右键连续翻页' if not overview else '方向键换区　·　确认查看片区详图'
-	text(Vector2(790,640),tip,17)
+		elif town.precinct.active:
+			text(Vector2(704,170),'步行导航',20)
+			var label = labels[selected]
+			var distance = roundi(town.player.distance_to(town.minimap.points[label]))
+			text(Vector2(923,170),'直线距离  ·  %d 米' % distance,17,Paper.RUST)
+		else:
+			text(Vector2(791,151),'导航目的地',18)
+			text(Vector2(820,383),'资源  ·  可采点数 / 总数',17,Paper.RUST)
+		if cancel.visible: cancel.text = Bindings.label(&'build' if pad else &'delete_marker',pad)+'   停止导航至'+town.minimap.target
+	draw_line(Vector2(172,615),Vector2(1127,615),Paper.RULE)
+	var accept = Bindings.label(&'interact' if pad else &'confirm',pad)
+	var cancel_key = Bindings.label(&'cancel',pad)
+	var hint = '方向键选择    '+accept+' 确认    '+cancel_key+(' 返回' if pad else ' / 右键返回')
+	text(Vector2(172,642),hint,17,INK)
+	var tip = ''
+	if world_view:
+		if town.precinct.other: tip = '回到表世界后可切换地区'
+		elif town.street_visit: tip = '试玩模式 · 不存档'
+		else: tip = '选择所在地区查看本地地图'
+	elif $Districts.visible:
+		var keys = Bindings.pair(&'previous_item',&'next_item',true) if pad else Bindings.pair(&'lower_sill',&'raise_sill',false,' / ')
+		tip = keys+'   切换片区　·　跨区请用全局地图'
+	elif town.mystery:
+		tip = '本地步行导航　·　跨区请用全局地图传送'
+	else:
+		tip = '选择目的地或点击地图标记，开始步行导航'
+	text(Vector2(704,642),tip,17)
 
 func draw_directory():
 	var map = town.minimap
@@ -356,19 +426,19 @@ func draw_directory():
 		text(Vector2(706,226),'片区索引　 /　点击地图查看详图',19)
 		for i in tabs.size():
 			var at = Vector2(704,246+i*35)
-			if map.district == i: draw_rect(Rect2(at,Vector2(423,34)),Paper.TAN)
-			draw_rect(Rect2(at+Vector2(9,10),Vector2(18,18)),Minimap.QUARTERS[i])
-			text(at+Vector2(40,26),Minimap.ZONES[i],18,INK)
+			if map.district == i+1: draw_rect(Rect2(at,Vector2(423,34)),Paper.TAN)
+			draw_rect(Rect2(at+Vector2(9,10),Vector2(18,18)),Minimap.QUARTERS[i+1])
+			text(at+Vector2(40,26),Minimap.ZONES[i+1],18,INK)
 			text(at+Vector2(152,26),summaries[i],17)
 		text(Vector2(715,492),'所在片区　/　'+Minimap.ZONES[Minimap.zone(town.player)],18,Paper.RUST)
 	else:
 		text(Vector2(835,494),'%d / %d 页　·　%d 处' % [selected/PAGE_SIZE+1,ceili(float(labels.size())/PAGE_SIZE),labels.size()],17,INK)
-		if map.district: text(Vector2(708,537),'金点入口' if map.district == Minimap.Plan.HONMACHI else '金点入口 · 方框区门',16,INK)
+		if map.district: text(Vector2(708,537),'快速定位',16,INK)
 	if overview or not map.district:
 		var i = 0
 		for kind in Minimap.LOT_COLORS:
 			var at = Vector2(708+62*i,523)
-			draw_rect(Rect2(at,Vector2(14,14)),Minimap.LOT_COLORS[kind])
+			draw_rect(Rect2(at,Vector2(14,14)),Minimap.Art.TILE[kind])
 			text(at+Vector2(20,13),['店铺','别墅','单元','公共'][i],16,INK)
 			i += 1
 		text(Vector2(958,536),'金点入口　·　方框区门',16,INK)
@@ -384,27 +454,23 @@ func draw_directory():
 
 func draw_regions():
 	var land = Rect2(172,142,936,462)
-	draw_rect(land,Paper.SAGE)
-	for i in 13:
-		var x = 204+i*68
-		var y = 184+(i*31)%65
-		if i in [3,4,5,6]: continue
-		draw_colored_polygon(PackedVector2Array([Vector2(x-31,y+28),Vector2(x,y-30),Vector2(x+31,y+28)]),Color('385449'))
-	var river = PackedVector2Array([Vector2(172,439),Vector2(351,411),Vector2(506,428),Vector2(706,343),Vector2(924,367),Vector2(1108,305)])
-	draw_polyline(river,Color('87b3ac'),38,true)
-	draw_polyline(river,Color('487c86'),31,true)
-	for row in 3:
-		for col in 7:
-			draw_rect(Rect2(596+col*66,406+row*60,54,44),Color('83765f'))
-	for road in [PackedVector2Array([STOPS[0],Vector2(338,311),Vector2(466,311),STOPS[1],Vector2(622,510),STOPS[2]]),PackedVector2Array([STOPS[1],Vector2(345,370),STOPS[3]])]:
-		draw_polyline(road,INK,15,true)
-		draw_polyline(road,Color('d5b689'),9,true)
+	if not panorama:
+		panorama = ImageTexture.create_from_image(Panorama.paint())
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	draw_rect(land.grow(3),Minimap.Art.INK)
+	draw_texture_rect(panorama,land,false)
 	for i in STOPS.size():
 		var at = STOPS[i]
-		draw_circle(at,18,INK)
-		draw_circle(at,10,MINT if i == town.travel.current() else GOLD)
-		if selected == i: draw_circle(at,23,GOLD,false,2,true)
-		var caption = at+Vector2(28,26)
-		draw_rect(Rect2(caption,Vector2(220,28)),Paper.TAN)
-		text(caption+Vector2(8,20),LANDMARKS[i],16,INK)
-	text(Vector2(1030,179),'↑ 北',18)
+		var tint = Minimap.MINT if i == town.travel.current() else GOLD
+		draw_circle(at,17,Minimap.Art.INK)
+		draw_circle(at,14,tint,false,2)
+		draw_colored_polygon(PackedVector2Array([at+Vector2.UP*9,at+Vector2.RIGHT*7,at+Vector2.DOWN*9,at+Vector2.LEFT*7]),tint)
+		if selected == i:
+			draw_circle(at,22,Minimap.Art.INK,false,6)
+			draw_circle(at,22,GOLD,false,3)
+		var caption = at+Vector2(28,22)
+		draw_rect(Rect2(caption,Vector2(220,28)),Color('202e39ed'))
+		draw_rect(Rect2(caption,Vector2(3,28)),tint)
+		text(caption+Vector2(8,20),LANDMARKS[i],16,Paper.SHEET)
+	draw_rect(Rect2(1033,154,60,30),Minimap.Art.INK)
+	text(Vector2(1042,176),'↑ 北',18,GOLD)

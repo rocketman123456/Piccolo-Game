@@ -29,6 +29,9 @@ static func command(town,event: InputEventKey) -> int:
 		if accept: return KEY_ENTER
 		if event.is_action(&'map'): return KEY_M
 		if event.is_action(&'delete_marker'): return KEY_X
+		if event.is_action(&'rotate_piece'): return KEY_R
+		if event.is_action(&'lower_sill'): return KEY_BRACKETLEFT
+		if event.is_action(&'raise_sill'): return KEY_BRACKETRIGHT
 		if event.is_action(&'notebook'): return KEY_TAB
 		if event.is_action(&'rotate_left') or event.is_action(&'rotate_right'): return KEY_Q
 		return KEY_ESCAPE if back else 0
@@ -53,6 +56,7 @@ static func command(town,event: InputEventKey) -> int:
 		if town.mystery and (town.story.text or town.story.calendar): return 0
 		return KEY_F12
 	if town.wild:
+		if not town.mystery and not town.cabin.editing and event.keycode>=KEY_1 and event.keycode<=KEY_8: return event.keycode
 		for action in FIELD:
 			if event.is_action(action): return FIELD[action]
 	for action in VIEW:
@@ -60,6 +64,7 @@ static func command(town,event: InputEventKey) -> int:
 	if town.mystery and event.is_action(&'closeup'): return KEY_F4
 	if town.street_visit and event.is_action(&'toggle_weather'): return KEY_R
 	if town.mystery:
+		if town.preview_wild and event.is_action(&'inventory'): return KEY_I
 		if event.is_action(&'map'): return KEY_M
 		if event.is_action(&'field_interact'): return KEY_F
 		if event.is_action(&'calendar'): return KEY_J

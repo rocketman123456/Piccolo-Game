@@ -90,7 +90,8 @@ func tick(delta: float,quarter: int,player = Vector2.INF,minute = 720,rain = fal
 		var view = posmod(direction-quarter,4)
 		var sprite = sprites[i]
 		var shadow = shadows[i]
-		var next = Vector3(pos.x,.055,pos.y)
+		# Keep the soles level with the asphalt even when breeds have different pixel sizes.
+		var next = Vector3(pos.x,.055-sprite.pixel_size,pos.y)
 		if sprite.position != next:
 			sprite.position = next
 			shadow.position = next

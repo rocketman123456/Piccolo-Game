@@ -489,6 +489,105 @@ ingredients = Dictionary[String, int]({"木棍": 2, "稻草": 3})
 station = ""
 minutes = 0
 
+[sub_resource type="Resource" id="wild_recipe_54"]
+script = ExtResource("2")
+resource_name = "室内梯 · 木工工作台"
+product = "室内梯"
+amount = 1
+ingredients = Dictionary[String, int]({"木板":4,"铁钉":2})
+station = "木工工作台"
+minutes = 10
+
+[sub_resource type="Resource" id="wild_recipe_55"]
+script = ExtResource("2")
+resource_name = "显像管电视 · 木工工作台"
+product = "显像管电视"
+amount = 1
+ingredients = Dictionary[String, int]({"铜件":3,"玻璃":2,"木板":2})
+station = "木工工作台"
+minutes = 10
+
+[sub_resource type="Resource" id="wild_recipe_56"]
+script = ExtResource("2")
+resource_name = "收音机 · 木工工作台"
+product = "收音机"
+amount = 1
+ingredients = Dictionary[String, int]({"铜件":1,"木板":1})
+station = "木工工作台"
+minutes = 10
+
+[sub_resource type="Resource" id="wild_recipe_57"]
+script = ExtResource("2")
+resource_name = "双门冰箱 · 木工工作台"
+product = "双门冰箱"
+amount = 1
+ingredients = Dictionary[String, int]({"铁锭":3,"铜件":2})
+station = "木工工作台"
+minutes = 10
+
+[sub_resource type="Resource" id="wild_recipe_58"]
+script = ExtResource("2")
+resource_name = "桧木浴桶 · 木工工作台"
+product = "桧木浴桶"
+amount = 1
+ingredients = Dictionary[String, int]({"木板":4,"铜件":1})
+station = "木工工作台"
+minutes = 10
+
+[sub_resource type="Resource" id="wild_recipe_59"]
+script = ExtResource("2")
+resource_name = "电风扇 · 木工工作台"
+product = "电风扇"
+amount = 1
+ingredients = Dictionary[String, int]({"铜件":2,"铁锭":1})
+station = "木工工作台"
+minutes = 10
+
+[sub_resource type="Resource" id="wild_recipe_60"]
+script = ExtResource("2")
+resource_name = "被炉 · 木工工作台"
+product = "被炉"
+amount = 1
+ingredients = Dictionary[String, int]({"矮桌":1,"布料":2,"铜件":1})
+station = "木工工作台"
+minutes = 10
+
+[sub_resource type="Resource" id="wild_recipe_61"]
+script = ExtResource("2")
+resource_name = "庭石 · 木工工作台"
+product = "庭石"
+amount = 1
+ingredients = Dictionary[String, int]({"石材":2})
+station = "木工工作台"
+minutes = 10
+
+[sub_resource type="Resource" id="wild_recipe_62"]
+script = ExtResource("2")
+resource_name = "草坪 · 随身"
+product = "草坪"
+amount = 4
+ingredients = Dictionary[String, int]({"杂草":2,"牧草":1})
+station = ""
+minutes = 0
+
+[sub_resource type="Resource" id="wild_recipe_63"]
+script = ExtResource("2")
+resource_name = "长椅 · 木工工作台"
+product = "长椅"
+amount = 1
+ingredients = Dictionary[String, int]({"木板":2,"铁钉":1})
+station = "木工工作台"
+minutes = 10
+
+[sub_resource type="Resource" id="wild_recipe_64"]
+script = ExtResource("2")
+resource_name = "微波炉 · 木工工作台"
+product = "微波炉"
+amount = 1
+ingredients = Dictionary[String, int]({"玻璃":1,"铜件":2,"铁锭":1})
+station = "木工工作台"
+minutes = 10
+
 [resource]
 script = ExtResource("1")
-entries = Array[ExtResource("2")]([SubResource("wild_recipe_0"), SubResource("wild_recipe_1"), SubResource("wild_recipe_2"), SubResource("wild_recipe_3"), SubResource("wild_recipe_4"), SubResource("wild_recipe_5"), SubResource("wild_recipe_6"), SubResource("wild_recipe_7"), SubResource("wild_recipe_8"), SubResource("wild_recipe_9"), SubResource("wild_recipe_10"), SubResource("wild_recipe_11"), SubResource("wild_recipe_12"), SubResource("wild_recipe_13"), SubResource("wild_recipe_14"), SubResource("wild_recipe_15"), SubResource("wild_recipe_16"), SubResource("wild_recipe_17"), SubResource("wild_recipe_18"), SubResource("wild_recipe_19"), SubResource("wild_recipe_20"), SubResource("wild_recipe_21"), SubResource("wild_recipe_22"), SubResource("wild_recipe_23"), SubResource("wild_recipe_24"), SubResource("wild_recipe_25"), SubResource("wild_recipe_26"), SubResource("wild_recipe_27"), SubResource("wild_recipe_28"), SubResource("wild_recipe_29"), SubResource("wild_recipe_30"), SubResource("wild_recipe_31"), SubResource("wild_recipe_32"), SubResource("wild_recipe_33"), SubResource("wild_recipe_34"), SubResource("wild_recipe_35"), SubResource("wild_recipe_36"), SubResource("wild_recipe_37"), SubResource("wild_recipe_38"), SubResource("wild_recipe_39"), SubResource("wild_recipe_40"), SubResource("wild_recipe_41"), SubResource("wild_recipe_42"), SubResource("wild_recipe_43"), SubResource("wild_recipe_44"), SubResource("wild_recipe_45"), SubResource("wild_recipe_46"), SubResource("wild_recipe_47"), SubResource("wild_recipe_48"), SubResource("wild_recipe_49"), SubResource("wild_recipe_50"), SubResource("wild_recipe_51"), SubResource("wild_recipe_52"), SubResource("wild_recipe_53")])
+entries = Array[ExtResource("2")]([SubResource("wild_recipe_0"), SubResource("wild_recipe_1"), SubResource("wild_recipe_2"), SubResource("wild_recipe_3"), SubResource("wild_recipe_4"), SubResource("wild_recipe_5"), SubResource("wild_recipe_6"), SubResource("wild_recipe_7"), SubResource("wild_recipe_8"), SubResource("wild_recipe_9"), SubResource("wild_recipe_10"), SubResource("wild_recipe_11"), SubResource("wild_recipe_12"), SubResource("wild_recipe_13"), SubResource("wild_recipe_14"), SubResource("wild_recipe_15"), SubResource("wild_recipe_16"), SubResource("wild_recipe_17"), SubResource("wild_recipe_18"), SubResource("wild_recipe_19"), SubResource("wild_recipe_20"), SubResource("wild_recipe_21"), SubResource("wild_recipe_22"), SubResource("wild_recipe_23"), SubResource("wild_recipe_24"), SubResource("wild_recipe_25"), SubResource("wild_recipe_26"), SubResource("wild_recipe_27"), SubResource("wild_recipe_28"), SubResource("wild_recipe_29"), SubResource("wild_recipe_30"), SubResource("wild_recipe_31"), SubResource("wild_recipe_32"), SubResource("wild_recipe_33"), SubResource("wild_recipe_34"), SubResource("wild_recipe_35"), SubResource("wild_recipe_36"), SubResource("wild_recipe_37"), SubResource("wild_recipe_38"), SubResource("wild_recipe_39"), SubResource("wild_recipe_40"), SubResource("wild_recipe_41"), SubResource("wild_recipe_42"), SubResource("wild_recipe_43"), SubResource("wild_recipe_44"), SubResource("wild_recipe_45"), SubResource("wild_recipe_46"), SubResource("wild_recipe_47"), SubResource("wild_recipe_48"), SubResource("wild_recipe_49"), SubResource("wild_recipe_50"), SubResource("wild_recipe_51"), SubResource("wild_recipe_52"), SubResource("wild_recipe_53"), SubResource("wild_recipe_54"), SubResource("wild_recipe_55"), SubResource("wild_recipe_56"), SubResource("wild_recipe_57"), SubResource("wild_recipe_58"), SubResource("wild_recipe_59"), SubResource("wild_recipe_60"), SubResource("wild_recipe_61"), SubResource("wild_recipe_62"), SubResource("wild_recipe_63"), SubResource("wild_recipe_64")])

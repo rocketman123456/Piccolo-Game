@@ -98,6 +98,7 @@ func interact(town):
 		'正殿','正门':
 			town.minimap.guide(site,GROUNDS['正殿'] if inside else HALL['正门'])
 		'御神镜':
+			if town.wild: town.wild.build.leave_upper(town.wild)
 			other = not other
 			pos = GROUNDS['御神镜']
 			_refresh(town)
@@ -144,7 +145,7 @@ func travel(town):
 	if town.wild and not other:
 		options['全局大地图　·　切换地区'] = town.travel.open
 		options['下山　·　商店街　/　交易、委托与异闻'] = town.travel.go.bind(1)
-		options['下山　·　四小区　/　邻里与跑腿'] = town.travel.go.bind(2)
+		options['下山　·　住宅区　/　邻里与跑腿'] = town.travel.go.bind(2)
 		options['下山　·　鸣坂本町　/　站前与河岸'] = town.travel.go.bind(3)
 	if town.wild and nearby()=='御神镜':
 		options['山顶奥社　·　'+('祈愿' if town.wild.sanctuary else '修缮')] = town.wild.ui.summit.bind(town.wild)
@@ -160,6 +161,8 @@ func travel(town):
 	town.menu(('里世界' if other else '表世界')+'　·　步行地图 / 快速抵达',options)
 
 func _walk(town,site: String):
+	if town.wild: town.wild.build.leave_upper(town.wild)
+	town.commands.dismiss()
 	pos = _sites[site]
 	_refresh(town)
 	if site == '供奉板': town.shrine.menu(town)

@@ -36,10 +36,22 @@ func seed(w):
 			_spawn(w,FOOD.keys()[10+j%10],side,p)
 	_insects(w)
 
-func _spawn(w,kind: String,side: int,p: Vector2):
+func _spawn(w,kind: String,side: int,p: Vector2,pen=null):
 	var found = false
-	for i in 256:
-		var q = (p+Vector2.RIGHT.rotated(i*2.4)*sqrt(i)).round()
+	var count = 256 if pen==null else pen.area.get_area()
+	var width = 0
+	var offset = 0
+	if pen!=null:
+		width = pen.area.size.x
+		var start = Vector2i(p.round())-pen.area.position
+		offset = start.y*width+start.x
+	for i in count:
+		var q: Vector2
+		if pen==null:
+			q = (p+Vector2.RIGHT.rotated(i*2.4)*sqrt(i)).round()
+		else:
+			var index = posmod(offset+i,count)
+			q = Vector2(pen.area.position+Vector2i(index%width,floori(float(index)/width)))
 		var k = Vector3i(q.x,side,q.y)
 		if not w.available(k) or not w.walkable(q,bool(side)): continue
 		var crowded = false
@@ -59,6 +71,67 @@ func _spawn(w,kind: String,side: int,p: Vector2):
 		gene=posmod(hash(n),3),marks=posmod(hash(n*13),4),build=posmod(hash(n+7),3),pace=posmod(hash(n+53),3),yielding=n%2,temper=posmod(hash(n*31),3),cargo={},lead=false,raided=-1,rest=0.,shelter=null}
 	data.herd[n] = a
 	return a
+
+func stock_trial(w,k: Vector3i) -> bool:
+	if data.get('trial_stock',false): return false
+	var plot = {area=Rect2i(k.x-2,k.z,5,2)}
+	var pair = []
+	for kind in ['鸡','牛']:
+		var a = _spawn(w,kind,k.y,w.pos(k),plot)
+		if a==null:
+			for previous in pair: data.herd.erase(previous.id)
+			data.serial -= pair.size()
+			return false
+		a.shelter = k+Vector3i(-2 if kind=='鸡' else 2,0,-1)
+		a.home = w.pos(a.shelter)
+		a.owned = true
+		a.trust = 70
+		a.food = 55
+		pair.append(a)
+	data.trial_stock = true
+	scan_time = 0.
+	return true
+
+func _pasture(a):
+	return data.pastures[a.pasture] if a.has('pasture') else null
+
+func _inside(a,p: Vector2) -> bool:
+	var pen = _pasture(a)
+	return pen==null or pen.area.has_point(Vector2i(p.round()))
+
+func _grazing(a) -> bool:
+	return a.owned and a.mode=='放养' and a.has('pasture')
+
+func _find_home(w,a):
+	if not a.kind in HOMES: return null
+	var area = _pasture(a).area if a.has('pasture') else Rect2i(Vector2i(a.p.round())-Vector2i(4,4),Vector2i(9,9))
+	var best = INF if a.has('pasture') else 16.
+	var found = null
+	var kind = HOMES[a.kind]
+	var sites = w.build.sites
+	for x in range(area.position.x,area.end.x):
+		for z in range(area.position.y,area.end.y):
+			var k = Vector3i(x,a.side,z)
+			if sites.get(k)!=kind: continue
+			var d = a.p.distance_squared_to(w.pos(k))
+			if d<=best:
+				best = d
+				found = k
+	return found
+
+func _house(w,a):
+	if _sheltered(w,a): return
+	a.shelter = _find_home(w,a)
+	if a.shelter!=null: a.home = w.pos(a.shelter)
+
+func _return_home(w,a,sleeping):
+	if a.shelter!=null or a.get('home_check',-1.)<=w.minutes:
+		_house(w,a)
+		a.home_check = w.minutes+10.
+	if a.p.distance_squared_to(a.home)>1.:
+		_travel(w,a,a.home,'归巢',.6)
+	else:
+		_seek(a,a.p,'睡眠' if sleeping else '休息')
 
 func reset(w):
 	host = weakref(w)
@@ -89,23 +162,44 @@ func _sheltered(w,a) -> bool:
 func _healthy(a) -> bool:
 	return a.health>=50 and a.food>=40 and a.age>=4 and a.fear<=0
 
-func _stock(a,id,n=1):
-	a.stock[id] = mini(12,a.stock.get(id,0)+n)
+func _store_quality(record,quality,n):
+	if not quality or not n: return
+	var grades = record.get_or_add('quality',{})
+	grades[quality] = grades.get(quality,0)+n
+
+func _award(w,id,n,grades):
+	for q in grades:
+		w.flora.award(w,id,grades[q],q)
+		n -= grades[q]
+	if n: w.give(id,n)
+
+func _stock(a,id,n=1,quality=0):
+	var before = a.stock.get(id,0)
+	n = mini(12-before,n)
+	a.stock[id] = before+n
+	if quality and n: _store_quality(a.get_or_add('batches',{}).get_or_add(id,{}),quality,n)
+
+func _quality(w,a) -> int:
+	if a.food<60 or a.health<75 or a.water<maxi(0,w.days-1): return 0
+	var rich = a.get('rich',-2)>=w.days-1
+	if rich and a.trust>=80 and _sheltered(w,a) and a.pet>=maxi(0,w.days-1): return 2
+	return int(rich or (a.trust>=70 and _sheltered(w,a)))
 
 func _produce(w,a):
 	if not a.owned or not _healthy(a): return
 	var n = 1+int(a.yielding and a.trust>=80 and a.age<90)
-	var sheltered = _sheltered(w,a)
+	var sheltered = _sheltered(w,a) and a.p.distance_squared_to(a.home)<=1.
+	var quality = _quality(w,a)
 	var k = _key(a)
 	if a.kind in HOMES and not a.kind in PETS: _stock(a,'粪肥',2 if a.kind=='猪' else 1)
 	if w.weather in ['雨','雪'] and not sheltered: return
 	match a.kind:
-		'牛','山羊': _stock(a,PRODUCE[a.kind],n)
+		'牛','山羊': _stock(a,PRODUCE[a.kind],n,quality)
 		'鸡','鸭':
-			_stock(a,PRODUCE[a.kind],n+int(w.build.near(k,'鸡窝',3.)))
+			_stock(a,PRODUCE[a.kind],n+int(w.build.near(k,'鸡窝',3.)),quality)
 			if (w.days+a.id)%2==0: _stock(a,'羽毛')
 		'羊','兔子':
-			if (w.days+a.id)%3==0: _stock(a,PRODUCE[a.kind],n)
+			if (w.days+a.id)%3==0: _stock(a,PRODUCE[a.kind],n,quality)
 		'猪':
 			if w.season!='冬' and (w.days+a.id)%2==0: _stock(a,'香菇')
 		'狗':
@@ -115,7 +209,7 @@ func _produce(w,a):
 
 func _birth(w,a):
 	var mate = data.herd[a.mate]
-	var b = _spawn(w,a.kind,a.side,a.p+Vector2.RIGHT)
+	var b = _spawn(w,a.kind,a.side,a.p+Vector2.RIGHT,_pasture(a))
 	if b==null: return
 	b.age = 0
 	b.mother = a.id
@@ -123,21 +217,106 @@ func _birth(w,a):
 	b.trust = 65
 	b.home = a.home
 	b.shelter = a.shelter
+	b.radius = a.radius
+	if a.has('pasture'): b.pasture = a.pasture
 	for field in ['gene','marks','build','pace','yielding','temper']:
 		b[field] = a[field] if posmod(hash(field+str(b.id)),2) else mate[field]
 	a.due = -1
 	a.mate = 0
 
-func _trough(w,a):
+func _station(w,a,drink: bool):
+	if drink and a.water==w.days: return null
+	if not drink and (a.food>=65 or a.meal==w.days): return null
+	var best = INF
+	var found = null
 	for k in data.stations:
 		var r = data.stations[k]
-		if r.amount<1 or k.y!=a.side or a.p.distance_squared_to(w.pos(k))>16: continue
-		if r.kind=='饮水槽':
-			a.water = w.days
-			r.amount -= 1
-		elif a.food<65:
-			a.food = mini(100,a.food+48)
-			r.amount -= 1
+		if k.y!=a.side or not r.amount or (r.kind=='饮水槽')!=drink: continue
+		if r.kind=='干草堆' and a.kind not in GRAZERS: continue
+		if r.kind=='饲料槽' and a.kind not in HOMES: continue
+		var p = w.pos(k)
+		var distance = a.p.distance_squared_to(p)
+		if distance>=best: continue
+		if _grazing(a):
+			if not _inside(a,p): continue
+		elif distance>16: continue
+		best = distance
+		found = k
+	return found
+
+func _serve(w,a,k):
+	var r = data.stations[k]
+	r.amount -= 1
+	if r.kind=='饮水槽':
+		a.water = w.days
+	else:
+		a.meal = w.days
+		a.food = mini(100,a.food+48)
+		if r.has('quality'):
+			var q = 2 if 2 in r.quality else 1
+			a.rich = w.days
+			r.quality[q] -= 1
+			if not r.quality[q]: r.quality.erase(q)
+			if r.quality.is_empty(): r.erase('quality')
+
+func _travel(w,a,target: Vector2,state: String,stop: float):
+	if a.state==state and a.get('destination')==target and a.p.distance_squared_to(a.goal)>.01: return
+	_seek(a,target,state,stop)
+	a.destination = target
+	var probe = a.p
+	while probe.distance_squared_to(a.goal)>.01:
+		probe = probe.move_toward(a.goal,.4)
+		if not w.blocked(probe): continue
+		# Only route around obstacles on actual home/feed trips, never on random walks.
+		var start = a.p.round()
+		var queue = [start]
+		var first = {start:start}
+		var cursor = 0
+		while cursor<queue.size() and cursor<400:
+			var at = queue[cursor]
+			cursor += 1
+			if at!=start and at.distance_squared_to(target)<=1.:
+				a.goal = first[at]
+				return
+			for dir in [Vector2.RIGHT,Vector2.DOWN,Vector2.LEFT,Vector2.UP]:
+				var next = at+dir
+				if next in first or not _inside(a,next) or w.blocked(next): continue
+				first[next] = next if at==start else first[at]
+				queue.append(next)
+		break
+
+func _seek_station(w,a) -> bool:
+	for drink in [false,true]:
+		var k = _station(w,a,drink)
+		if k==null: continue
+		if a.p.distance_squared_to(w.pos(k))>1.56:
+			_travel(w,a,w.pos(k),'饮水' if drink else '觅食',.9)
+		else:
+			_serve(w,a,k)
+			a.rest = 2.
+			_seek(a,a.p,'进食')
+		return true
+	return false
+
+func _overnight(w,a):
+	# Resolve the previous day's rounds even when the ranch was off screen.
+	if a.mode=='放养' and a.kind in HOMES:
+		_house(w,a)
+		var home = Vector3i(roundi(a.home.x),a.side,roundi(a.home.y))
+		if _sheltered(w,a) or (_grazing(a) and not home in w.build.sites and w.walkable(a.home,bool(a.side))):
+			a.p = a.home
+			a.fear = 0.
+			a.think = 0.
+			_seek(a,a.p,'睡眠')
+	if w.water.wet(_key(a)): a.water = w.days
+	for drink in [false,true]:
+		var stamp = 'water' if drink else 'meal'
+		if a[stamp]==w.days-1 and w.days>0: continue
+		var k = _station(w,a,drink)
+		if k!=null:
+			_serve(w,a,k)
+			a[stamp] = maxi(0,w.days-1)
+			if not drink and a.get('rich')==w.days: a.rich = a.meal
 
 func day(w):
 	_insect_day(w)
@@ -147,11 +326,9 @@ func day(w):
 		elif r.kind=='饮水槽' and (w.weather=='雨' or w.water.wet(k)): r.amount = 12
 	for a in data.herd.values():
 		a.age += 1
+		if a.owned: _overnight(w,a)
 		var k = _key(a)
-		if a.owned:
-			_trough(w,a)
-			if w.water.wet(k): a.water = w.days
-		elif a.kind not in GRAZERS:
+		if not a.owned and a.kind not in GRAZERS:
 			a.food = mini(100,a.food+(20 if w.season=='冬' else 32))
 		if a.food<50 and a.kind in GRAZERS and w.season!='冬' and w.flora.graze(k): a.food += 38
 		if not a.owned and a.kind in RAIDERS and a.raided<w.days-1 and w.flora.raid(k):
@@ -162,7 +339,7 @@ func day(w):
 		if not a.owned and a.kind in ['松鼠','猴子','猫头鹰','鹿'] and w.flora.habitat(k,'树木',5)==null:
 			var tree = w.flora.habitat(k,'树木',16)
 			if tree!=null: a.home = w.pos(tree)
-		var cold = w.season=='冬' and not _sheltered(w,a)
+		var cold = w.season=='冬' and not (_sheltered(w,a) and a.p.distance_squared_to(a.home)<=1.)
 		var hungry = a.food<25
 		a.health = clampi(a.health+(-14 if hungry else (8 if a.water>=w.days-1 else 3))-int(cold)*4,10,100)
 		if hungry: a.trust = maxi(0,a.trust-6)
@@ -190,7 +367,11 @@ func _lure(w,a) -> bool:
 	return w.held!='' and w.count(w.held)>0 and (w.held in FOOD[a.kind] or (w.held=='饲料' and a.kind in HOMES))
 
 func _seek(a,p: Vector2,state: String,stop=0.):
+	a.erase('destination')
 	a.goal = p.move_toward(a.p,stop)
+	if _grazing(a):
+		var area = _pasture(a).area
+		a.goal = a.goal.clamp(Vector2(area.position),Vector2(area.end-Vector2i.ONE))
 	a.state = state
 
 func _flee(a,p):
@@ -202,6 +383,7 @@ func _danger(a) -> bool:
 	for id in near_ids:
 		var b = data.herd[id]
 		if b.id==a.id or b.p.distance_squared_to(a.p)>16: continue
+		if b.owned and b.state=='睡眠' and b.shelter!=null: continue
 		var guard = a.owned and a.kind in PETS and (a.kind=='狗' or b.kind in FLIERS)
 		if guard and not b.owned and b.kind in THREATS:
 			_flee(b,a.p)
@@ -230,10 +412,12 @@ func _forage(w,a,k) -> bool:
 			a.food = 92
 	if target==null and a.kind in GRAZERS and w.season!='冬':
 		target = w.flora.habitat(k,'草地',5)
+		if target!=null and _grazing(a) and not _inside(a,w.pos(target)): target = null
 		if target!=null and a.p.distance_squared_to(w.pos(target))<1.8 and w.flora.graze(k): a.food += 35
 	if target==null and a.kind in ['青蛙','鸡','鸭','麻雀']:
 		for b in near_bugs:
 			if b.kind not in ['蟋蟀','蚯蚓','蝉'] or b.p.distance_squared_to(a.p)>9 or not _awake(w,b): continue
+			if _grazing(a) and not _inside(a,b.p): continue
 			target = _key(b)
 			if b.p.distance_squared_to(a.p)<1.5:
 				b.caught = w.days
@@ -265,13 +449,20 @@ func _think(w,a):
 	if a.lead:
 		_seek(a,w.player,'跟随',1.)
 		return
+	if a.owned and a.mode=='放养' and a.kind in HOMES:
+		if w.hour>=18 or w.hour<6 or w.weather in ['雨','雪'] or a.fatigue>=90:
+			_return_home(w,a,night or a.fatigue>=90)
+			return
 	if not sleeping and _danger(a): return
 	if a.rest>0: return
-	if d<49 and _lure(w,a):
+	if d<49 and _lure(w,a) and (not _grazing(a) or _inside(a,w.player)):
 		_seek(a,w.player,'跟随',1.2)
 		return
 	if not a.owned and a.kind not in HOMES and d<3.5-a.temper and a.trust<25:
 		_flee(a,w.player)
+		return
+	if _grazing(a) and not _inside(a,a.p):
+		_return_home(w,a,false)
 		return
 	if a.mode=='等待':
 		_seek(a,a.p,'睡眠' if sleeping else '休息')
@@ -284,14 +475,17 @@ func _think(w,a):
 		if mom.p.distance_squared_to(a.p)>2.25:
 			_seek(a,mom.p,'跟随',.8)
 			return
-	if sleeping or rain or a.fatigue>=90 or a.p.distance_squared_to(a.home)>a.radius*a.radius:
+	if a.owned and not data.stations.is_empty() and _seek_station(w,a): return
+	var outside = not _grazing(a) and a.p.distance_squared_to(a.home)>a.radius*a.radius
+	if sleeping or rain or a.fatigue>=90 or outside:
 		if a.p.distance_squared_to(a.home)>1.5: _seek(a,a.home,'归巢',.9)
 		else: _seek(a,a.p,'睡眠' if sleeping or a.fatigue>=70 else '休息')
 		return
 	if _forage(w,a,k): return
-	if a.kind in ['鹿','麻雀']:
+	if a.kind in ['鹿','麻雀'] or _grazing(a):
 		for id in near_ids:
 			var leader = data.herd[id]
+			if _grazing(a) and leader.get('pasture')!=a.pasture: continue
 			if id<a.id and leader.kind==a.kind and leader.p.distance_squared_to(a.p)>6 and leader.p.distance_squared_to(a.home)<36:
 				_seek(a,leader.p,'跟随',1.45)
 				return
@@ -305,6 +499,11 @@ func _think(w,a):
 	if a.p.distance_squared_to(a.goal)>.1 and a.state in ['散步','飞行']: return
 	var dir = Vector2.RIGHT.rotated(a.id*2.4+layer.clock*.71)
 	if a.kind in ['山羊','猴子'] and w.ground(a.p+dir)<w.ground(a.p-dir): dir = -dir
+	if _grazing(a) and a.p.distance_squared_to(a.home)<1.5:
+		var area = _pasture(a).area
+		var middle = Vector2(area.get_center())
+		_seek(a,middle+dir*1.7,'散步')
+		return
 	if int(layer.clock+a.id)%4==0: _seek(a,a.p,'休息')
 	else: _seek(a,a.p+dir*1.7,'飞行' if a.kind in FLIERS else '散步')
 
@@ -321,6 +520,7 @@ func _move(w,a,delta):
 	if a.state in ['逃跑','追逐','驱赶']: speed *= 3.1
 	if a.state=='跟随': speed *= 4.8 if a.lead or a.mode=='跟随' else 1.7
 	if a.age>=90 or a.health<45: speed *= .7
+	if a.state=='归巢': speed *= 1.5
 	var step = minf(.1,speed*delta)
 	var dest = a.p.move_toward(a.goal,step)
 	if w.blocked(dest):
@@ -330,6 +530,9 @@ func _move(w,a,delta):
 			a.goal = a.p
 			return
 		dest = slide
+	if _grazing(a) and not _inside(a,dest) and _inside(a,a.p):
+		a.goal = a.p
+		return
 	a.face = a.p.direction_to(dest)
 	a.p = dest
 	a.fatigue = minf(100,a.fatigue+delta*.45)
@@ -344,7 +547,7 @@ func tick(w,delta):
 			horse.p = w.player
 			horse.face = w.town.heading
 			horse.state = '骑乘'
-	if w.town.precinct.inside:
+	if w.town.precinct.inside or w.build.upstairs(w):
 		if layer.actors: layer.reset()
 		return
 	if scan_time<=0:

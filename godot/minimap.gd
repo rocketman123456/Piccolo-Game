@@ -6,7 +6,8 @@ const Supplies = preload('res://supplies.gd')
 const Scenery = preload('res://scenery.gd')
 const Paper = preload('res://paper.gd')
 const Mountain = preload('res://mountain.gd')
-static var relief: ImageTexture
+const Art = preload('res://map_art.gd')
+var landscapes := {}
 const RESOURCE_COLORS = [Color('994522'),Color('554f76'),Color('106078'),Color('376126')]
 var captions = {}
 const Plan = preload('res://estate_plan.gd')
@@ -48,7 +49,7 @@ func frame_street():
 		redraw_markers()
 		queue_redraw()
 		return
-	street_frame = Plan.DISTRICT if overview else (_span(district) if district else Street.WEST)
+	street_frame = Plan.ESTATE if overview else (_span(district) if district else Street.WEST)
 	map_scale = minf(266.0/street_frame.size.x,196.0/street_frame.size.y)
 	origin = Vector2(140,124)-street_frame.get_center()*map_scale
 	player_pin.visible = street_frame.has_point(town.player)
@@ -83,6 +84,7 @@ var marker_origin := Vector2.ZERO
 @onready var player_pin: Node2D = $Player
 
 func _ready():
+	terrain.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	terrain.draw.connect(_draw_terrain)
 	hint_line.draw.connect(_draw_hint)
 	markers.draw.connect(_draw_markers)
@@ -91,9 +93,11 @@ func _ready():
 
 func _draw_player():
 	if not town: return
-	player_pin.draw_circle(Vector2.ZERO,7,INK)
+	player_pin.draw_colored_polygon(PackedVector2Array([Vector2(-7,-4),Vector2(0,-15),Vector2(7,-4)]),Art.INK)
+	player_pin.draw_colored_polygon(PackedVector2Array([Vector2(-4,-5),Vector2(0,-12),Vector2(4,-5)]),Paper.SHEET)
+	player_pin.draw_circle(Vector2.ZERO,7,Art.INK)
 	player_pin.draw_circle(Vector2.ZERO,5,MINT)
-	player_pin.draw_line(Vector2.ZERO,Vector2.UP*12,MINT,3)
+	player_pin.draw_circle(Vector2(-1,-1),2,Paper.SHEET)
 
 func redraw_markers():
 	markers.queue_redraw()
@@ -119,6 +123,10 @@ func refresh(cancel_route = true):
 	origin = CENTER-bounds.get_center()*map_scale
 	if town.precinct.active:
 		points = town.precinct.HALL if town.cabin.editing else town.precinct.points()
+		if town.wild and not town.precinct.other and not town.precinct.inside and not town.cabin.editing:
+			points = points.duplicate()
+			points['房屋试建场'] = town.wild.build.ENTRY
+			points.merge(town.wild.trials.ENTRIES)
 		objective = '正门' if town.precinct.inside else '御神镜'
 	elif town.mystery:
 		if doors.is_empty():
@@ -234,52 +242,35 @@ func layout_labels():
 					best = score
 					captions[label] = rect
 
-# A cached ink wash in 4 m bands follows the actual mountain, including
-# the side ridges. Reuse it in both worlds, tinting only the paper below.
-func draw_mountain():
-	var bounds: Rect2 = town.precinct.bounds()
-	if not relief:
-		var image = Image.create(150,150,false,Image.FORMAT_RGBA8)
-		for j in image.get_height():
-			for i in image.get_width():
-				var p = bounds.position+Vector2(i,j)
-				if Mountain.pool(int(p.x),int(p.y)):
-					image.set_pixel(i,j,Color('548fa6'))
-					continue
-				var band = floorf((Mountain.height(p.x,p.y)+16)/4)
-				var tint = Paper.PINE if Mountain.walkable(p) else Paper.INK
-				image.set_pixel(i,j,Color(tint,clampf(.48-.035*band,.08,.6)))
-		relief = ImageTexture.create_from_image(image)
-	terrain.draw_texture_rect(relief,Rect2(pixel(bounds.position),bounds.size*map_scale),false)
-	if town.wild:
-		var river = PackedVector2Array()
-		for z in range(-69,75): river.append(pixel(Vector2(Mountain.river_x(z),z)))
-		terrain.draw_polyline(river,Color('548fa6'),4*map_scale,true)
-		for site in ['西山旧矿洞','东山采石场']:
-			var at = pixel(town.wild.mines.STOPS[site])
-			terrain.draw_colored_polygon(PackedVector2Array([at+Vector2(-4,2),at+Vector2(0,-5),at+Vector2(4,2)]),Paper.INK)
-	for path in Mountain.BRANCHES.values():
-		var end = path.back()
-		terrain.draw_circle(pixel(Vector2(end.x,end.z)),5.8,Paper.TAN)
-		_draw_path(path,1.5,Paper.TAN)
-	for path in Mountain.RIMS: _draw_path(path,1.5,Paper.TAN)
-	_draw_path(Mountain.MAIN,3.5,Paper.SHEET)
-	terrain.draw_rect(Rect2(pixel(Vector2(-10,-13)),Vector2(20,13)*map_scale),Paper.PINE,false,1)
-
-func _draw_path(path: Array,width: float,color: Color):
-	var line = PackedVector2Array()
-	for v in path: line.append(pixel(Vector2(v.x,v.z)))
-	terrain.draw_polyline(line,Paper.PINE,width+1,true)
-	terrain.draw_polyline(line,color,width,true)
+# Cache just the static survey; the player, doors, labels and route use the same projection.
+func _landscape(section: int,bounds: Rect2):
+	var key = section
+	if section<0: key -= int(town.precinct.other)*2+int(town.wild!=null)
+	if not landscapes.has(key):
+		var art = Art.new(bounds,8 if section==0 else 4,section<0 and town.precinct.other)
+		if section<0: art.mountain(bounds,town.wild!=null)
+		else: art.street(section,Scenery.BOARDWALK,town.PIANO_BOUNDS)
+		landscapes[key] = ImageTexture.create_from_image(art.image)
+	var texture: ImageTexture = landscapes[key]
+	var start = bounds.position-Art.BORDER
+	var density = 8 if section==0 else 4
+	var dest = Rect2(pixel(start),texture.get_size()*map_scale/density)
+	if town.atlas.visible and section>0 and section<Plan.HONMACHI and not overview:
+		var frame = Rect2(pixel(street_frame.position),street_frame.size*map_scale)
+		terrain.draw_texture_rect_region(texture,frame,Rect2((street_frame.position-start)*density,street_frame.size*density))
+	else: terrain.draw_texture_rect(texture,dest,false)
 
 func _draw():
-	draw_rect(Rect2(Vector2.ZERO,size),Paper.SHEET)
-	draw_rect(Rect2(Vector2.ZERO,size),Paper.RULE,false,2)
+	draw_rect(Rect2(Vector2.ZERO,size),Art.INK)
+	draw_rect(Rect2(Vector2.ONE,size-Vector2.ONE*2),Paper.RULE,false,1)
+	draw_rect(window.get_rect().grow(1),GOLD,false,1)
+	for x in [9,16,23]: draw_rect(Rect2(x,12,4,4),GOLD if x==16 else Paper.RUST)
 	if not town: return
 	var title = ZONES[district] if town.mystery else '北山  ·  %d 层' % (last_level+1)
-	if town.mystery and overview: title = '街区总览'
+	if town.mystery and overview: title = '住宅区总览'
 	if town.precinct.active: title = '殿内' if town.precinct.inside else ('神域 · 150 × 150 米' if town.atlas.visible else '神域 · 周边')
-	caption(Vector2(10,22),title+'                         ↑ 北',Paper.PINE,260)
+	caption(Vector2(28,19),title,Paper.SHEET,196)
+	caption(Vector2(224,19),'↑ 北',GOLD,48)
 	terrain.queue_redraw()
 
 func _draw_terrain():
@@ -288,41 +279,48 @@ func _draw_terrain():
 	terrain.position = -window.position
 	if town.precinct.active:
 		var local = town.precinct.inside or town.cabin.editing
-		area(town.cabin.lot_bounds if local else town.precinct.bounds(),Color('b2aec9') if town.precinct.other else Paper.SAGE)
-		if not local: draw_mountain()
-	elif town.mystery:
-		_draw_street()
+		if local: area(town.cabin.lot_bounds,Color('67526a') if town.precinct.other else Color('785643'))
+		else:
+			_landscape(-1,town.precinct.bounds())
+			if town.wild:
+				if not town.precinct.other:
+					var yard = Rect2(town.wild.build.YARD)
+					yard.position -= Vector2.ONE*.5
+					var grounds = town.wild.trials
+					for label in grounds.PLOTS:
+						var plot = Rect2(grounds.PLOTS[label])
+						plot.position -= Vector2.ONE*.5
+						area(plot,Color(grounds.COLORS[label]))
+					area(yard,Color('ce9f67'))
+					terrain.draw_rect(Rect2(pixel(yard.position),yard.size*map_scale),GOLD,false,1.5)
+				for site in ['西山旧矿洞','东山采石场']:
+					var at = pixel(town.wild.mines.STOPS[site])
+					terrain.draw_circle(at,5,Paper.TAN)
+					terrain.draw_rect(Rect2(at-Vector2(3,2),Vector2(6,6)),Art.INK)
+	elif town.mystery: _draw_street()
+	else:
+		area(town.world.CAMP,Color('819455'))
+		for path in town.world.TRAILS: area(path,Paper.TAN)
+		area(town.world.PAVING,Paper.SHEET)
 	if not town.mystery and (not town.precinct.active or town.precinct.inside or town.cabin.editing):
 		for part in town.cabin.parts:
-			if part.level == last_level and part.kind == Cabin.BOARD: area(part.bounds(),Color('d5ad76'))
+			if part.level == last_level and part.kind == Cabin.BOARD:
+				var board = part.bounds()
+				area(board,Color('d5ad76'))
+				terrain.draw_line(pixel(board.position),pixel(board.position+Vector2.RIGHT*board.size.x),Color('aa744e'),.65)
 		for part in town.cabin.parts:
 			if part.level != last_level or part.kind in [Cabin.BOARD,Cabin.ROOF,Cabin.WINDOW]: continue
 			area(part.bounds(),MINT if part.opened or part.kind == Cabin.STAIRS else INK)
 
 func _draw_street():
 	var nearby = not town.atlas.visible
-	if nearby or overview or district == 0:
-		area(Street.WEST,QUARTERS[0])
-		area(Rect2(-16,-3.5,32,8.5),Paper.SHEET)
-		area(Street.CANAL,Paper.BLUE)
-		area(Street.BRIDGE,Paper.RUST)
-		area(Scenery.BOARDWALK,Color('ae7451'))
-		area(town.PIANO_BOUNDS,INK)
-	if nearby or overview or district == Plan.HONMACHI:
-		area(Plan.TOWN,QUARTERS[Plan.HONMACHI])
-		area(Street.Honmachi.TRACKS,INK)
-		for road in Street.Honmachi.STREETS: area(road,Paper.SHEET)
-		area(Street.Honmachi.FIELD,Paper.TAN)
-		area(Rect2(-144,12,128,16),Paper.SHEET)
-		for water in Street.Honmachi.River.REACHES: area(water,Paper.BLUE)
-		for field in Street.Honmachi.River.PADDIES: area(field,Color('769d83'))
-	for section in range(1,Plan.CENTERS.size()):
-		if nearby or overview or section == district: _compound(section)
+	var residential = district > 0 and district < Plan.HONMACHI
+	_landscape(1 if residential else district,Plan.ESTATE if residential else (Street.WEST if district==0 else Plan.TOWN))
+	if residential and not overview: _draw_gates()
 	for lot in Plan.lots():
-		if not nearby and not overview and lot.section != district: continue
+		if overview: break
+		if lot.section != district and not (residential and nearby and lot.section > 0 and lot.section < Plan.HONMACHI): continue
 		var rect = Rect2(pixel(lot.bounds.position),lot.bounds.size*map_scale)
-		terrain.draw_rect(rect.grow(-.35),LOT_COLORS[lot.kind])
-		if overview: continue
 		var front: Vector2 = lot.door+lot.facing*1.5
 		terrain.draw_circle(pixel(front),1.7,INK)
 		terrain.draw_circle(pixel(front),1.25,GOLD)
@@ -331,10 +329,13 @@ func _draw_street():
 		var code = lot.title.get_slice('栋',0).substr(2) if lot.kind == 'flat' else ('别' if lot.section else lot.title)
 		if lot.kind == 'civic': code = lot.title.right(2)
 		var px = 8 if lot.section else mini(11,int(rect.size.x/lot.title.length()))
-		if px >= 7: terrain.draw_string(get_theme_default_font(),center+Vector2(-rect.size.x*.5,px*.35),code,HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,px,Paper.SHEET)
+		if px >= 7:
+			var at = center+Vector2(-rect.size.x*.5,px*.35)
+			terrain.draw_string_outline(get_theme_default_font(),at,code,HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,px,3,Art.INK)
+			terrain.draw_string(get_theme_default_font(),at,code,HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,px,Paper.SHEET)
 	if overview:
-		for i in ZONES.size():
-			var pos = pixel(Plan.TOWN.get_center() if i == Plan.HONMACHI else Plan.CENTERS[i])+Vector2(0,-25 if i == 0 else -6)
+		for i in range(1,Plan.CENTERS.size()):
+			var pos = pixel(Plan.CENTERS[i])+Vector2(0,-6)
 			var box = Rect2(pos-Vector2(24,7),Vector2(48,14))
 			terrain.draw_rect(box,Paper.RUST if i == district else INK)
 			terrain.draw_string(get_theme_default_font(),box.position+Vector2(0,10),ZONES[i],HORIZONTAL_ALIGNMENT_CENTER,48,10,Paper.SHEET)
@@ -344,44 +345,7 @@ func _span(section: int) -> Rect2:
 	var extent = Vector2.ONE*Plan.PITCH
 	return Rect2(Plan.CENTERS[section]-extent*.5,extent)
 
-func _compound(section: int):
-	var c: Vector2 = Plan.CENTERS[section]
-	var span = _span(section)
-	area(span,Paper.TAN)
-	for axis in 2:
-		var along = Vector2.RIGHT if axis == 0 else Vector2.DOWN
-		var across = along.orthogonal().abs()
-		for i in 3:
-			var mid = along*c.dot(along)+across*(Plan.ESTATE.get_center().dot(across)+(Plan.PITCH-2)*(i-1))
-			var strip = along*Plan.PITCH+across*(6 if i == 1 else 4)
-			area(Rect2(mid-strip*.5,strip).intersection(span),Paper.SHEET)
-	area(Rect2(c-Vector2.ONE*Plan.HALF,Vector2.ONE*Plan.HALF*2),QUARTERS[section])
-	for side in Street.Paths.SIGNS:
-		for x in Street.Paths.SPINES:
-			area(Rect2(c+Vector2(side*x-1.5,-64),Vector2(3,128)),Paper.SHEET)
-		for z in Street.Paths.WALKS:
-			var right = 46 if side > 0 and z == 62.5 else 61
-			area(Rect2(c+Vector2(-61,side*z-1.5),Vector2(right+61,3)),Paper.SHEET)
-	for i in Street.Paths.SIDES.size():
-		var axis: Vector2 = Street.Paths.SIDES[i]
-		var along = axis.orthogonal().abs()
-		var wall = c+axis*Plan.HALF
-		var ends: Array = Street.Paths.walls[i]
-		for j in range(0,ends.size(),2):
-			terrain.draw_line(pixel(wall+along*ends[j]),pixel(wall+along*ends[j+1]),INK,1 if overview else 1.4)
-		for j in range(1,ends.size()-1,2):
-			var mid = (ends[j]+ends[j+1])*.5
-			var length = Plan.HALF if mid == 0 else 7
-			var strip = axis.abs()*length+along*(ends[j+1]-ends[j])
-			area(Rect2(wall+along*mid-axis*length*.5-strip*.5,strip),Paper.SHEET)
-	if overview: return
-	for blocks in [Street.Yard.BLOCKS,Street.Parks.BLOCKS]:
-		for block in blocks:
-			if span.has_point(block.get_center()): area(block,Color('829367'))
-	if span.has_point(Street.Parks.POND.get_center()):
-		area(Street.Parks.POND,Paper.BLUE)
-		area(Street.Parks.BRIDGE,Paper.TAN)
-	if section != district: return
+func _draw_gates():
 	for label in gates:
 		var at = pixel(gates[label])
 		var small = label.contains('小')
@@ -390,7 +354,8 @@ func _compound(section: int):
 		terrain.draw_circle(at,w*.55,Paper.SHEET)
 		if not small:
 			var box = gate_label_rect(label)
-			terrain.draw_string(get_theme_default_font(),box.position+Vector2(0,8),label,HORIZONTAL_ALIGNMENT_CENTER,box.size.x,9,GATE)
+			terrain.draw_rect(box,Art.INK)
+			terrain.draw_string(get_theme_default_font(),box.position+Vector2(0,8),label,HORIZONTAL_ALIGNMENT_CENTER,box.size.x,9,Paper.SHEET)
 
 func gate_label_rect(label: String) -> Rect2:
 	var d = (gates[label]-Plan.CENTERS[district]).normalized()
@@ -405,7 +370,9 @@ func _draw_markers():
 	for i in range(route.size()-1,-1,-1):
 		var next = pixel(route[i])
 		var on_map = not town.mystery or street_frame.has_point(route[i])
-		if not town.atlas.visible or (in_frame and on_map): markers.draw_line(prev,next,GOLD,3)
+		if not town.atlas.visible or (in_frame and on_map):
+			markers.draw_line(prev,next,Art.INK,5)
+			markers.draw_line(prev,next,GOLD,3)
 		prev = next
 		in_frame = on_map
 	var highlight = target if target else objective
@@ -418,8 +385,9 @@ func _draw_markers():
 			if marked == p: markers.draw_circle(at,6,GOLD)
 			markers.draw_circle(at,4.5,INK)
 			markers.draw_circle(at,3,RESOURCE_COLORS[town.supplies.type_at(i)])
+	if town.atlas.visible and not town.atlas.world_view and town.atlas.labels:
+		highlight = town.atlas.labels[town.atlas.selected]
 	if town.mystery:
-		if town.atlas.visible and town.atlas.labels: highlight = town.atlas.labels[town.atlas.selected]
 		if overview:
 			if route: markers.draw_circle(pixel(destination),5,GOLD,false,2)
 		else:
@@ -440,11 +408,16 @@ func _draw_markers():
 		if label in Supplies.LABELS: continue
 		var at = pixel(points[label])
 		var color = GOLD if label == highlight else Paper.SHEET
+		if not town.atlas.visible and town.wild and label in town.wild.trials.COLORS and label!=highlight:
+			markers.draw_circle(at,4,INK)
+			markers.draw_circle(at,3,Color(town.wild.trials.COLORS[label]))
+			continue
 		var box = _caption_box(label)
 		markers.draw_line(at,box.get_center(),INK,1)
 		markers.draw_circle(at,5,INK)
 		markers.draw_circle(at,3,color)
-		markers.draw_rect(box,Paper.PINE)
+		markers.draw_rect(box,Color('202e39e8'))
+		markers.draw_rect(Rect2(box.position,Vector2(2,box.size.y)),color)
 		markers.draw_string(get_theme_default_font(),box.position+Vector2(0,13),label,HORIZONTAL_ALIGNMENT_CENTER,box.size.x,14 if town.atlas.visible else 12,color)
 
 func _caption_box(label: String) -> Rect2:
@@ -454,34 +427,33 @@ func _caption_box(label: String) -> Rect2:
 
 func _draw_hint():
 	if not town: return
-	var key_name = 'L3 地图' if town.pad.active else 'Tab → 地图'
+	var key_name = town.controls.label(&'map',town.pad.active)+' 地图'
 	var hint = key_name+'  ·  点击选点'
 	if town.cabin.editing: hint = '施工预览  ·  确认后自动导航'
 	elif route: hint = '前往'+target+'  ·  '+key_name
 	elif status: hint = status+'  ·  '+key_name
 	if town.mystery:
 		if route: hint = '前往 '+ZONES[zone(destination)]+' · '+target
-		elif not status: hint = ('L3' if town.pad.active else 'M')+' 街区地图　·　点击展开'
+		elif not status: hint = key_name+'  ·  点击展开'
 	if town.atlas.visible: hint = '青点 当前位置  ·  金线 路线'
 	if town.mystery and town.atlas.visible:
 		hint = '所在  ·  '+ZONES[zone(town.player)]+'     青点定位  /  金线路线'
 	if town.precinct.active:
-		if town.precinct.inside and not route and not status: hint = '青点 当前位置　·　金色 正门'
-		elif town.atlas.visible: hint = '白色 御神道　·　浅棕 山间小径'
-		elif not route and not status: hint = '点击展开御神道大地图'
-	hint_line.draw_string(get_theme_default_font(),Vector2(6,238),hint,HORIZONTAL_ALIGNMENT_CENTER,268,14,Paper.RUST)
+		if town.atlas.visible and not town.precinct.inside: hint = '白色 御神道　·　浅棕 山间小径'
+		elif not town.atlas.visible and not route and not status: hint = key_name+'  ·  点击展开'
+	hint_line.draw_string(get_theme_default_font(),Vector2(6,241),hint,HORIZONTAL_ALIGNMENT_CENTER,268,14,Paper.SHEET)
 
 func _gui_input(event):
 	if not event is InputEventMouseButton or not event.pressed: return
 	if not town or town.cabin.editing or town.session.pending.is_valid() or town.session.preparing or (town.mystery and town.story.text): return
 	if event.button_index == MOUSE_BUTTON_RIGHT:
 		if town.atlas.visible:
-			town.atlas.close()
+			town.atlas.back()
 			return
 		if route or status: town.sounds.play('cancel')
 		stop()
 	elif event.button_index == MOUSE_BUTTON_LEFT:
-		if (town.mystery or (town.precinct.active and not town.precinct.inside)) and not town.atlas.visible:
+		if (town.mystery or town.precinct.active) and not town.atlas.visible:
 			town.atlas.open()
 			return
 		if not town.atlas.visible and not window.get_rect().has_point(event.position):
@@ -490,11 +462,7 @@ func _gui_input(event):
 		var p = (event.position-origin)/map_scale
 		if town.mystery:
 			if overview:
-				var section = zone(p)
-				if Rect2(pixel(Vector2.ZERO)-Vector2(24,32),Vector2(48,14)).has_point(event.position): section = 0
-				elif not Street.WEST.has_point(p) and not Plan.ESTATE.has_point(p) and not Plan.TOWN.has_point(p): return
-				if not town.atlas.visible: town.key(KEY_M)
-				if town.atlas.visible: town.atlas.section(section)
+				if Plan.ESTATE.has_point(p): town.atlas.section(zone(p))
 				return
 			if not street_frame.has_point(p): return
 			for label in gates:
@@ -542,6 +510,13 @@ func stop(message = ''):
 
 func guide(label: String,goal: Vector2):
 	if town.atlas.visible: town.atlas._dismiss()
+	if town.wild and town.wild.build.upstairs(town.wild):
+		stop('请先下楼再导航')
+		town.tell(status)
+		return
+	if town.mystery and not Street.region_bounds(town.player).has_point(goal):
+		stop('跨区请在全局地图选择传送')
+		return
 	stop()
 	target = label
 	destination = goal
@@ -621,16 +596,16 @@ func _build_streets():
 					_obstacle(Rect2(c+bed*Vector2(x,y),Vector2.ZERO).grow(2.1 if bed.x > 20 else .72))
 	for blocks in [Street.Yard.BLOCKS,Street.Parks.BLOCKS]:
 		for block in blocks: _obstacle(block)
-	# The centre of the old shopping lane stays clear at every timetable slot.
-	streets.fill_solid_region(Rect2i(-16,-82,32,82))
-	streets.fill_solid_region(Rect2i(-16,1,32,245))
-	streets.fill_solid_region(Rect2i(-144,-82,128,22))
-	streets.fill_solid_region(Rect2i(-144,60,128,186))
+	# Old street uses local paths only. Never join the two outdoor networks.
+	var bounds = streets.region
+	streets.fill_solid_region(Rect2i(-16,bounds.position.y,32,bounds.size.y))
+	streets.fill_solid_region(Rect2i(Plan.TOWN.position.x,Plan.TOWN.end.y,Plan.TOWN.size.x,bounds.end.y-Plan.TOWN.end.y))
+	streets.fill_solid_region(Rect2i(16,bounds.position.y,Plan.ESTATE.size.x,Plan.ESTATE.position.y-bounds.position.y))
 	for block in Street.Honmachi.BLOCKS: _obstacle(block)
 	# Rounding adjacent fixtures can strand a walkable metre between them.
 	# Only attach local paths to the connected street network.
-	var pending: Array[Vector2i] = [Vector2i(Plan.START)]
-	var connected = {pending[0]:true}
+	var pending: Array[Vector2i] = [Vector2i(Plan.START),Vector2i(Plan.STATION)]
+	var connected = {pending[0]:true,pending[1]:true}
 	while pending:
 		var p: Vector2i = pending.pop_back()
 		for direction in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
@@ -650,7 +625,6 @@ func _obstacle(bounds: Rect2):
 	streets.fill_solid_region(Rect2i(Vector2i(first),Vector2i(last-first)+Vector2i.ONE).intersection(streets.region))
 
 func _junction(p: Vector2) -> Vector2:
-	if Street.WEST.has_point(p): return Vector2(roundf(p.x),0)
 	var center = Vector2i(p.round())
 	var best = Vector2.INF
 	for y in range(center.y-3,center.y+4):
@@ -662,12 +636,12 @@ func _junction(p: Vector2) -> Vector2:
 
 func find_path(goal: Vector2,radius: float) -> bool:
 	var home = town.world.shops.at(town.player) if town.mystery else town.cabin
-	if not town.mystery or (home and home.address.bounds.has_point(goal)):
+	if not town.mystery or Street.WEST.has_point(town.player) or (home and home.address.bounds.has_point(goal)):
 		return _local_path(town.player,home,goal,radius,route)
 	var entry = town.world.shops.parcel_at(goal)
 	var departure: Vector2 = home.address.door+home.address.facing*2.5 if home else town.player
 	var approach: Vector2 = entry.address.door+entry.address.facing*2.5 if entry else goal
-	if (departure.distance_squared_to(approach) < 36 or (Street.WEST.has_point(departure) and Street.WEST.has_point(approach))) and _local_path(town.player,home,goal,radius,route): return true
+	if departure.distance_squared_to(approach) < 36 and _local_path(town.player,home,goal,radius,route): return true
 	if not streets: _build_streets()
 	var a = _junction(departure)
 	var b = _junction(approach)

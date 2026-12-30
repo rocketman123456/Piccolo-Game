@@ -36,7 +36,7 @@ static func _stall(a,id,side,trim,deck):
 		a.box(0,y+.451,.314,.927,.045,.398,'e14938')
 		for s in [-1,1]:
 			a.box(s*.216,y+.338,.482,.347,.064,.024,'412d39')
-			a.box(s*.216,y+.381,.5,.368,.028,.086,'ec8e60')
+			a.box(s*.216,y+.381,.5,.368,.028,.086,'@ec8e60')
 			a.box(s*.216,y+.184,.481,.25,.168,.019,'f9e8be')
 			for i in 3: a.box(s*.216,y+.229-i*.043,.494,.17,.016,.009,trim if i==0 else frame)
 		return
@@ -45,9 +45,9 @@ static func _stall(a,id,side,trim,deck):
 		a.box(0,y+.056,.386,.959,.112,.49,frame)
 		for j in 3:
 			var x = (j-1)*.304
-			var pot = '66918a' if id else 'aa643e'
+			var pot = '@66918a' if id else 'aa643e'
 			a.box(x,y+.217,.393,.254,.21,.254,pot)
-			a.box(x,y+.31,.393,.283,.049,.284,'ced8c6' if id else 'dd9954')
+			a.box(x,y+.31,.393,.283,.049,.284,'@ced8c6' if id else 'dd9954')
 			for k in 3:
 				var u = x+(k-1)*.087
 				var v = .459 if k==1 else .346
@@ -101,7 +101,7 @@ static func _market(a,axes,title,deck):
 	a.box(0,.035-deck,1.326,1.49,.016,.514,'164d4b')
 	for k in 9: a.box(0,.045-deck,1.13+k*.048,1.387,.006,.021,'368977')
 	a.glow(0,1.627,.802,'ffd397',1.87)
-	a.glow(-1.643,1.48,.55,'fff0b5',1.13)
+	a.glow(-1.643,1.48,.55,'86ffe1',1.13)
 
 static func _text(a,axes,text,x,y,z,size,angle := 0.0):
 	a.art.sign_text(text,axes*Vector3(x,y,z),size,axes.basis.get_euler().y+angle)
@@ -124,7 +124,7 @@ static func _marquee(a,axes,title,id,trim,tube):
 	for y in [1.964,2.405]: a.box(0,y,.892,2.115,.027,.023,tube)
 	a.box(0,2.465,.739,2.22,.049,.34,'96948c')
 	_text(a,axes,title,0,2.188,.913,.292)
-	a.glow(0,1.61,.954,'ffbc77' if id != 2 else 'ffdb9d',2.12)
+	a.glow(0,1.61,.954,LIGHT[id],2.12)
 
 static func _wing(a,axes,side,id,trim,tube):
 	var frame = FRAME[id]
@@ -142,8 +142,8 @@ static func _wing(a,axes,side,id,trim,tube):
 	else: _text(a,axes,['茶','','','米','〒','花'][id],icon,2.19,.902,.259)
 	if side > 0:
 		# Copper downspout and wall straps at the end of each run.
-		a.box(.624,1.151,.18,.08,2.302,.082,'4d4650')
-		for y in [.216,1.38,2.227]: a.box(.624,y,.173,.106,.045,.169,'b5987b')
+		a.box(.624,1.151,.18,.08,2.302,.082,'@4d4650')
+		for y in [.216,1.38,2.227]: a.box(.624,y,.173,.106,.045,.169,'@b5987b')
 		return
 	# A projecting light box reads from both directions along the arcade.
 	for y in [2.245,3.099]: a.box(-.494,y,.622,.052,.062,1.146,frame)
@@ -250,17 +250,17 @@ static func _vending(a,axes,deck):
 		for i in 6:
 			var u = (i-2.5)*.126
 			a.box(u,y+.148,1.021,.086,.161,.058,CANS[(i+row*2)%6])
-			a.box(u,y+.234,1.021,.079,.014,.052,'dee1df')
+			a.box(u,y+.234,1.021,.079,.014,.052,'@dee1df')
 			a.box(u,y+.16,1.053,.068,.047,.011,'fff2c7' if i != 4 else '368da2')
 			a.box(u,y,1.045,.079,.033,.018,'ff574213' if i == 5 and row == 0 else '5dddff0a')
 	a.box(-.142,.585,.98,.496,.233,.04,'ae2638')
 	_text(a,axes,'ラムネ',-.142,.586,1.011,.136)
 	a.box(.28,.57,.985,.219,.319,.058,'333440')
 	a.box(.28,.665,1.02,.169,.065,.02,'80ff9835')
-	a.box(.28,.578,1.023,.122,.026,.03,'ccc4a2')
+	a.box(.28,.578,1.023,.122,.026,.03,'@ccc4a2')
 	a.box(.315,.486,1.023,.076,.078,.037,'faac32')
 	a.box(0,.293,.978,.758,.191,.04,'762639')
 	a.box(0,.303,1.002,.684,.141,.025,'272538')
-	a.box(0,.37,1.023,.684,.034,.045,'d6d4bf')
+	a.box(0,.37,1.023,.684,.034,.045,'@d6d4bf')
 	for i in 10: a.box(-.332+i*.074,.147,.974,.033,.057,.021,'792735')
-	a.glow(0,1.11,1.153,'a6edff',1.14)
+	a.glow(0,1.11,1.153,'80dfff',1.43)

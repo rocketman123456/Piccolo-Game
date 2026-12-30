@@ -12,8 +12,7 @@ const Cabin = preload('res://cabin.gd')
 @export var headroom := .83
 @export_group('Framing')
 @export var closeup_distance := 8.8
-@export var shop_distance := 9.6
-@export var shop_closeup_distance := 6.65
+@export var shop_distance := 16.0
 @export_range(1.0,82.0) var closeup_pitch := 10.0
 @export var scenic_angle := .36
 @export var closeup_angle := .17
@@ -81,7 +80,7 @@ func update_camera(town,delta: float):
 	var near_weight := smoothstep(-.75,-.2,cos(angle)) if closeup else 0.0
 	var distance := base_distance*(editing_zoom if editing else 1.0)
 	if closeup: distance = lerpf(base_distance,closeup_distance,near_weight)
-	if indoors: distance = lerpf(shop_distance,shop_closeup_distance,near_weight)
+	if indoors: distance = minf(distance,shop_distance)
 	var lift := 0.0
 	if entering:
 		# Keep the player centred, especially on mountain ridges and upper floors.

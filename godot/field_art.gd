@@ -131,39 +131,39 @@ func _facilities(a,facilities):
 	a.box(1.48,.52,-2.071,.07,.06,.021,'648552')
 	if 'greenhouse' in built:
 		for x in [1.03,4.,6.97]:
-			for z in [-1.97,2.97]: a.box(x,.56,z,.055,1.12,.055,'abcdbb')
-			a.box(x,1.13,.5,.048,.04,5.02,'b9e6dc')
-		for z in [-1.97,2.97]: a.box(4,1.13,z,6.05,.045,.045,'d8f4ef')
+			for z in [-1.97,2.97]: a.box(x,.56,z,.055,1.12,.055,'@abcdbb')
+			a.box(x,1.13,.5,.048,.04,5.02,'@b9e6dc')
+		for z in [-1.97,2.97]: a.box(4,1.13,z,6.05,.045,.045,'@d8f4ef')
 		var back = -4.5 if 'extension' in built else -1.97
 		var length = 2.97-back
 		var mid = (2.97+back)*.5
 		for side in [-1,1]:
 			var x = 4+side*2.97
-			a.box(x,1.164,mid,.118,.096,length+.16,'587c78')
-			a.box(x,1.219,mid,.122,.021,length+.19,'d5e1cf')
+			a.box(x,1.164,mid,.118,.096,length+.16,'@587c78')
+			a.box(x,1.219,mid,.122,.021,length+.19,'@d5e1cf')
 			# Suspended grow tubes and clips, leaving the roof open to the camera.
 			var rail: float = 4+side*1.55
 			for z in [back+.65,2.32]:
-				a.box(rail,1.389,z,.038,.155,.039,'526265')
-				a.box(rail,1.304,z,.126,.057,1.01,'536f6a')
+				a.box(rail,1.389,z,.038,.155,.039,'@526265')
+				a.box(rail,1.304,z,.126,.057,1.01,'@536f6a')
 				a.box(rail,1.257,z,.074,.041,.93,'ffedaf42')
 			for z in [back+.12,mid,2.85]:
-				a.box(x,1.16,z,.148,.125,.055,'466164')
+				a.box(x,1.16,z,.148,.125,.055,'@466164')
 			for z in [back,2.97]:
 				a.box(x,.094,z,.152,.188,.152,'8c9086')
-				for j in 6: a.box(4+side*(j+.5)*.495,1.741-j*.099,z,.515,.112,.088,'9ab7aa')
-		a.box(4,1.81,mid,.12,.077,length+.14,'dddfcf')
-		for x in [2.45,5.55]: a.box(x,1.48,mid,.068,.069,length+.09,'b1cdba')
+				for j in 6: a.box(4+side*(j+.5)*.495,1.741-j*.099,z,.515,.112,.088,'@9ab7aa')
+		a.box(4,1.81,mid,.12,.077,length+.14,'@dddfcf')
+		for x in [2.45,5.55]: a.box(x,1.48,mid,.068,.069,length+.09,'@b1cdba')
 		if 'extension' in built:
-			for x in [1.03,6.97]: a.box(x,.56,-4.5,.055,1.12,.055,'abcdbb')
-			a.box(4,1.13,-4.5,6.05,.045,.045,'d8f4ef')
+			for x in [1.03,6.97]: a.box(x,.56,-4.5,.055,1.12,.055,'@abcdbb')
+			a.box(4,1.13,-4.5,6.05,.045,.045,'@d8f4ef')
 	if 'sprinkler' in built:
 		for x in [2.,4.,6.]:
 			for z in [-1.,2.]:
-				a.box(x,.19,z,.065,.38,.065,'50646a')
+				a.box(x,.19,z,.065,.38,.065,'@50646a')
 				a.box(x,.38,z,.21,.08,.09,'83cbd1')
-				a.box(x,.318,z,.103,.05,.107,'b9773e')
-				for side in [-1,1]: a.box(x+side*.109,.385,z,.034,.065,.076,'344a56')
+				a.box(x,.318,z,.103,.05,.107,'@b9773e')
+				for side in [-1,1]: a.box(x+side*.109,.385,z,.034,.065,.076,'@344a56')
 	if 'fence' in built:
 		for i in 7: a.box(1+i,.21,3.08,.076,.42,.08,'8d6041')
 		for y in [.16,.335]: a.box(4,y,3.08,6.1,.068,.06,'cd9566')
@@ -254,16 +254,16 @@ func _water_supply(a,x: float,z: float,well: bool):
 		for side in [-1,1]:
 			a.box(x+side*.247,.681,z,.056,.527,.068,'754634')
 			a.box(x+side*.247,.888,z,.079,.091,.09,'c49456')
-		a.box(x,.882,z,.66,.048,.053,'3d4448')
+		a.box(x,.882,z,.66,.048,.053,'@3d4448')
 		a.box(x,.882,z,.201,.117,.108,'daa568')
 		a.box(x,.682,z+.055,.018,.41,.019,'eec88c')
-		a.box(x+.319,.814,z,.035,.173,.042,'555863')
+		a.box(x+.319,.814,z,.035,.173,.042,'@555863')
 		a.box(x+.355,.739,z,.091,.041,.048,'c78144')
 	else:
 		for i in 5: a.box(x+(i-2)*.099,.22,z+.18,.088,.429,.015,'a6683e' if i%2 else '945738')
-		a.box(x,.205,z+.224,.057,.055,.108,'adb7ac')
-		a.box(x,.173,z+.269,.056,.093,.053,'72868a')
-		a.box(x,.26,z+.229,.118,.038,.042,'bc4837')
+		a.box(x,.205,z+.224,.057,.055,.108,'@adb7ac')
+		a.box(x,.173,z+.269,.056,.093,.053,'@72868a')
+		a.box(x,.26,z+.229,.118,.038,.042,'@bc4837')
 
 func _drying_rack(a,x: float,z: float):
 	for side in [-1,1]:
@@ -287,11 +287,11 @@ func _chest(a,point: Vector2,sale: bool):
 	a.box(x,.48,z,.92,.07,.66,'d8aa70')
 	for i in 4: a.box(x,.522,z-.24+i*.16,.9,.018,.148,'c89158' if i%2 else 'e3b675')
 	for dx in [-.34,.34]:
-		a.box(x+dx,.24,z+.31,.075,.46,.04,'6f6250')
-		a.box(x+dx,.535,z,.075,.025,.65,'665347')
+		a.box(x+dx,.24,z+.31,.075,.46,.04,'@6f6250')
+		a.box(x+dx,.535,z,.075,.025,.65,'@665347')
 	var trim := 'ffbd51' if sale else '74cabb'
-	a.box(x,.41,z+.34,.18,.21,.045,'543b32')
-	a.box(x,.39,z+.37,.11,.12,.035,trim)
+	a.box(x,.41,z+.34,.18,.21,.045,'@543b32')
+	a.box(x,.39,z+.37,.11,.12,.035,'@'+trim)
 	a.box(x,.397,z+.394,.035,.06,.015,'543b32')
 	a.box(x,.54,z,.24,.025,.16,trim)
 

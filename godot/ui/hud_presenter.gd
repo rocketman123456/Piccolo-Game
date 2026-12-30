@@ -30,8 +30,12 @@ func sync(town):
 	var busy = town.session.pending.is_valid() or town.session.preparing
 	hud.field.visible = not modal
 	town.pack_button.visible = not (modal or reading or busy or editing) and (not town.mystery or (town.wild and not town.street_visit))
-	town.hotbar.visible = not modal and not town.mystery and (not town.precinct.active or editing)
-	if town.hotbar.visible: town.hotbar.sync()
+	var bar = not modal and not town.mystery
+	var normal = bar and (not town.precinct.active or editing)
+	var field = bar and not normal and town.wild and not town.precinct.inside and town.wild.build.data.get('shortcuts')
+	town.hotbar.visible = normal or field
+	if normal: town.hotbar.sync()
+	elif field: town.hotbar.sync_field(town.wild)
 	town.minimap.sync(modal or reading)
 	var dirty = town.controls_dirty
 	var resolve = dirty or controls_position != town.player or town.pack.visible != controls_in_pack
@@ -50,6 +54,7 @@ func sync(town):
 		last_busy = busy
 		last_reading = reading
 		hud.prompt(town.controls,modal,busy or reading,town.hotbar.visible)
+		if reading: hud.basics.hide()
 	_mission(town,dirty)
 	_message(town,modal)
 
@@ -112,7 +117,7 @@ func _mission(town,dirty: bool):
 		var key = Vector4i(int(wild.energy),int(wild.food),target.x,target.z)
 		var mode = 'hall' if shrine.inside else ('other' if wild.other else 'wild')
 		if shrine.inside: key = Vector4i(key.x,key.y,shrine.stage,0)
-		if _changed(mode,key,wild.held) or wild_seals != shrine.seals.size() or wild_cash != town.story.errands.cash:
+		if _changed(mode,key,wild.held) or dirty or wild_seals != shrine.seals.size() or wild_cash != town.story.errands.cash:
 			wild_cash = town.story.errands.cash
 			wild_seals = shrine.seals.size()
 			hud.mission.text = wild.ui.status(wild)
@@ -157,9 +162,9 @@ func _street(town,dirty: bool):
 					exit = '公共楼梯　向%s上　·　%d01 / %d02 室' % [plan.SIDES[(side+2)%4],floor_no,floor_no]
 			hud.mission.text = '%s　·　%d / %d 层\n%s' % [lot.title,shop.visible_level+1,lot.floors,exit]
 		elif district == town.Street.Plan.HONMACHI:
-			hud.mission.text = '北 · 鸣坂站　南 · 河堤公园\n西 · 高中　东 · 旧商街'
+			hud.mission.text = '北 · 鸣坂站　南 · 河堤公园\n西 · 高中　跨区 · 全局地图'
 		else: hud.mission.text = story.errands.status(town.wild) if district else story.objective()
-		if town.wild and (shop or not district): hud.mission.text += '\n零钱 ¥%d　·　手帐查委托' % story.errands.cash
+		if town.wild and (shop or not district): hud.mission.text += '\n零钱 ¥%d' % story.errands.cash
 	if not story.calendar: return
 	var agenda = Vector4i(story.day,story.slot,story.reported_day,story.clues.size())
 	var last = story.clues.back() if story.clues else ''

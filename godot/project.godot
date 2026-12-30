@@ -17,7 +17,7 @@ config/features=PackedStringArray("4.8", "Forward Plus")
 
 [development]
 
-tools/enabled=false
+tools/enabled=true
 
 [display]
 

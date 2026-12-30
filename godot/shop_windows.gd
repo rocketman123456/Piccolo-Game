@@ -11,10 +11,11 @@ static func batch(a,glass: ShaderMaterial,count: int) -> MultiMesh:
 	quad.material = glass
 	return a.art._batch(quad,count)
 
-static func pane(panes: MultiMesh,n: int,axes: Transform3D,x,y,z,w,h,runoff := false):
+static func pane(panes: MultiMesh,n: int,axes: Transform3D,x,y,z,w,h,runoff := false,light := Color.BLACK):
 	var local = Transform3D(Basis.from_scale(Vector3(w,h,1)),Vector3(x,y,z))
 	panes.set_instance_transform(n,axes*local)
-	panes.set_instance_color(n,Color(1,1,1,0 if runoff else 1))
+	# RGB carries the local tube or blind light; alpha selects the falling beads.
+	panes.set_instance_color(n,Color(light,0 if runoff else 1))
 
 static func entrance(a,home,axes,trim,tube):
 	var rise = home.RISE
@@ -28,15 +29,16 @@ static func entrance(a,home,axes,trim,tube):
 	for side in [-1,1]: a.box(jamb*side,h*.5,0,.1,h,.25,'5e3731')
 	var door = preload('res://sliding_door.gd').new()
 	door.mount(a,axes,false,trim)
+	var light := Color(tube).srgb_to_linear()
 	for leaf in door.get_children():
 		var quad = QuadMesh.new()
 		quad.material = home.glazing
-		pane(leaf._batch(quad,1),0,Transform3D.IDENTITY,0,1.08,0,.82,1.3)
+		pane(leaf._batch(quad,1),0,Transform3D.IDENTITY,0,1.08,0,.82,1.3,false,light)
 	var panes = batch(a,home.glazing,1)
 	a.box(0,h+.063,.497,2.2,.076,.83,trim)
 	a.box(0,h+.104,.497,2.2,.018,.83,'90989b')
 	a.box(0,h+.012,.873,2.15,.026,.062,tube)
-	pane(panes,0,axes,0,(h+home.DECK)*.5-home.DECK,.916,2.17,h+home.DECK,true)
+	pane(panes,0,axes,0,(h+home.DECK)*.5-home.DECK,.916,2.17,h+home.DECK,true,light)
 
 static func upstairs(a,home,item):
 	var w = a.width
@@ -44,7 +46,7 @@ static func upstairs(a,home,item):
 	var sill = item.sill*home.CELL
 	var y = sill+h*.5
 	var lit = item.finish == 1
-	var steel = '45526a' if home.shop_id in [2,3] else '593e42'
+	var steel = '@45526a' if home.shop_id in [2,3] else '@593e42'
 	# Sliding sash with a recessed blind, metal sill and folded rain hood.
 	a.box(0,y,-.045,w,h,.028,'f4b67187' if lit else '304261')
 	for side in [-1,1]:
@@ -54,10 +56,11 @@ static func upstairs(a,home,item):
 	for k in (4 if lit else 9):
 		a.box(0,sill+h-.064-k*.084,.029,w-.06,.047,.018,'9e775b' if lit else '65717e')
 	a.box(0,y,.079,.044,h,.098,steel)
-	a.box(0,sill-.05,.11,w+.14,.064,.323,'939697')
+	a.box(0,sill-.05,.11,w+.14,.064,.323,'@939697')
 	a.box(0,sill+h+.075,.135,w+.21,.068,.42,steel)
 	a.box(0,sill+h+.042,.344,w+.22,.043,.022,'9badaf')
-	pane(batch(a,home.glazing,1),0,frame(a),0,y,.065,w-.052,h-.055)
+	var light := Color('ffbf78').srgb_to_linear() if lit else Color.BLACK
+	pane(batch(a,home.glazing,1),0,frame(a),0,y,.065,w-.052,h-.055,false,light)
 
 static func display(a,home,item,axes,trim,tube):
 	var sill = item.sill*home.CELL
@@ -74,9 +77,10 @@ static func display(a,home,item,axes,trim,tube):
 	a.box(0,sill-.059,.163,w+.088,.061,.498,trim)
 	a.box(0,sill+h-.053,.267,w-.1,.029,.06,'ffe5aa05')
 	var panes = batch(a,home.glazing,2)
-	pane(panes,0,axes,0,middle,.362,w-.04,h-.05)
+	var light := Color(tube).srgb_to_linear()
+	pane(panes,0,axes,0,middle,.362,w-.04,h-.05,false,light)
 	if home.shop_id == 3:
-		pane(panes,1,axes,0,(1.86-home.DECK)*.5,1.073,1.4,1.86+home.DECK,true)
+		pane(panes,1,axes,0,(1.86-home.DECK)*.5,1.073,1.4,1.86+home.DECK,true,light)
 		_market_shelves(a,sill,h,w)
 		return
 	a.box(0,sill+h*.43,.168,w-.066,.038,.345,'855037')
@@ -95,7 +99,7 @@ static func display(a,home,item,axes,trim,tube):
 		a.box(x+.084,1.631,.948,.009,.135,.009,'8a5a43')
 		a.box(x,1.584,.954,.021,.018,.01,'b78c57')
 	a.box(0,1.67,.849,w+.34,.038,.052,tube)
-	pane(panes,1,axes,0,(1.538-home.DECK)*.5,.958,w+.33,1.538+home.DECK,true)
+	pane(panes,1,axes,0,(1.538-home.DECK)*.5,.958,w+.33,1.538+home.DECK,true,light)
 
 static func _market_shelves(a,sill,h,w):
 	const LABELS = ['de5146','3867a4','ed9830','66ad6b','ffe5a8','af4351','2da9b0']

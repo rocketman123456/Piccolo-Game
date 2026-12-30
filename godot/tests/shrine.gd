@@ -27,6 +27,7 @@ func run():
 	town.key(KEY_SPACE)
 	assert(p.active and town.player == p.SPAWN and not town.commands.visible)
 	town.key(KEY_M)
+	town.key(KEY_R)
 	choose(town,'绘马架')
 	assert(p.nearby() == '绘马架')
 	town.key(KEY_F)
@@ -71,6 +72,7 @@ func run():
 	assert(town.cabin.altar.finish == 4 and town.house_layer.lamps.size() == 2 and town.house_layer.lamps[0].light_energy > 3)
 	var before = bag.items[bag.FERTILIZER]
 	town.key(KEY_M)
+	town.key(KEY_R)
 	choose(town,'北山山道')
 	town.key(KEY_F)
 	assert(not p.active and shrine.near(town.player) and town.shrine_layer.lamps.is_empty())
@@ -79,6 +81,7 @@ func run():
 	var empty = bag.carried.stacks.count(null)
 	assert(bag.give(bag.FEED,empty*99))
 	town.key(KEY_M)
+	town.key(KEY_R)
 	choose(town,'供奉板')
 	assert(p.nearby() == '供奉板')
 	town.key(KEY_ENTER)

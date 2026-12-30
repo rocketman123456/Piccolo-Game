@@ -3,6 +3,7 @@ shader_type canvas_item;
 #include "res://player_cutout.gdshaderinc"
 
 uniform float dusk = 0.0;
+uniform float wetness = 0.0;
 uniform bool editing = false;
 uniform bool arcade = false;
 uniform bool autumn = false;
@@ -10,8 +11,8 @@ uniform bool autumn = false;
 uniform vec4 veil = vec4(0.0);
 
 vec3 radiance(vec3 c) {
-	float brightness = dot(c,vec3(0.46,0.44,0.10));
-	return c*smoothstep(0.71,0.98,brightness);
+	float brightness = mix(dot(c,vec3(0.30,0.59,0.11)),max(c.r,max(c.g,c.b)),0.44);
+	return c*smoothstep(0.74,0.99,brightness);
 }
 
 void fragment() {
@@ -41,6 +42,7 @@ void fragment() {
 		vec3 tap = texture(TEXTURE,UV+d*TEXTURE_PIXEL_SIZE*radius).rgb;
 		soft += tap;
 		vec2 outer = d*9.6 + vec2(-d.y,d.x)*3.3;
+		outer.y *= 1.0+wetness*dusk*0.42;
 		glow += radiance(tap)+0.6*radiance(texture(TEXTURE,UV+outer*TEXTURE_PIXEL_SIZE).rgb);
 	}
 	c = mix(c,soft*0.125,(autumn ? 0.72 : 0.44)*blur);
@@ -65,10 +67,10 @@ void fragment() {
 		c *= 1.0-vec3(0.25,0.24,0.19)*edge*(1.0-0.6*amber);
 	}
 	if (arcade && dusk > 0.0) {
-		vec3 ink = max(c-vec3(0.056,0.067,0.08),vec3(0.0));
-		ink *= vec3(1.08,1.10,1.13);
-		ink += glow*0.026*(1.0-clamp(c,0.0,1.0));
-		ink *= 1.0-0.36*smoothstep(0.055,0.42,dot(p,p));
+		vec3 ink = max(c-vec3(0.039,0.046,0.053),vec3(0.0));
+		ink *= vec3(1.055,1.066,1.086);
+		ink += glow*(0.011+0.006*wetness)*(1.0-clamp(c,0.0,1.0));
+		ink *= 1.0-0.23*smoothstep(0.055,0.42,dot(p,p));
 		c = mix(c,ink+vec3(0.009,0.014,0.036),dusk);
 	}
 	if (veil.z > 0.0) {

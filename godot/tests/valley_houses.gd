@@ -31,7 +31,7 @@ func tour(center: Vector2,street: Vector2,door: float,route: Array):
 	walk_to(frame*route[0])
 	settle()
 	assert(town.sacred_art.active == home and not town.shower.visible)
-	assert(town.camera.camera_distance <= 9.7 and town.camera.camera_distance < distance*.8)
+	assert(is_equal_approx(town.camera.camera_distance,town.camera.shop_distance) and town.camera.camera_distance < distance)
 	assert(not home.layers[-1].visible and home.layers[0].visible)
 	var ground = town.ground
 	floors += 1

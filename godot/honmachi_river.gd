@@ -3,29 +3,29 @@ extends RefCounted
 const Blueprint = preload('res://blueprints.gd')
 const Yard = preload('res://estate_yard.gd')
 # The gaps between reaches are the clear spans. Both parapets sit over water.
-const REACHES = [Rect2(-144,16,20,8),Rect2(-120,16,40.5,8),
-	Rect2(-70.5,16,37,8),Rect2(-28.5,16,12.5,8)]
-const PADDIES = [Rect2(-142,31,18,8),Rect2(-120,31,14,8),
-	Rect2(-142,41,18,8),Rect2(-120,41,14,8)]
-const CHERRIES = [Rect2(-138,14.9,.8,.8),Rect2(-114,14.9,.8,.8),
+const TOWN = preload('res://estate_plan.gd').TOWN
+const REACHES = [Rect2(-124,16,11,8),Rect2(-109,16,29.5,8),
+	Rect2(-70.5,16,39,8),Rect2(-26.5,16,10.5,8)]
+const PADDIES = [Rect2(-122,29,9,5),Rect2(-109,29,10,5),
+	Rect2(-122,36,9,5),Rect2(-109,36,10,5)]
+const CHERRIES = [Rect2(-122,14.9,.8,.8),Rect2(-105,14.9,.8,.8),
 	Rect2(-94,14.9,.8,.8),Rect2(-65,14.9,.8,.8),Rect2(-46,14.9,.8,.8),Rect2(-21,14.9,.8,.8),
-	Rect2(-131,24.3,.8,.8),Rect2(-105,24.3,.8,.8),Rect2(-86,24.3,.8,.8),
+	Rect2(-119,24.3,.8,.8),Rect2(-105,24.3,.8,.8),Rect2(-86,24.3,.8,.8),
 	Rect2(-58,24.3,.8,.8),Rect2(-40,24.3,.8,.8),Rect2(-24,24.3,.8,.8)]
-const SEATS = [Rect2(-135,15,2,.5),Rect2(-111,15,2,.5),Rect2(-91,15,2,.5),
-	Rect2(-62,15,2,.5),Rect2(-43,15,2,.5),Rect2(-129,24.5,2,.5),
+const SEATS = [Rect2(-119,15,2,.5),Rect2(-102,15,2,.5),Rect2(-91,15,2,.5),
+	Rect2(-62,15,2,.5),Rect2(-43,15,2,.5),Rect2(-117,24.5,2,.5),
 	Rect2(-103,24.5,2,.5),Rect2(-84,24.5,2,.5),Rect2(-56,24.5,2,.5),Rect2(-38,24.5,2,.5)]
-const PEARS = [Rect2(-141,52,.6,.6),Rect2(-136,52,.6,.6),Rect2(-131,52,.6,.6),Rect2(-126,52,.6,.6),
-	Rect2(-139,57,.6,.6),Rect2(-134,57,.6,.6),Rect2(-129,57,.6,.6),Rect2(-124,57,.6,.6),
-	Rect2(-118,52,.6,.6),Rect2(-113,52,.6,.6),Rect2(-108,52,.6,.6),
-	Rect2(-116,57,.6,.6),Rect2(-111,57,.6,.6)]
-const PUMP = Rect2(-123.7,31,1.1,1.1)
-const TOOLS = Rect2(-120,50.1,2.4,.7)
-const CRATES = Rect2(-115,54.6,1.8,.7)
+const PEARS = [Rect2(-122,43,.6,.6),Rect2(-118,43,.6,.6),Rect2(-114,43,.6,.6),
+	Rect2(-120,46,.6,.6),Rect2(-116,46,.6,.6),Rect2(-112,46,.6,.6),
+	Rect2(-104,43,.6,.6),Rect2(-100,43,.6,.6),Rect2(-108,46,.6,.6),Rect2(-102,46,.6,.6)]
+const PUMP = Rect2(-112.7,29,1.1,1.1)
+const TOOLS = Rect2(-109,42,2.4,.7)
+const CRATES = Rect2(-106,45,1.8,.7)
 const BLOCKS = REACHES+CHERRIES+SEATS+PADDIES+PEARS+[PUMP,TOOLS,CRATES]
 const SIGHTS = {
-	'西堰木桥':Vector2(-123.25,20),'本町大桥':Vector2(-71.25,20),'樱见桥':Vector2(-32.75,20),
-	'花筏长椅':Vector2(-90.35,14.25),'田头压水井':Vector2(-122,31.5),
-	'分水口':Vector2(-121,40),'农具架':Vector2(-118.8,51.5),'梨园木箱':Vector2(-114,54)}
+	'西堰木桥':Vector2(-112.25,20),'本町大桥':Vector2(-71.25,20),'樱见桥':Vector2(-30.75,20),
+	'花筏长椅':Vector2(-90.35,14.25),'田头压水井':Vector2(-111,29.5),
+	'分水口':Vector2(-110,35),'农具架':Vector2(-107.8,43.4),'梨园木箱':Vector2(-105,44.4)}
 const NOTES = {
 	'西堰木桥':'木板上有两道浅浅的车辙。清早，第一车秧苗就是从这座桥上推过去的。',
 	'本町大桥':'桥头的铜牌刻着「昭和四十一年三月竣工」。今年三月，桥正好满三十岁。',
@@ -37,8 +37,8 @@ const NOTES = {
 	'梨园木箱':'箱底还垫着去年的报纸。收梨的日子没到，先把裂开的木条一根根换好。'}
 
 static func draw(world):
-	world._street_surface(Rect2(-144,16,128,8),.021,true)
-	for z in [12,24]: world._street_surface(Rect2(-144,z,128,4),.025,false)
+	world._street_surface(Rect2(TOWN.position.x,16,TOWN.size.x,8),.021,true)
+	for z in [12,24]: world._street_surface(Rect2(TOWN.position.x,z,TOWN.size.x,4),.025,false)
 	for reach in REACHES:
 		_bank(world,reach)
 	for i in 3:
@@ -69,7 +69,7 @@ static func draw(world):
 
 static func _bank(a,reach: Rect2):
 	# Reserve a quarter metre at each bridge for the supporting rail course.
-	var left = reach.position.x+(.25 if reach.position.x > -144 else 0.0)
+	var left = reach.position.x+(.25 if reach.position.x > TOWN.position.x else 0.0)
 	var right = reach.end.x-(.25 if reach.end.x < -16 else 0.0)
 	var n = ceili((right-left)/.65)
 	var step = (right-left)/n
@@ -117,8 +117,8 @@ static func _bridge(a,left: float,right: float,title: String,kind: int):
 		a._street_surface(Rect2(left,16,right-left,8),.07,false)
 		for x in [left+.28,right-.28]: a.box(x,.073,20,.09,.006,8,'e6d5ae')
 		for z in [16.24,23.76]:
-			a.box((left+right)*.5,.079,z,right-left,.012,.123,'50565c')
-			for s in [-1,1]: a.box((left+right)*.5,.088,z+s*.046,right-left,.009,.024,'a9aba2')
+			a.box((left+right)*.5,.079,z,right-left,.012,.123,'@50565c')
+			for s in [-1,1]: a.box((left+right)*.5,.088,z+s*.046,right-left,.009,.024,'@a9aba2')
 	elif kind == 0:
 		for s in [-1,1]:
 			for j in 16:
@@ -126,37 +126,37 @@ static func _bridge(a,left: float,right: float,title: String,kind: int):
 	for x in [left-.125,right+.125]:
 		for z in [16.13,23.87]:
 			a.box(x,.57,z,.25,1.08,.25,'555667' if kind == 1 else '633e36')
-			a.box(x,1.12,z,.25,.08,.26,'b28a4c')
+			a.box(x,1.12,z,.25,.08,.26,'@b28a4c')
 			a.box(x,1.29,z,.2,.265,.2,'ffd78c16')
 			a.box(x,1.45,z,.25,.064,.25,'363848')
 			a.box(x,1.508,z,.161,.056,.161,'857055')
 			for dx in [-.101,.101]:
 				for dz in [-.101,.101]: a.box(x+dx,1.29,z+dz,.022,.271,.022,'644738')
 			a.box(x,.226,z,.284,.284,.284,'4f4c4c')
-			a.box(x,.987,z,.257,.042,.257,'c39861')
+			a.box(x,.987,z,.257,.042,.257,'@c39861')
 			if (x < left) == (z < 20): a.glow(x,1.28,z,'ffc478',2.15)
 		if kind == 1:
-			a.box(x,.61,16.268,.203,.42,.021,'a87c46')
+			a.box(x,.61,16.268,.203,.42,.021,'@a87c46')
 			for i in 5: a.box(x,.75-i*.067,16.282,.134,.019,.009,'584436')
 		var face = -1 if x < left else 1
 		a.box(x,.57,20,.226,.42,1.54,'464448')
-		for y in [.366,.776]: a.box(x,y,20,.236,.031,1.57,'b88c53')
-		for z in [19.32,20.68]: a.box(x,.57,z,.244,.061,.061,'deb475')
+		for y in [.366,.776]: a.box(x,y,20,.236,.031,1.57,'@b88c53')
+		for z in [19.32,20.68]: a.box(x,.57,z,.244,.061,.061,'@deb475')
 		a.sign_text(title,Vector3(x-face*.119,.58,20),.235,-face*PI*.5)
 
 static func _fields(a):
 	# The cross-shaped headland links the west bridge to all four sluices.
-	a.path(-122,44.5,3.6,30.4)
-	a.path(-133,40,18.4,1.64)
-	a.path(-113,40,14.4,1.64)
+	a.path(-111,38,3.6,20)
+	a.path(-117.5,35,9.4,1.64)
+	a.path(-104,35,10.4,1.64)
 	for field in PADDIES:
 		a._street_surface(field,.034,true)
 		var center = field.get_center()
 		for s in [-1,1]:
-			a.box(center.x,.025,center.y+s*4,field.size.x+.32,.085,.32,'938348')
-			a.box(center.x+s*field.size.x*.5,.025,center.y,.32,.085,7.68,'849644')
-		var gate_x = field.end.x-.36 if center.x < -122 else field.position.x+.36
-		var gate_z = field.end.y-.19 if center.y < 40 else field.position.y+.19
+			a.box(center.x,.025,center.y+s*field.size.y*.5,field.size.x+.32,.085,.32,'938348')
+			a.box(center.x+s*field.size.x*.5,.025,center.y,.32,.085,field.size.y-.32,'849644')
+		var gate_x = field.end.x-.36 if center.x < -111 else field.position.x+.36
+		var gate_z = field.end.y-.19 if center.y < 35 else field.position.y+.19
 		a.box(gate_x,.174,gate_z,.62,.34,.095,'795038')
 		for dx in [-.26,.26]: a.box(gate_x+dx,.25,gate_z,.09,.5,.15,'57483b')
 		for y in [.22,.3]: a.box(gate_x,y,gate_z,.22,.017,.104,'edcb8a')
@@ -166,7 +166,7 @@ static func _fields(a):
 		a.box(gate_x+.131,.708,gate_z,.055,.101,.056,'bd7c45')
 		for col in roundi(field.size.x*2):
 			var x = field.position.x+.25+col*.5
-			for row in 14:
+			for row in roundi(field.size.y*2)-2:
 				var z = field.position.y+.75+row*.5
 				var h = .18+.045*sin(col*.84+row*.4)
 				a.box(x,h*.5,z,.054,h,.056,'648b38')
@@ -184,19 +184,19 @@ static func _fields(a):
 static func _farm_tools(a):
 	var well = PUMP.get_center()
 	a.box(well.x,.084,well.y,1.1,.14,1.1,'95988c')
-	a.box(well.x,.48,well.y,.22,.68,.22,'37736b')
-	for y in [.21,.78,.98]: a.box(well.x,y,well.y,.31,.08,.3,'295054')
-	a.box(well.x,.88,well.y,.14,.2,.14,'61837a')
-	a.box(well.x+.18,.73,well.y,.47,.096,.11,'4b8073')
-	a.box(well.x+.39,.65,well.y,.09,.16,.11,'326464')
-	a.box(well.x-.19,1.05,well.y,.59,.064,.09,'393f44')
+	a.box(well.x,.48,well.y,.22,.68,.22,'@37736b')
+	for y in [.21,.78,.98]: a.box(well.x,y,well.y,.31,.08,.3,'@295054')
+	a.box(well.x,.88,well.y,.14,.2,.14,'@61837a')
+	a.box(well.x+.18,.73,well.y,.47,.096,.11,'@4b8073')
+	a.box(well.x+.39,.65,well.y,.09,.16,.11,'@326464')
+	a.box(well.x-.19,1.05,well.y,.59,.064,.09,'@393f44')
 	a.box(well.x-.43,1.05,well.y,.21,.086,.108,'a06e44')
 	a.box(well.x+.39,.22,well.y,.15,.14,.15,'f2ecdb')
 	a.box(well.x+.39,.295,well.y,.12,.014,.12,'6596a7')
 	a.box(well.x+.48,.231,well.y,.064,.068,.035,'e6e2c9')
-	a.box(well.x,1.04,well.y,.087,.091,.17,'b2a379')
-	a.box(well.x,.159,well.y+.37,.79,.019,.215,'44484b')
-	for j in 10: a.box(well.x-.36+j*.08,.174,well.y+.37,.035,.017,.205,'848884')
+	a.box(well.x,1.04,well.y,.087,.091,.17,'@b2a379')
+	a.box(well.x,.159,well.y+.37,.79,.019,.215,'@44484b')
+	for j in 10: a.box(well.x-.36+j*.08,.174,well.y+.37,.035,.017,.205,'@848884')
 	var rack = TOOLS.get_center()
 	for dx in [-1.1,1.1]: a.box(rack.x+dx,.59,rack.y,.12,1.18,.14,'754b37')
 	for y in [.28,.82]: a.box(rack.x,y,rack.y,2.36,.1,.08,'a57147')
@@ -205,10 +205,10 @@ static func _farm_tools(a):
 		var h = 1.04 if i == 1 else 1.45
 		a.box(x,h*.5,rack.y+.09,.064,h,.067,'d9ae70')
 		if i == 1: a.box(x,.93,rack.y+.09,.075,.16,.076,'bc4736')
-		a.box(x,.19,rack.y+.09,.42,.09,.1,'53596a')
+		a.box(x,.19,rack.y+.09,.42,.09,.1,'@53596a')
 		if i == 2:
-			for k in 6: a.box(x-.185+k*.074,.11,rack.y+.09,.031,.18,.043,'393c46')
-		else: a.box(x,.11,rack.y+.14,.29,.17,.063,'84858a')
+			for k in 6: a.box(x-.185+k*.074,.11,rack.y+.09,.031,.18,.043,'@393c46')
+		else: a.box(x,.11,rack.y+.14,.29,.17,.063,'@84858a')
 	var stack = CRATES.get_center()
 	for i in 3:
 		# Two crates on the ground, one nested above the left stack.

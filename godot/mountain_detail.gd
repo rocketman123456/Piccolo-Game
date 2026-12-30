@@ -213,7 +213,7 @@ func hillside(origin: Vector2,w=null):
 			var margin = Mountain.margins[id]
 			if margin<-.45 or (abs(x)<13 and z>=-16 and z<=17) or Mountain.reserved(x,z): continue
 			var k = Vector3i(x,int(other),z)
-			if w and (k in w.water.data.levels or k in w.water.data.tiles or w.build.occupied(w,k) or k in w.mines.data.floor or k in w.mines.data.nodes or k in w.mines.data.pits or k in w.flora.data.cells): continue
+			if w and (w.build.in_yard(k) or w.trials.reserved(k) or k in w.water.data.levels or k in w.water.data.tiles or w.build.occupied(w,k) or k in w.mines.data.floor or k in w.mines.data.nodes or k in w.mines.data.pits or k in w.flora.data.cells): continue
 			var seed_index = posmod(hash(Vector2i(x,z)),997)
 			var grad = Vector2(Mountain.heights[id+1]-Mountain.heights[id-1],Mountain.heights[id+Mountain.SIZE]-Mountain.heights[id-Mountain.SIZE])*.5
 			var grade = grad.length()

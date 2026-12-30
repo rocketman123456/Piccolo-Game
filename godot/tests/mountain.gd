@@ -23,6 +23,7 @@ func travel(site: String):
 	var other = town.precinct.other
 	var loaded = town.world
 	town.key(KEY_M)
+	town.key(KEY_R)
 	choose(site)
 	assert(town.world == loaded and town.precinct.other == other and town.precinct.nearby() == site)
 
@@ -133,7 +134,6 @@ func run():
 	test_relief()
 	var foot = town.feet[0].y
 	town.key(KEY_M)
-	choose('御神道大地图')
 	assert(town.atlas.visible)
 	town.atlas.choose(town.atlas.labels.find('月见台'))
 	assert(town.minimap.route and not town.atlas.visible)

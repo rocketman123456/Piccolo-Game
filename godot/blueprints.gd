@@ -134,30 +134,30 @@ func _service_roof(a,item):
 	for side in [-1,1]:
 		if p.x == (0 if side < 0 else 16):
 			a.box(side*.44,RISE+.18,0,.12,.2,1,'485368')
-			a.box(side*.44,RISE+.30,0,.15,.04,1,'a5afaf')
+			a.box(side*.44,RISE+.30,0,.15,.04,1,'@a5afaf')
 		if p.y == (0 if side < 0 else 28):
 			# End the crosspieces at the side rails instead of overlapping their top faces.
 			var edge = int(p.x == 0)-int(p.x == 16)
 			a.box(edge*.06,RISE+.18,side*.44,1-abs(edge)*.12,.2,.12,'4a5769')
-			a.box(edge*.0675,RISE+.30,side*.44,1-abs(edge)*.135,.04,.15,'b4bab2')
+			a.box(edge*.0675,RISE+.30,side*.44,1-abs(edge)*.135,.04,.15,'@b4bab2')
 	if p.x in [4,8,12,16] and p.y == 8:
 		for z in [-.39,-.31]:
-			a.box(0,RISE+.143,z,1,.054,.055,'b1b8bc')
-			a.box(.33,RISE+.143,z,.065,.071,.072,'515c68')
+			a.box(0,RISE+.143,z,1,.054,.055,'@b1b8bc')
+			a.box(.33,RISE+.143,z,.065,.071,.072,'@515c68')
 	if p.x == 16 and p.y in [12,16,20]:
-		a.box(0,RISE+.122,0,.26,.06,1,'353e50')
-		for k in 12: a.box(0,RISE+.157,(k-5.5)/12,.25,.017,.028,'98a7ad')
+		a.box(0,RISE+.122,0,.26,.06,1,'@353e50')
+		for k in 12: a.box(0,RISE+.157,(k-5.5)/12,.25,.017,.028,'@98a7ad')
 	# Raised skylight and a flashed curb on the service roofs, away from the drains.
 	if p.x == 8 and p.y in [16,20]:
 		a.box(0,RISE+.144,0,.74,.11,1,'343f4c')
 		a.box(0,RISE+.213,0,.663,.047,.944,'75989c')
-		for s in [-1,1]: a.box(s*.337,RISE+.235,0,.038,.046,.987,'c1c5b6')
-		for z in [-.47,0,.47]: a.box(0,RISE+.242,z,.688,.034,.032,'525c62')
+		for s in [-1,1]: a.box(s*.337,RISE+.235,0,.038,.046,.987,'@c1c5b6')
+		for z in [-.47,0,.47]: a.box(0,RISE+.242,z,.688,.034,.032,'@525c62')
 	if p.x in [4,8] and p.y == 8:
-		for s in [-1,1]: a.box(s*.32,2.14,0,.084,.1,.53,'2c3648')
+		for s in [-1,1]: a.box(s*.32,2.14,0,.084,.1,.53,'@2c3648')
 		a.box(0,2.46,0,.91,.56,.48,'c4c8bc')
 		a.box(-.082,2.46,.245,.52,.48,.024,'344155')
-		for k in 10: a.box(-.082,2.25+k*.046,.264,.52,.015,.02,'879298')
+		for k in 10: a.box(-.082,2.25+k*.046,.264,.52,.015,.02,'@879298')
 		a.box(.304,2.61,.248,.11,.048,.02,'be5638')
 
 func gate():

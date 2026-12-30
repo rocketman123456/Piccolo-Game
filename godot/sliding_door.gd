@@ -20,14 +20,14 @@ func mount(a,axes,wood: bool,trim):
 			for face in [-1,1]:
 				leaf.box(0,1.24,face*.041,.76,.87,.018,'edc18e')
 				for i in [-1,0,1]: leaf.box(i*.19,1.24,face*.058,.034,.87,.022,'774836')
-				leaf.box(-s*.36,.81,face*.06,.05,.24,.05,'d8ac65')
+				leaf.box(-s*.36,.81,face*.06,.05,.24,.05,'@d8ac65')
 		else:
 			for edge in [-1,1]: leaf.box(edge*.426,.92,0,.055,1.84,.065,trim)
 			for y in [.22,1.785]: leaf.box(0,y,0,.85,.44 if y < 1 else .11,.06,'754233')
 			for j in 9: leaf.box((j-4)*.09,.22,.035,.081,.35,.02,'98603b')
 			leaf.box(0,1.32,.032,.33,.22,.018,'fff2cd')
 			for j in 3: leaf.box(0,1.37-j*.05,.044,.23-j*.03,.018,.01,trim)
-			leaf.box(-s*.34,.9,.07,.035,.34,.08,'ffcf7c')
+			leaf.box(-s*.34,.9,.07,.035,.34,.08,'@ffcf7c')
 		leaf.finish()
 		for mesh in leaf.get_children(): mesh.layers |= 2
 	_pose()

@@ -1,7 +1,10 @@
 extends Control
 
 # Context actions and the town directory share one modal input surface.
-const ROWS = 11
+const ROWS = 9
+const ROW_HEIGHT = 42
+const GAP = 4
+const INSET = 62
 const Bindings = preload('res://core/input/bindings.gd')
 const Paper = preload('res://paper.gd')
 var list = VBoxContainer.new()
@@ -21,32 +24,30 @@ var page = 0
 var counter = Label.new()
 var pager = HBoxContainer.new()
 var suspended = false
-@onready var mark = Paper.theme().get_stylebox('selected','Button')
+var trail = Label.new()
+var sheet := Rect2()
+var line = Paper.entry(Color('f7e8cb'),Paper.TAN)
+var hover = Paper.entry(Paper.TAN,Paper.RUST)
+var mark = Paper.entry(Paper.PINE,Paper.GOLD)
+var pressed = Paper.entry(Paper.RUST,Paper.GOLD)
 
 func _ready():
 	size = Vector2(1280,720)
 	theme = Paper.theme()
-	for label in [heading,guide,feedback]:
-		label.position.x = 170
-		label.size.x = 940
-		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	for label in [heading,trail,guide,feedback]:
 		label.mouse_filter = MOUSE_FILTER_IGNORE
 		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		add_child(label)
-	heading.position = Vector2(244,34)
-	heading.size.x = 792
-	feedback.position.y = 70
 	heading.add_theme_font_size_override('font_size',25)
 	heading.add_theme_color_override('font_color',Paper.PINE)
+	trail.add_theme_font_size_override('font_size',15)
+	trail.add_theme_color_override('font_color',Paper.PINE)
+	feedback.add_theme_font_size_override('font_size',16)
 	feedback.add_theme_color_override('font_color',Paper.RUST)
-	guide.position.y = 646
-	guide.theme_type_variation = &'HeadingLabel'
-	list.position = Vector2(200,104)
-	list.size.x = 880
-	list.add_theme_constant_override('separation',5)
+	guide.add_theme_font_size_override('font_size',16)
+	guide.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	list.add_theme_constant_override('separation',GAP)
 	add_child(list)
-	pager.position = Vector2(460,601)
-	pager.size.x = 360
 	pager.alignment = BoxContainer.ALIGNMENT_CENTER
 	add_child(pager)
 	for step in [-1,1]:
@@ -64,24 +65,69 @@ func _ready():
 	hide()
 
 func _draw():
-	Paper.page(self,Rect2(112,18,1056,684))
-	Paper.stamp(self,Vector2(170,36),'帐')
-	draw_string(get_theme_default_font(),Vector2(1050,61),'1996',HORIZONTAL_ALIGNMENT_LEFT,-1,20,Paper.RUST)
-	draw_line(Vector2(170,98),Vector2(1110,98),Paper.RULE,1)
-	var y = list.position.y+(index%ROWS)*45+20
-	draw_colored_polygon(PackedVector2Array([Vector2(178,y-7),Vector2(190,y),Vector2(178,y+7)]),Paper.RUST)
+	if not sheet.has_area(): return
+	Paper.page(self,sheet)
+	Paper.stamp(self,sheet.position+Vector2(INSET,27),'帐')
+	var at = list.position+Vector2(-13,(index%ROWS)*(ROW_HEIGHT+GAP)+ROW_HEIGHT/2)
+	draw_colored_polygon(PackedVector2Array([at+Vector2(-5,-6),at+Vector2(4,0),at+Vector2(-5,6)]),Paper.RUST)
+	if heading.text == '鸣坂手帐':
+		for i in mini(entries.size()-page*ROWS,ROWS):
+			var origin = list.position+Vector2(-42,i*(ROW_HEIGHT+GAP)+ROW_HEIGHT/2+6)
+			draw_string(Paper.lettering(),origin,'%02d' % (page*ROWS+i+1),HORIZONTAL_ALIGNMENT_CENTER,22,16,Paper.RUST)
+	var left = Vector2(list.position.x,list.position.y-9)
+	draw_line(left,left+Vector2(list.size.x,0),Paper.RULE,1)
+	var foot = Vector2(list.position.x,guide.position.y-7)
+	draw_line(foot,foot+Vector2(list.size.x,0),Paper.RULE,1)
+
+func _layout_page(title: String):
+	var font = get_theme_default_font()
+	var margin = INSET+26 if title == '鸣坂手帐' else INSET
+	var width = font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,25).x+margin+134
+	var available = size.x-104-margin-72
+	for i in entries.size():
+		var button = list.get_child(i)
+		var text_width = font.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,19).x
+		if text_width > available:
+			var points = maxi(15,floori(19*available/text_width))
+			button.add_theme_font_size_override('font_size',points)
+			button.tooltip_text = button.text
+		width = maxf(width,text_width+margin+72)
+	width = clampf(ceilf(width),552,size.x-104)
+	var count = list.get_child_count()
+	var rows = mini(count,ROWS)
+	var list_height = rows*(ROW_HEIGHT+GAP)-GAP
+	var height = 112+list_height+66+(44 if count > ROWS else 0)
+	sheet = Rect2(((size-Vector2(width,height))*.5).floor(),Vector2(width,height))
+	var start = sheet.position+Vector2(margin,0)
+	var inner_width = width-margin-36
+	trail.position = sheet.position+Vector2(INSET+52,17)
+	trail.size.x = width-INSET-130
+	heading.position = sheet.position+Vector2(INSET+52,38)
+	heading.size.x = trail.size.x
+	feedback.position = start+Vector2(0,77)
+	feedback.size.x = inner_width
+	feedback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	list.position = start+Vector2(0,112)
+	list.size = Vector2(inner_width,list_height)
+	pager.position = list.position+Vector2(0,list_height+7)
+	pager.size.x = inner_width
+	guide.position = Vector2(start.x,sheet.end.y-43)
+	guide.size.x = inner_width
 
 func add_command(title: String,command: Callable):
 	var button = Button.new()
 	button.text = title
-	button.custom_minimum_size.y = 40
+	button.custom_minimum_size.y = ROW_HEIGHT
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.add_theme_stylebox_override('normal',line)
+	button.add_theme_stylebox_override('hover',hover)
+	button.add_theme_stylebox_override('pressed',pressed)
+	button.add_theme_stylebox_override('hover_pressed',pressed)
 	button.add_theme_font_size_override('font_size',19)
 	button.focus_mode = FOCUS_NONE
 	button.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	button.clip_text = true
-	if get_theme_default_font().get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,19).x > list.size.x-24:
-		button.tooltip_text = title
 	button.pressed.connect(execute.bind(command,list.get_child_count()))
 	list.add_child(button)
 
@@ -104,13 +150,13 @@ func resume():
 	_restore_parent()
 
 func _restore_parent():
-	while parents and not visible:
+	while parents and not visible and not suspended:
 		var view = parents.pop_back()
 		if not view.build.is_valid(): continue
 		restore_row = view.row
 		view.build.call()
 		restore_row = -1
-	if not visible: dismiss()
+	if not visible and not suspended: dismiss()
 
 func execute(command: Callable,row = -1):
 	hide()
@@ -119,7 +165,7 @@ func execute(command: Callable,row = -1):
 		sounds.play('cancel')
 		_restore_parent()
 		return
-	parents.append({build=rebuild,row=row if row >= 0 else index})
+	parents.append({build=rebuild,row=row if row >= 0 else index,title=heading.text.get_slice('·',0).strip_edges()})
 	rebuild = Callable()
 	var before = sounds.play_count
 	var message = command.call()
@@ -134,12 +180,11 @@ func open(context,dispatch: Callable):
 	if directory: return
 	var options = {}
 	for code in context.titles:
-		var travel_option = context.RETURN_TITLE in context.titles and code in [KEY_TAB,KEY_M,KEY_R]
-		if context.shortcuts[code] and not travel_option: continue
+		if context.shortcuts[code]: continue
 		options[context.titles[code]] = dispatch.bind(code)
 	var next = options.keys()
 	if visible and next == entries and using_pad == context.gamepad: return
-	populate('街区手帐' if context.RETURN_TITLE in context.titles else '更多操作',options,context.gamepad,next)
+	populate('更多操作',options,context.gamepad,next)
 
 func populate(title: String,options: Dictionary,pad: bool,labels = null,refresh = Callable(),stay = true):
 	if suspended: dismiss()
@@ -161,16 +206,22 @@ func populate(title: String,options: Dictionary,pad: bool,labels = null,refresh 
 			break
 	directory = labels == null
 	heading.text = title
+	var path := PackedStringArray()
+	for view in parents:
+		path.append(view.get('title','地图'))
+	trail.text = '  ›  '.join(path)+'  ›' if parents else '鸣坂町   /   1996   /   目录'
 	entries = next
 	for child in list.get_children():
 		list.remove_child(child)
 		child.queue_free()
 	for option in options: add_command(option,options[option])
 	add_command('返回',Callable())
+	list.get_child(-1).alignment = HORIZONTAL_ALIGNMENT_CENTER
 	index = mini(previous,next.size())
 	if not visible and restore_row < 0: sounds.play('open')
 	show()
 	select(0)
+	_layout_page(title)
 	show_device(using_pad if restore_row >= 0 else pad)
 
 func show_device(pad: bool):
@@ -178,7 +229,7 @@ func show_device(pad: bool):
 	var accept = Bindings.label(&'interact' if pad else &'confirm',pad)
 	var back = Bindings.label(&'cancel',pad)
 	var choices = '上下选择    左右翻页' if pager.visible else '上下选择'
-	guide.text = '%s      %s 确认      %s %s' % [choices,accept,back,'返回上一级' if parents else '返回']
+	guide.text = '%s      %s 确认      %s %s' % [choices,accept,back,'返回上一级' if parents else '关闭']
 
 func flip(step: int):
 	if not pager.visible: return
@@ -189,13 +240,17 @@ func flip(step: int):
 func select(delta: int):
 	var previous = index
 	var old = list.get_child(index)
-	old.remove_theme_stylebox_override('normal')
-	old.remove_theme_stylebox_override('hover')
+	old.add_theme_stylebox_override('normal',line)
+	old.add_theme_stylebox_override('hover',hover)
+	old.remove_theme_color_override('font_color')
+	old.remove_theme_color_override('font_hover_color')
 	index = posmod(index+delta,list.get_child_count())
 	if index != previous: sounds.play('tick')
 	var selected = list.get_child(index)
 	selected.add_theme_stylebox_override('normal',mark)
 	selected.add_theme_stylebox_override('hover',mark)
+	selected.add_theme_color_override('font_color',Paper.SHEET)
+	selected.add_theme_color_override('font_hover_color',Paper.SHEET)
 	queue_redraw()
 	if delta and page == index/ROWS: return
 	page = index/ROWS
@@ -220,4 +275,4 @@ func _gui_input(event):
 			MOUSE_BUTTON_WHEEL_UP: select(-1)
 			MOUSE_BUTTON_RIGHT: execute(Callable())
 			MOUSE_BUTTON_LEFT:
-				if not Rect2(112,18,1056,684).has_point(event.position): execute(Callable())
+				if not sheet.grow(7).has_point(event.position): execute(Callable())

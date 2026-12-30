@@ -5,6 +5,7 @@ const Street = preload('res://street.gd')
 const Blueprint = preload('res://blueprints.gd')
 var rng = RandomNumberGenerator.new()
 static var trees: Array[Texture2D] = []
+static var _canopies := {}
 var grove: Array[Sprite3D] = []
 var occluders := preload('res://rendering/camera/occlusion.gd').new()
 var sun_yaw: float
@@ -57,8 +58,8 @@ func setup():
 			tree(pos.x,pos.y,rng.randf_range(4.6,7.5),i%6==0)
 	finish()
 	shopping_lane()
-	finish()
-	box(-80,-.025,0,128,.06,120,'849e65')
+	var town = Street.Plan.TOWN
+	box(town.get_center().x,-.025,town.get_center().y,town.size.x,.06,town.size.y,'849e65')
 	for section in range(1,Street.Plan.CENTERS.size()):
 		var c: Vector2 = Street.Plan.CENTERS[section]
 		box(c.x,-.012,c.y,Street.Plan.HALF*2,.046,Street.Plan.HALF*2,'90ac69')
@@ -88,9 +89,12 @@ func pick(a: Array): return a[rng.randi_range(0,a.size()-1)]
 func tree(x: float,z: float,h: float,pink: bool):
 	var texture = trees[rng.randi_range(4,5) if pink else rng.randi_range(0,3)]
 	var s = sprite(texture,Vector3(x,h*.5,z),h/texture.get_height())
-	s.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-	s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	s.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+	if not _canopies.has(texture):
+		var material = ShaderMaterial.new()
+		material.shader = preload('res://canopy.gdshader')
+		material.set_shader_parameter('pigment',texture)
+		_canopies[texture] = material
+	s.material_override = _canopies[texture]
 	s.flip_h = rng.randf()<.5
 	grove.append(s)
 	occluders.invalidate_grove()
@@ -173,6 +177,7 @@ func _street_surface(bounds: Rect2,y: float,water: bool):
 func shopping_lane():
 	shops = preload('res://shopping_block.gd').new(self)
 	_street_surface(Rect2(-16,-3.5,32,8.5),.025,false)
+	var first = get_child_count()
 	for side in [-1,1]:
 		for k in 32:
 			var x = side*(.25+k*.5)
@@ -205,15 +210,27 @@ func shopping_lane():
 	box(3,1.29,-1.998,1.59,.028,.029,'c28f50')
 	box(3,.935,-1.995,1.56,.028,.052,'a62c35')
 	for j in [-1,0,1]:
-		box(3+j*.127,.121,-1.91,.067,.047,.23,'d69c4d')
-		box(3+j*.127,.103,-1.792,.086,.044,.087,'f2c378')
-		box(3+j*.6,1.334,-2.548,.158,.052,.028,'bb8644')
+		box(3+j*.127,.121,-1.91,.067,.047,.23,'@d69c4d')
+		box(3+j*.127,.103,-1.792,.086,.044,.087,'@f2c378')
+		box(3+j*.6,1.334,-2.548,.158,.052,.028,'@bb8644')
 	for i in 23:
 		box(2.25+i*.068,.86,-1.87,.063,.047,.29,'fff0c0')
 		if i%7 not in [2,6]: box(2.28+i*.068,.905,-1.92,.036,.045,.15,'251f2f')
 	for x in [2.22,3.78]: box(x,.4,-1.8,.11,.8,.1,'432b34')
 	shop_details()
 	_lane_furniture()
+	# Guardrails close the two ends of the lane at the map boundaries.
+	for x in [Street.WEST.position.x,Street.WEST.end.x]:
+		var z = Street.WEST.get_center().y
+		for i in 11:
+			var at = Street.WEST.position.y+Street.WEST.size.y*i/10
+			box(x,.49,at,.13,.98,.13,'@425b56')
+			box(x,.99,at,.16,.06,.16,'@e7bc69')
+		for y in [.38,.83]: box(x,y,z,.09,.12,Street.WEST.size.y,'@688879')
+	finish()
+	for i in range(first,get_child_count()):
+		var detail = get_child(i)
+		if detail is MultiMeshInstance3D: detail.layers |= shops.REFLECTION_LAYER
 
 func _lane_furniture():
 	# The old bus lane is flush with the granite gutter. Keep the bridge approach clear.
@@ -225,15 +242,15 @@ func _lane_furniture():
 		for x in [side*5.08,side*10.1]:
 			# Street lamps, ceramic insulators and hazard bands above the gutter.
 			var z = -2.82
-			box(x,2.46,z,.126,4.92,.135,'4f5865')
-			box(x,.4,z,.19,.8,.19,'373646')
+			box(x,2.46,z,.126,4.92,.135,'@4f5865')
+			box(x,.4,z,.19,.8,.19,'@373646')
 			for j in 4: box(x,.21+j*.15,z,.194,.062,.194,'edb84b')
 			box(x,4.48,z,.16,.082,.93,'434754')
 			for j in 3:
 				box(x,4.6,z-.32+j*.32,.081,.21,.082,'a0bbcc')
 				box(x,4.64,z-.32+j*.32,.12,.056,.118,'e2e5dc')
-			box(x,3.65,z+.52,.067,.071,1.12,'536478')
-			box(x,3.61,z+1.03,.43,.135,.7,'293848')
+			box(x,3.65,z+.52,.067,.071,1.12,'@536478')
+			box(x,3.61,z+1.03,.43,.135,.7,'@293848')
 			box(x,3.53,z+1.03,.36,.05,.61,'ffe7ac08')
 			glow(x,3.39,z+1.04,'ffd69b',2.83)
 		for i in 5:

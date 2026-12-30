@@ -102,7 +102,7 @@ func _process(delta: float):
 func _input(event: InputEvent):
 	if town.entry_time >= 0 and not town.commands.visible and not event.is_echo():
 		if event is InputEventJoypadMotion:
-			if absf(event.axis_value) > .3 and not town.crossing_on_foot: town.finish_entry()
+			if absf(event.axis_value) > .3: town.finish_entry()
 		elif event.is_pressed(): town.finish_entry()
 	if town.wild and town.wild.naming: return
 	if event is InputEventKey or event is InputEventMouseButton:
@@ -170,6 +170,9 @@ func press(button: int):
 	if town.atlas.visible:
 		match button:
 			JOY_BUTTON_LEFT_STICK: town.key(KEY_M)
+			JOY_BUTTON_RIGHT_STICK: town.key(KEY_R)
+			JOY_BUTTON_LEFT_SHOULDER: town.key(KEY_BRACKETLEFT)
+			JOY_BUTTON_RIGHT_SHOULDER: town.key(KEY_BRACKETRIGHT)
 			JOY_BUTTON_Y: town.key(KEY_TAB)
 			JOY_BUTTON_BACK: town.key(KEY_Q)
 			JOY_BUTTON_B: town.key(KEY_ESCAPE)
