@@ -1,8 +1,8 @@
 extends 'res://cabin.gd'
 
-# Each lot has its own construction grid and inventory, independent of the player's plot.
+# Scenery needs the layout switches, not a second player's inventory.
 func _init():
-	bag.unlocked.assign(['torii','lantern'])
+	bag = {'building':false,'blueprint':Bag.BOARD,'unlocked':['torii','lantern']}
 
 func put(type: int,x: int,z: int,style = 0,rotation = 0,size = Vector2i.ZERO):
 	var part = piece(type,Vector2i(x,z),rotation,level,size)

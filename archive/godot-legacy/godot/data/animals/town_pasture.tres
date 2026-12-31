@@ -1,0 +1,26 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://data/animals/town_pasture.gd" id="1"]
+[ext_resource type="Script" path="res://data/animals/stall.gd" id="2"]
+
+[sub_resource type="Resource" id="chicken"]
+script = ExtResource("2")
+product = 49
+title = "母鸡"
+price = 160
+ration = 1
+z = 0.68
+animal = "chicken"
+
+[sub_resource type="Resource" id="cow"]
+script = ExtResource("2")
+product = 50
+title = "奶牛"
+price = 360
+ration = 2
+z = 2.12
+animal = "cow"
+
+[resource]
+script = ExtResource("1")
+entries = Array[ExtResource("2")]([SubResource("chicken"), SubResource("cow")])

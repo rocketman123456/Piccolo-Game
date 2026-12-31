@@ -2,6 +2,7 @@ shader_type spatial;
 
 #include "res://player_cutout.gdshaderinc"
 #include "res://estate_entry.gdshaderinc"
+#include "res://weather_shelter.gdshaderinc"
 uniform vec3 feet[4];
 uniform int actor_count;
 uniform float dusk = 0.0;
@@ -94,6 +95,12 @@ vec3 tea_reflection(vec2 p, vec3 eye) {
 }
 
 void fragment() {
+	bool exposed = true;
+	if (raining || snow_cover > 0.0) {
+		float roof = shelter_height(world.xz);
+		exposed = roof == 0.0 || world.y + 0.05 >= roof;
+	}
+	bool rain_here = raining && exposed;
 	vec3 normal = (mat3(INV_VIEW_MATRIX) * NORMAL);
 	float contact = 0.0;
 	if (normal.y > 0.6) {
@@ -105,7 +112,9 @@ void fragment() {
 		}
 	}
 	// Sample continuously so a face on a cell boundary cannot switch grain as the camera moves.
-	float grain = noise_at((world.xz + world.y)*20.0);
+	vec2 grit_coord = (world.xz + world.y)*20.0;
+	vec2 footprint = fwidth(grit_coord);
+	float grain = mix(noise_at(grit_coord),0.5,smoothstep(0.35,1.0,max(footprint.x,footprint.y)));
 	vec3 paint = COLOR.rgb;
 	bool tea = abs(UV.y+7.0) < 0.5;
 	bool estate = road_surface && UV.y < 1.5;
@@ -204,7 +213,7 @@ void fragment() {
 			NORMAL = normalize(NORMAL+mat3(VIEW_MATRIX)*vec3(0.0,0.0,(wave-0.5)*0.45));
 			sheen = vec3(0.42,0.72,0.76)*smoothstep(0.73,0.95,wave)*0.42;
 		}
-		if (raining) {
+		if (rain_here) {
 			float rain = min(1.0,rain_rate*0.64);
 			float basin = noise_at(world.xz*0.72)*0.63+mottling*0.29+grain*0.08;
 			float pool = smoothstep(0.55,0.67,basin+rain*0.17);
@@ -257,7 +266,7 @@ void fragment() {
 		float face = smoothstep(0.0,0.12,min(joint.x*2.0,joint.y));
 		cavity = 0.32*(1.0-face);
 		relief += 0.015*face+0.009*fold;
-		if (raining) wet = max(wet,0.31+0.19*fold);
+		if (rain_here) wet = max(wet,0.31+0.19*fold);
 		float moss = smoothstep(0.53,0.8,noise_at(rock*vec2(1.1,0.47))+0.2*normal.y);
 		vec3 strata = mix(vec3(0.74,0.68,0.65),vec3(0.6,0.88,0.51),moss);
 		if (autumn) {
@@ -338,14 +347,14 @@ void fragment() {
 		paint *= mineral((pixel+0.5)/32.0,hash(pixel));
 		relief += 0.006*hash(pixel);
 		rough = 0.66+grain*0.2;
-		if (raining) wet = 0.45;
+		if (rain_here) wet = 0.45;
 	} else if (UV.y < -1.5) {
 		vec2 face = abs(normal.x)>abs(normal.z) ? world.zy : world.xy;
 		float seam = noise_at(face*vec2(3.5,21.0));
 		paint *= 0.74+0.32*seam+0.21*grain;
 		relief += 0.005*seam;
 		rough = 0.64+0.22*seam;
-		if (raining) wet = 0.45;
+		if (rain_here) wet = 0.45;
 	} else if (finish_id == 3.0) {
 		float wave = noise_at((world.xz+world.y)*vec2(3.0,19.0)+vec2(TIME*0.81,TIME*1.2));
 		NORMAL = normalize(NORMAL+mat3(VIEW_MATRIX)*vec3(grain-0.5,0.0,wave-0.5)*0.26);
@@ -355,7 +364,10 @@ void fragment() {
 		vec2 face = board_coord;
 		float timber = metal > 0.0 ? 0.0 : smoothstep(0.02,0.16,paint.r-paint.b)*step(paint.g,paint.r)*COLOR.a;
 		float bend = noise_at(face*vec2(1.3,5.0));
-		float fibre = noise_at(face*vec2(2.3,36.0)+bend*1.6);
+		// Fade unresolved fibres to their mean before deriving normals and gloss.
+		vec2 fibre_coord = face*vec2(2.3,36.0)+bend*1.6;
+		vec2 fibre_span = fwidth(fibre_coord);
+		float fibre = mix(noise_at(fibre_coord),0.5,smoothstep(0.35,1.0,max(fibre_span.x,fibre_span.y)));
 		paint *= 1.0+timber*(fibre-0.5)*0.34;
 		vec2 border = panel.zw-abs(panel.xy);
 		float edge = min(border.x,border.y);
@@ -377,13 +389,13 @@ void fragment() {
 			relief *= 0.35;
 		}
 		relief -= solid*lip*0.006;
-		if (raining && normal.y > 0.65) {
+		if (rain_here && normal.y > 0.65) {
 			wet = (0.24+0.34*noise_at(world.xz*1.8))*min(1.0,rain_rate);
 			paint *= 1.0-0.34*wet;
 		}
 	}
 	// World-space impacts follow sloped paths, roofs, bridges and water at their own elevation.
-	if (raining && normal.y > 0.6) {
+	if (rain_here && normal.y > 0.6) {
 		vec2 cell = world.xz*2.4;
 		float phase = hash(floor(cell));
 		vec2 offset = fract(cell)-0.32-vec2(phase,fract(phase*33.0))*0.36;
@@ -392,7 +404,7 @@ void fragment() {
 		float burst = 1.0-smoothstep(0.025,0.103,abs(radius-age*0.235));
 		float bead = 1.0-smoothstep(0.03,0.13,radius);
 		sheen += vec3(0.54,0.76,1.0)*max(0.0,1.0-age)*(burst*0.46+bead*0.68);
-	} else if (snow_cover > 0.0 && normal.y > 0.52 && !water) {
+	} else if (exposed && snow_cover > 0.0 && normal.y > 0.52 && !water) {
 		float snow = smoothstep(0.38,0.83,noise_at(world.xz*1.7)*0.44+grain*0.14+normal.y*snow_cover*0.56)*COLOR.a;
 		paint = mix(paint,vec3(0.83,0.91,1.0),snow*0.91);
 		metal *= 1.0-snow;

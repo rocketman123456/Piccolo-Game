@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1013 1480" width="1013" height="1480" font-family="Hiragino Sans GB, Microsoft YaHei, sans-serif" stroke-linejoin="round" stroke-linecap="round"><title>鸣坂异闻 1996 · 春季鸣坂市与神代村全域生活地图</title><defs><clipPath id="map"><rect x="24" y="100" width="965" height="850" rx="12"/></clipPath>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1013 1480" width="1013" height="1480" font-family="Hiragino Sans GB, Microsoft YaHei, sans-serif" stroke-linejoin="round" stroke-linecap="round"><title>鸣坂异闻 199X · 春季鸣坂市与神代村全域生活地图</title><defs><clipPath id="map"><rect x="24" y="100" width="965" height="850" rx="12"/></clipPath>
 <g id="tree"><path d="M0 -9L-6 2H-3L-8 8H8L3 2H6Z" fill="#44795f"/><path d="M0 8V11" stroke="#48604e" stroke-width="2"/></g>
 <g id="home"><path fill="#fff5d9" stroke="#714e3b" stroke-width="2" d="M-17 0V-23L0-34 17-23V0Z"/><path d="M-21-20L0-36 21-20" stroke="#ad4e38" stroke-width="6" fill="none"/><path d="M-9-12V-6M6-12V0" stroke="#4a6761" stroke-width="7"/></g>
 <g id="hall"><path d="M-32 0V-25H32V0Z" fill="#fff7e2" stroke="#755d48" stroke-width="2"/><path d="M-33-25H33" stroke="#a9593f" stroke-width="7"/><path d="M-25-15H25M-25-6H25" stroke="#4f7779" stroke-width="5" stroke-dasharray="5 5"/><path d="M-8 0V-35H8V0Z" fill="#e4b979"/><circle cy="-26" r="6" fill="white"/><path d="M0-30V-26H4M0 0V-9" stroke="#314e4a" stroke-width="2"/></g>
 <g id="peak"><path d="M-16 6L0-15 16 6M-6-7L0-3 5-8" stroke="#466f59" stroke-width="3" fill="none"/></g>
 </defs>
 <rect x="0" y="0" width="1013" height="1480" rx="0" fill="#fcf7e8"/>
-<text x="28" y="43" font-size="18" font-weight="600" text-anchor="start" fill="#bc4c36">鸣坂异闻 1996　 /　 桐原县　 +　 春</text>
+<text x="28" y="43" font-size="18" font-weight="600" text-anchor="start" fill="#bc4c36">鸣坂异闻 199X　 /　 桐原县　 +　 春</text>
 <text x="26" y="84" font-size="36" font-weight="800" text-anchor="start" fill="#244443">鸣坂市与神代村</text>
 <text x="978" y="80" font-size="17" font-weight="500" text-anchor="end" fill="#244443">全域生活地图   04    /    非等比例</text>
 <g clip-path="url(#map)">
@@ -980,5 +980,5 @@
 <path d="M33 1432H72" stroke="#af523a" stroke-width="4" stroke-dasharray="6 4"/><text x="84" y="1438" text-anchor="start">修堤前的旧路（现已拆除）</text>
 <path d="M333 1432H372" stroke="#356853" stroke-width="5"/><text x="385" y="1438" text-anchor="start">行人上道</text>
 <path d="M494 1432H533" stroke="#227494" stroke-width="5"/><text x="546" y="1438" text-anchor="start">球场下道</text>
-<text x="985" y="1438" text-anchor="end" font-weight="400">两处详图不同比例　/　1996 年 4 月</text>
+<text x="985" y="1438" text-anchor="end" font-weight="400">两处详图不同比例　/　199X 年 4 月</text>
 </g></svg>

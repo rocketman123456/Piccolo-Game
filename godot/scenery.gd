@@ -1,7 +1,7 @@
 extends 'res://art.gd'
 
 const Orchard = preload('res://orchard.gd')
-const Street = preload('res://street.gd')
+const Street = preload('res://foundation/urban_plan.gd')
 const Blueprint = preload('res://blueprints.gd')
 var rng = RandomNumberGenerator.new()
 static var trees: Array[Texture2D] = []
@@ -28,8 +28,33 @@ func prepare_trees():
 			trees.append(texture)
 
 func setup():
+	_draw_district(Street.DISTRICT)
+
+func _draw_district(bounds: Rect2):
 	prepare_trees()
-	var bounds = Street.DISTRICT
+	_draw_outskirts(bounds)
+	shops = preload('res://shopping_block.gd').new(self,bounds)
+	if bounds.encloses(Street.WEST): shopping_lane()
+	var town = Street.Plan.TOWN
+	if bounds.encloses(town):
+		box(town.get_center().x,-.025,town.get_center().y,town.size.x,.06,town.size.y,'849e65')
+	if bounds.encloses(Street.ESTATE):
+		for section in range(1,Street.Plan.CENTERS.size()):
+			var c: Vector2 = Street.Plan.CENTERS[section]
+			box(c.x,-.012,c.y,Street.Plan.HALF*2,.046,Street.Plan.HALF*2,'90ac69')
+	finish()
+	var first = get_child_count()
+	if bounds.encloses(town): Street.Honmachi.draw(self)
+	if bounds.encloses(Street.ESTATE):
+		Street.Paths.draw(self)
+		Street.Yard.draw(self)
+		finish()
+		Street.Parks.draw(self)
+	finish()
+	_reflection_layers(first)
+	if bounds != town: _draw_petals(bounds)
+
+func _draw_outskirts(bounds: Rect2):
 	var center = bounds.get_center()
 	box(center.x,-.16,center.y,bounds.size.x+28,.29,bounds.size.y+28,'87a464')
 	var grasses = ['8da86a','95ab68','809e61','7a9961']
@@ -57,26 +82,11 @@ func setup():
 			pos = center+pos*(radius+Vector2.ONE*rng.randf_range(-.8,.8))
 			tree(pos.x,pos.y,rng.randf_range(4.6,7.5),i%6==0)
 	finish()
-	shopping_lane()
-	var town = Street.Plan.TOWN
-	box(town.get_center().x,-.025,town.get_center().y,town.size.x,.06,town.size.y,'849e65')
-	for section in range(1,Street.Plan.CENTERS.size()):
-		var c: Vector2 = Street.Plan.CENTERS[section]
-		box(c.x,-.012,c.y,Street.Plan.HALF*2,.046,Street.Plan.HALF*2,'90ac69')
-	finish()
-	var first = get_child_count()
-	Street.Honmachi.draw(self)
-	Street.Paths.draw(self)
-	Street.Yard.draw(self)
-	finish()
-	Street.Parks.draw(self)
-	finish()
-	for i in range(first,get_child_count()):
-		var detail = get_child(i)
-		if detail is MultiMeshInstance3D: detail.layers |= shops.REFLECTION_LAYER
-	finish()
+
+func _draw_petals(bounds: Rect2):
 	var petals = ['ffccd2','eaa0a3','ffecd4']
-	for i in 1080:
+	var count = roundi(1080*bounds.get_area()/Street.DISTRICT.get_area())
+	for i in count:
 		var x = rng.randf_range(bounds.position.x,bounds.end.x)
 		var z = rng.randf_range(bounds.position.y,bounds.end.y)
 		var p = Vector2(x,z)
@@ -157,12 +167,7 @@ func _street_surface(bounds: Rect2,y: float,water: bool):
 	var mesh = SurfaceTool.new()
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
 	if water: mesh.set_material(_surface())
-	else:
-		if not shops.road:
-			shops.road = _surface().duplicate()
-			shops.road.set_shader_parameter('mirror_image',shops.mirror.get_texture())
-			shops.road.set_shader_parameter('road_surface',true)
-		mesh.set_material(shops.road)
+	else: mesh.set_material(shops.road)
 	for corner in [Vector2.ZERO,Vector2.RIGHT,Vector2.DOWN,Vector2.ONE]:
 		var p = bounds.position+corner*bounds.size
 		mesh.set_normal(Vector3.UP)
@@ -175,7 +180,6 @@ func _street_surface(bounds: Rect2,y: float,water: bool):
 	add_child(surface_node)
 
 func shopping_lane():
-	shops = preload('res://shopping_block.gd').new(self)
 	_street_surface(Rect2(-16,-3.5,32,8.5),.025,false)
 	var first = get_child_count()
 	for side in [-1,1]:
@@ -228,6 +232,9 @@ func shopping_lane():
 			box(x,.99,at,.16,.06,.16,'@e7bc69')
 		for y in [.38,.83]: box(x,y,z,.09,.12,Street.WEST.size.y,'@688879')
 	finish()
+	_reflection_layers(first)
+
+func _reflection_layers(first: int):
 	for i in range(first,get_child_count()):
 		var detail = get_child(i)
 		if detail is MultiMeshInstance3D: detail.layers |= shops.REFLECTION_LAYER
@@ -263,7 +270,8 @@ func _lane_furniture():
 				var y = .31+.08*sin(i+k*1.5)
 				box(u,y,z,.16,.23,.164,['30665a','548941','49816a'][k%3])
 				if k%2 == 0: box(u,y+.139,z,.13,.104,.125,['9591ec','d78bc8','7daaea'][i%3])
-	var wires = shops.wires
+	var wires = preload('res://art.gd').new()
+	shops.wires = wires
 	wires.cube = cube
 	add_child(wires)
 	for z in [-2.5,-2.82]:

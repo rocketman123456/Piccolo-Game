@@ -16,11 +16,22 @@ var right: Vector2
 var front: Vector2
 var width: float
 var depth: float
+var mountain: WeakRef
+var board_bottom: float
+
+func _surface(home) -> float:
+	if mountain: return home.surface(home.cursor,home.level)
+	return height_offset+home.DECK+home.level*home.RISE
 
 func align_piece(item):
 	var bounds = item.bounds()
 	center = bounds.get_center()
-	base = item.elevation()+height_offset
+	board_bottom = -.10 if item.level else -.28
+	if mountain:
+		var home = mountain.get_ref()
+		base = home.surface(item.rect.position,item.level)
+		if not item.level and item.kind == home.BOARD: board_bottom = home.foundation(item)
+	else: base = item.elevation()+height_offset
 	right = [Vector2.RIGHT,Vector2.DOWN,Vector2.LEFT,Vector2.UP][item.turn]
 	front = Vector2(-right.y,right.x)
 	width = absf(bounds.size.dot(right))
@@ -36,7 +47,7 @@ func glow(x,y,z,color,radius):
 	art.glow(p.x,base+y,p.y,color,radius)
 
 func floorboards(finish):
-	var bottom = -.28 if base == .25+height_offset else -.10
+	var bottom = board_bottom
 	box(0,(bottom-.04)*.5,0,width,-.04-bottom,depth,'854739')
 	# Tile the surface edge to edge. Thin overlays and deep subpixel gaps
 	# alternated between highlight and shadow as the camera moved.
@@ -129,15 +140,15 @@ func window(item):
 			box((j+.5)*.25-width*.5,sill+h*.76,0,.235,.044,.032,'ffe19858' if item.finish == 1 else 'ba9380')
 	for side in [-1,1]: box(side*(width*.5-.026),sill+h*.5,0,.052,h-.08,.24,'512c2b')
 	for y in [sill,sill+h]: box(0,y,0,width,.08,.29,'814633')
-	for j in roundi(width*4)+1:
-		box(j*.25-width*.5,sill+h*.5,0,.04,h,.1,'834737')
+	for j in range(1,roundi(width*4)):
+		box(j*.25-width*.5,sill+h*.5,0,.04,h-.08,.1,'834737')
 	for j in range(1,item.panes,2): box(0,sill+j*.25,0,width-.104,.026,.12,'b76b3f')
-	box(0,sill-.06,0,width+.06,.07,.36,'ca8853')
-	# Drip cap and recessed sash tracks, on both faces of a reversible opening.
+	# Project out from the wall, not sideways into the next window's trim.
+	box(0,sill-.06,0,width,.07,.36,'ca8853')
 	for side in [-1,1]:
-		box(0,sill+h+.055,side*.128,width+.11,.033,.139,'@43444b')
-		box(0,sill+h+.038,side*.194,width+.11,.037,.022,'@878a89')
-		box(0,sill-.021,side*.132,width+.036,.017,.046,'c4a378')
+		box(0,sill+h+.055,side*.128,width,.033,.139,'@43444b')
+		box(0,sill+h+.038,side*.194,width-.012,.037,.022,'@878a89')
+		box(0,sill-.021,side*.132,width-.012,.017,.046,'c4a378')
 		box(0,sill+h*.5,side*.061,.024,h,.025,'bb9160')
 		if not hall_entry and item.finish and width >= .75:
 			# Recessed pulls and the brass catch of a sliding double sash.
@@ -228,7 +239,7 @@ func entrance(item,home,preview = false):
 		box(s*.95,h-.144,0,.149,.092,.308,'985033')
 		box(s*.95,h-.144,0,.044,.044,.328,'@ebbc6e')
 	box(0,rise-.075,0,width-.02,.13,.23,'613431')
-	box(0,h-.045,0,width,.09,.29,'cd8642')
+	box(0,h-.045,0,width-.012,.09,.29,'cd8642')
 	if not gate and item != hall_entry:
 		box(0,h-.107,0,width-.18,.034,.172,'443336')
 		for s in [-1,1]:
@@ -236,15 +247,27 @@ func entrance(item,home,preview = false):
 			for y in [.935,1.083]: box(s*.948,y,0,.019,.019,.283,'@e2b674')
 			box(s*.783,h-.11,0,.162,.072,.214,'704136')
 			box(s*.783,h-.114,0,.118,.021,.222,'@c59259')
-	if item.opened: return
+	_door_leaves(item.opened,false)
+
+func _door_leaves(opened: bool,low: bool):
+	# Tracks face local front and clear even a projecting window sill. Keep
+	# the two leaves on separate tracks where adjacent doors share a wall.
+	var travel = 1.0 if opened else 0.0
+	var scale_z = .5 if opened else 1.0
 	for s in [-1,1]:
-		box(s*.45,h*.5,0,.89,h,.13,'ac633e')
-		box(s*.45,1.15,0,.78,.96,.15,'ffca783c')
-		for i in 5: box(s*(.113+i*.17),.415,0,.151,.42,.153,'864332' if i%2 else '994b32')
-		for y in [.2,1.68]: box(s*.77,y,0,.17,.065,.201,'@493339')
-		for i in 5: box(s*(.06+i*.195),1.15,0,.032,1.0,.185,'834531')
-		for y in [.16,.67,1.15,1.63]: box(s*.45,y,0,.9,.06,.19,'774131')
-		box(s*.12,.8,0,.056,.26,.225,'@ecc36a')
+		var z = .32+s*.06 if opened else 0.0
+		var x = s*(travel+.45)
+		if low:
+			box(x,.48,z,.88,.92,.13*scale_z,'ac633e')
+			box(x,.94,z,.89,.08,.19*scale_z,'774131')
+		else:
+			box(x,.895,z,.89,1.75,.13*scale_z,'ac633e')
+			box(x,1.15,z,.78,.96,.15*scale_z,'ffca783c')
+			for i in 5: box(s*(travel+.113+i*.17),.415,z,.151,.42,.153*scale_z,'864332' if i%2 else '994b32')
+			for y in [.2,1.68]: box(s*(travel+.77),y,z,.17,.065,.201*scale_z,'@493339')
+			for i in 5: box(s*(travel+.06+i*.195),1.15,z,.032,1.0,.185*scale_z,'834531')
+			for y in [.16,.67,1.15,1.63]: box(x,y,z,.9,.06,.19*scale_z,'774131')
+		box(s*(travel+.12),.8,z,.056,.26,.225*scale_z,'@ecc36a')
 
 
 # A run is measured once per draw, even when divided across many roof pieces.
@@ -280,7 +303,7 @@ func tiles(low,rise,item,cells):
 	if low:
 		for s in [-1,1]:
 			box(s*(width*.5-.04),.38,0,.08,.05,depth,ridge)
-			box(0,.38,s*(depth*.5-.04),width,.05,.08,ridge)
+			box(0,.38,s*(depth*.5-.04),width-.16,.05,.08,ridge)
 		return
 	const TILES = ['334358','904b41','313541']
 	const EDGES = ['8c9eac','df956e','828c98']
@@ -330,14 +353,14 @@ func tiles(low,rise,item,cells):
 			var tile = TILES[finish]
 			var edge = EDGES[finish]
 			var y = rise+.12+row*.108
-			box(x,(y+rise+.07)*.5,z,.25,y-rise+.03,.25,tile)
+			box(x,(y+rise+.12)*.5,z,.25,y-rise-.02,.25,tile)
 			box(x,y+.051,z,.066,.074,.25,ridge)
-			box(x,y+.052,z+direction*.104,.25,.028,.044,ridge)
+			box(x,y+.052,z+direction*.104,.246,.028,.044,ridge)
 			box(x,y+.078,z+direction*.098,.065,.028,.045,edge)
 			if not row:
 				for side in [-1,1]:
 					if side*forward == 1 and ahead or side*forward == -1 and back: continue
-					box(x,rise+.05,z+side*.192,.25,.11,.15,tile)
+					box(x,rise+.05,z+side*.196,.25,.11,.142,tile)
 					box(x,rise+.11,z+side*.192,.09,.066,.16,ridge)
 					box(x,rise+.077,z+side*.275,.106,.102,.026,edge)
 					box(x,rise+.077,z+side*.292,.063,.064,.015,tile)
@@ -453,6 +476,19 @@ func stairs(home,tint=''):
 				box(x,h+.598,z,.091,.054,.086,'d1a15b')
 				box(x,h+.12,z,.096,.22,.096,'573436')
 
+# A ground-level piece may straddle a deck edge. Only fill unsupported runs:
+# drawing a solid plinth under the whole footprint would duplicate the deck face.
+func _footing(home,item):
+	var rect: Rect2i = item.rect
+	for z in range(rect.position.y,rect.end.y):
+		var start = rect.position.x
+		for x in range(start,rect.end.x+1):
+			if x < rect.end.x and not home.index.find_kind(Vector2i(x,z),0,home.BOARD): continue
+			if start < x:
+				var p = home.lot_origin+offset+Vector2((start+x)*.5,z+.5)*home.CELL
+				art.box(p.x,base-.135,p.y,(x-start)*home.CELL,.27,home.CELL,'854739')
+			start = x+1
+
 func furniture(home,kind,finish = 0,preview = false,off = false):
 	if kind == home.TABLE and finish: Fixtures.table(self,finish,preview)
 	elif kind == home.SCREEN and finish: Fixtures.screen(self,finish == 2)
@@ -531,23 +567,25 @@ func furniture(home,kind,finish = 0,preview = false,off = false):
 		box(.271,.149,.341,.183,.068,.029,'383f47')
 		box(.271,.149,.361,.127,.041,.015,'d2bf97')
 	elif kind == home.DESK:
-		box(0,.74,0,1.24,.08,.72,'c78852')
-		box(-.55,.35,0,.08,.7,.68,'7c4334')
-		box(.38,.35,0,.4,.7,.64,'754031')
+		var drawer = width*.5-.245
+		box(0,.74,0,width-.01,.08,depth-.03,'c78852')
+		box(.075-width*.5,.35,0,.08,.7,depth-.07,'7c4334')
+		box(drawer,.35,0,.4,.7,depth-.11,'754031')
 		for y in [.14,.36,.58]:
-			box(.38,y,.33,.36,.19,.04,'a85e3c')
-			box(.38,y,.36,.13,.035,.025,'@dfac63')
+			box(drawer,y,depth*.5-.045,.36,.19,.04,'a85e3c')
+			box(drawer,y,depth*.5-.015,.13,.035,.025,'@dfac63')
 		box(-.16,.79,.04,.46,.02,.32,'fff0c7')
-		box(.35,.82,-.12,.29,.08,.23,'457583')
-		box(.35,.826,.0,.253,.034,.014,'f0ddb6')
-		for i in 4: box(-.19,.804,-.046+i*.049,.265-.027*i,.009,.012,'987661')
+		box(.34,.82,-.12,.29,.08,.23,'457583')
+		box(.34,.826,.0,.253,.034,.014,'f0ddb6')
+		for i in 4: box(-.19,.806,-.046+i*.049,.265-.027*i,.012,.018,'987661')
 		box(.102,.793,.086,.021,.025,.229,'cc553a')
-		box(-.443,.801,-.223,.126,.042,.234,'376568')
-		for i in 3: box(-.478+i*.037,.831,-.223,.023,.021,.135+.043*(i%2),'eabb57' if i%2 else '9f4936')
+		var pen = maxf(-.443,.08-width*.5)
+		box(pen,.801,-.232,.126,.042,.216,'376568')
+		for i in 3: box(pen-.035+i*.037,.833,-.232,.023,.022,.135+.043*(i%2),'eabb57' if i%2 else '9f4936')
 	elif kind in [home.STOVE,home.SINK]:
 		var stove = kind == home.STOVE
 		box(0,.38,0,.96,.76,.64,'546067' if stove else '548982')
-		box(0,.79,0,1,.06,.73,'@c8d5cd')
+		box(0,.79,0,1,.06,depth-.02,'@c8d5cd')
 		for s in [-1,1]:
 			box(s*.235,.39,.325,.44,.64,.035,'818888' if stove else '80b7a4')
 			box(s*.12,.64,.35,.1,.045,.04,'@363749')
@@ -646,7 +684,7 @@ func furniture(home,kind,finish = 0,preview = false,off = false):
 
 func grid(home):
 	if not home.editing and not show_boundary: return
-	var cells = Vector2(home.lot.size)
+	var cells = Vector2(64,64) if mountain else Vector2(home.lot.size)
 	var span = cells*home.CELL
 	var middle = home.lot_origin+offset+span*.5
 	if not home.editing:
@@ -654,24 +692,48 @@ func grid(home):
 			art.box(middle.x,height_offset+.08,middle.y+side*span.y,span.x,.014,.046,'ffcf5a')
 			art.box(middle.x+side*span.x,height_offset+.08,middle.y,.046,.014,span.y,'ffcf5a')
 		return
+	grid_plane = _grid_plane(home,cells,false)
+	grid_plane.position = Vector3(middle.x,0,middle.y)
+	_position_grid(home)
+	art.add_child(grid_plane)
+
+func _grid_plane(home,cells: Vector2,local: bool) -> MeshInstance3D:
 	var surface = PlaneMesh.new()
-	surface.size = span
+	surface.size = cells*home.CELL
 	var lines = ShaderMaterial.new()
 	lines.shader = preload('res://construction_grid.gdshader')
+	# Transparent batches otherwise swap order as the camera crosses the lot.
+	lines.render_priority = -1
 	lines.set_shader_parameter('cells',cells)
+	lines.set_shader_parameter('local_grid',local)
 	surface.material = lines
-	grid_plane = MeshInstance3D.new()
-	grid_plane.mesh = surface
-	grid_plane.position = Vector3(middle.x,height_offset+home.level*home.RISE+home.DECK+.013,middle.y)
-	grid_plane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	art.add_child(grid_plane)
+	var plane = MeshInstance3D.new()
+	plane.mesh = surface
+	plane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return plane
+
+func follow_grid(home,layer,player: Vector2):
+	if not layer.local_grid:
+		layer.local_grid = _grid_plane(home,Vector2(32,32),true)
+		layer.add_child(layer.local_grid)
+	layer.local_grid.visible = not home.demolishing
+	if home.demolishing: return
+	layer.local_grid.position = Vector3(player.x,_surface(home)+.013,player.y)
+	layer.local_grid.mesh.material.set_shader_parameter('grid_offset',(player-home.lot_origin)/home.CELL)
+
+func _position_grid(home):
+	if mountain:
+		var middle = (home.cursor/4*4).clamp(Vector2i(32,32),home.lot.size-Vector2i(32,32))
+		var p = home.lot_origin+offset+Vector2(middle)*home.CELL
+		grid_plane.position = Vector3(p.x,0,p.y)
+	grid_plane.position.y = _surface(home)+.013
 
 func exit_guides(home,item):
 	for upper in [false,true]:
 		var strip = item.exit_strip(upper)
 		var mid = home.lot_origin+offset+(Vector2(strip.position)+Vector2(strip.size)*.5)*home.CELL
 		var size = Vector2(strip.size)*home.CELL
-		var y = height_offset+item.elevation()+.04+(home.RISE if upper else 0.0)
+		var y = (home.surface(item.rect.position,item.level) if mountain else height_offset+item.elevation())+.04+(home.RISE if upper else 0.0)
 		var color = 'ff594d' if home.exit_error(item,upper) else 'ffe286'
 		art.box(mid.x,y,mid.y,size.x-.02,.02,size.y-.02,color)
 
@@ -682,7 +744,7 @@ func ghost(home,layer,player):
 		return
 	if home.demolishing and not home.removal:
 		var cell = home.focus_bounds().get_center()+offset
-		art.box(cell.x,height_offset+home.DECK+home.level*home.RISE+.02,cell.y,.23,.04,.23,'ffc063')
+		art.box(cell.x,_surface(home)+.02,cell.y,.23,.04,.23,'ffc063')
 		return
 	var item = home.removal if home.demolishing else home.preview()
 	align_piece(item)
@@ -691,24 +753,29 @@ func ghost(home,layer,player):
 	var color = bad if home.reason else good
 	if item.kind == home.STAIRS and not home.demolishing: exit_guides(home,item)
 	var corner = item.bounds().position+offset
-	var material_ok = not home.demolishing and item.kind == home.WALL and home.material_error(home.price(item),Bag.HAMMER,home.panel_price(item)).is_empty()
+	var material_ok = not home.demolishing and item.kind == home.WALL and home.quote_piece(item).error.is_empty()
+	var cell_color = color if home.demolishing else color+'30'
+	var supported = good+'66' if material_ok else ''
+	var blocked = bad+'66' if material_ok else ''
 	for z in item.rect.size.y:
 		for x in item.rect.size.x:
-			var tint = color
-			if item.kind == home.WALL and material_ok:
-				tint = good if home.wall_error(item.rect.position+Vector2i(x,z),item.level,player).is_empty() else bad
+			var tint = cell_color
+			if material_ok:
+				tint = supported if home.wall_error(item.rect.position+Vector2i(x,z),item.level,player).is_empty() else blocked
 			var p = corner+Vector2(x+.5,z+.5)*.25
 			art.box(p.x,base+.012,p.y,.23,.024,.23,tint)
 	for s in [-1,1]:
 		box((width*.5-.012)*s,.017,0,.024,.034,depth,color)
 		box(0,.017,(depth*.5-.012)*s,width,.034,.024,color)
 	art.box(corner.x+.055,base+.025,corner.y+.055,.09,.05,.09,'fff5bd')
-	if item.kind == home.BOARD:
-		if item.finish and not home.demolishing and not home.reason:
-			art.begin_volume()
-			floorboards(item.finish)
+	if not home.demolishing:
+		art.begin_volume()
+		if item.kind == home.ROOF: _preview_roof(item,item.turn%2)
+		_model(home,item,true)
+		if item.kind == home.ROOF: _clear_runs()
 		return
-	# Keep the outline readable from either side of a solid wall.
+	if item.kind == home.BOARD: return
+	# Keep the removal outline readable from either side of a solid wall.
 	if item.kind in [home.WALL,home.WINDOW]:
 		var y = item.sill*home.CELL if item.kind == home.WINDOW else 0.0
 		var h = item.panes*home.CELL if item.kind == home.WINDOW else home.RISE
@@ -717,24 +784,10 @@ func ghost(home,layer,player):
 			box(0,y+h*.5+edge*(h*.5-.015),0,width,.03,.28,color)
 		if item.kind == home.WALL:
 			for i in range(1,home.HEIGHT): box(0,i*home.CELL,0,width,.009,.26,color)
-	if item.kind == home.WALL and home.reason and not home.demolishing: return
 	art.begin_volume()
-	if item.kind == home.WINDOW:
-		if item.finish and not home.demolishing: window(item)
-		else: box(0,(item.sill+item.panes*.5)*home.CELL,0,width,item.panes*home.CELL,.26,color)
-	elif item.kind == home.ROOF:
-		if home.demolishing: box(0,home.RISE+.112,0,width,.224,depth,color)
-		else:
-			_preview_roof(item,item.turn%2)
-			tiles(false,home.RISE,item,home.index.roofs)
-			_clear_runs()
+	if item.kind == home.WINDOW: box(0,(item.sill+item.panes*.5)*home.CELL,0,width,item.panes*home.CELL,.26,color)
+	elif item.kind == home.ROOF: box(0,home.RISE+.112,0,width,.224,depth,color)
 	elif item.kind == home.STAIRS: stairs(home,color)
-	elif item.kind in home.FURNITURE_HEIGHT and not home.demolishing:
-		furniture(home,item.kind,item.finish,true)
-	elif item.kind == home.DOOR and not home.demolishing:
-		entrance(item,home,true)
-	elif item.kind == home.WALL and item.finish and not home.demolishing:
-		wall(item,[],home.RISE)
 	else:
 		var h = home.FURNITURE_HEIGHT.get(item.kind,home.RISE)
 		box(0,h*.5,0,width,h,depth,color)
@@ -755,7 +808,7 @@ func group_ghost(home):
 	var color = 'ff594d' if home.reason else good
 	var rect = home.focus_bounds()
 	var mid = rect.get_center()+offset
-	var y = height_offset+home.DECK+home.level*home.RISE
+	var y = _surface(home)
 	for s in [-.5,.5]:
 		art.box(mid.x,y+.04,mid.y+s*rect.size.y,rect.size.x,.03,.027,color)
 		art.box(mid.x+s*rect.size.x,y+.04,mid.y,.027,.03,rect.size.y,color)
@@ -815,20 +868,21 @@ func draw_item(home,item):
 			return
 		if item.kind == home.DOOR:
 			for side in [-1,1]: box(side*.95,.5,0,.10,1,.25,'603632')
-			if not item.opened:
-				for side in [-1,1]:
-					box(side*.45,.48,0,.88,.96,.13,'ac633e')
-					box(side*.45,.94,0,.89,.08,.19,'774131')
-					box(side*.12,.75,0,.056,.26,.225,'ecc36a')
+			if not item.opened or item.finish != home.GATE: _door_leaves(item.opened,true)
 			return
+	_model(home,item,false)
+
+func _model(home,item,preview: bool):
 	if item.kind == home.BOARD: floorboards(item.finish)
 	elif item.kind == home.ROOF:
-		tiles(home.editing and item.level == home.level,home.RISE,item,home.index.roofs)
+		tiles(not preview and home.editing and item.level == home.level,home.RISE,item,home.index.roofs)
 	elif item.kind == home.STAIRS: stairs(home)
-	elif item.kind == home.WALL: wall(item,windows_at(home,item),home.RISE)
+	elif item.kind == home.WALL: wall(item,[] if preview else windows_at(home,item),home.RISE)
 	elif item.kind == home.WINDOW: window(item)
-	elif item.kind == home.DOOR: entrance(item,home)
-	else: furniture(home,item.kind,item.finish,false,item.opened)
+	elif item.kind == home.DOOR: entrance(item,home,preview)
+	else:
+		if home.ground_furniture and not item.level: _footing(home,item)
+		furniture(home,item.kind,item.finish,preview,item.opened)
 
 const Art = preload('res://art.gd')
 # Independent batches let a stair landing stay visible when the rest of its
@@ -910,7 +964,7 @@ func redraw(home,world,layer):
 		grid(home)
 		layer.finish()
 		for item in home.parts: home.dirty[home.chunk(item)] = true
-	if editing: grid_plane.position.y = height_offset+home.level*home.RISE+home.DECK+.013
+	if editing: _position_grid(home)
 	layer.halos.clear()
 	layer.lamps.clear()
 	for key in home.dirty:
@@ -922,13 +976,14 @@ func redraw(home,world,layer):
 	_clear_runs()
 	return layer
 
-func redraw_ghost(home,world,layer,player):
-	if not home.editing:
+func redraw_ghost(home,world,layer,player,quick := false):
+	if not home.editing and not quick:
 		if layer: layer.free()
 		return null
 	if not layer:
 		layer = preload('res://cabin_ghost.gd').new()
 		world.add_child(layer)
+	if mountain and is_instance_valid(grid_plane): _position_grid(home)
 	layer.reset()
 	ghost(home,layer,player)
 	layer.finish()

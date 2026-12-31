@@ -30,7 +30,18 @@ func update(farm,root,structure: bool,rows: int,target: int,plan: Array):
 	if structure and not farm.expanded:
 		var north = root.get_node_or_null('Row%d' % farm.ROWS)
 		if north: north.free()
-	for row in farm.plots.size()/farm.COLS:
+	draw_rows(farm,root,rows)
+	var overlay = _batch(root,'Selection')
+	if target < 0: return
+	var center = farm.point(target)
+	if target >= farm.SALE: _marker(overlay,center,.56,.44,.31,'fff2a9')
+	else: _marker(overlay,center,.16,.46,.46,'fff2a9')
+	for i in plan:
+		if i != target: _marker(overlay,farm.point(i),.15,.43,.43,'8fe5bf')
+	overlay.finish()
+
+func draw_rows(farm,root,rows: int,count := -1):
+	for row in (farm.plots.size()/farm.COLS if count < 0 else count):
 		if not (rows & (1 << row)): continue
 		var strip = _batch(root,'Row%d' % row)
 		for col in farm.COLS:
@@ -40,14 +51,6 @@ func update(farm,root,structure: bool,rows: int,target: int,plan: Array):
 			_soil(strip,p.x,p.y,soil,soil.watered == farm.day,i)
 			if soil.crop: _plant(strip,p.x,p.y,soil.crop,farm.SPECIES[soil.crop.seed])
 		strip.finish()
-	var overlay = _batch(root,'Selection')
-	if target < 0: return
-	var center = farm.point(target)
-	if target >= farm.SALE: _marker(overlay,center,.56,.44,.31,'fff2a9')
-	else: _marker(overlay,center,.16,.46,.46,'fff2a9')
-	for i in plan:
-		if i != target: _marker(overlay,farm.point(i),.15,.43,.43,'8fe5bf')
-	overlay.finish()
 
 func _soil(a,x: float,z: float,s,wet: bool,i: int):
 	var tone: String = ['be9066','bb8963','b48560','bf9269'][posmod(hash(i+17),4)]

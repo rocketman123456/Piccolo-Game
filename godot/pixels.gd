@@ -1,6 +1,8 @@
 extends RefCounted
 
 const Looks = preload('res://looks.gd')
+const Icons = preload('res://item_icons.gd')
+const Bag = preload('res://bag.gd')
 
 # One palette and texture cache per recipe. Tool metal and leather stay independent
 # of the cloth dyes. Uppercase stitches generally face the sun, lowercase the shade.
@@ -45,12 +47,12 @@ func _ramp(field: String, shade: String, dye: String, light: String):
 	_dyes[dye] = base
 	_dyes[light] = base.lerp(IVORY,0.38)
 
-func frame(direction: int, step: int, action: String) -> Texture2D:
+func frame(direction: int, step: int, action: String, tool := -1) -> Texture2D:
 	if not _frames.has(action): _frames[action] = {}
 	var variants: Dictionary = _frames[action]
-	var key := Vector2i(direction,step)
+	var key := Vector3i(direction,step,tool)
 	if not variants.has(key):
-		variants[key] = ImageTexture.create_from_image(paint(direction,step,action))
+		variants[key] = ImageTexture.create_from_image(paint(direction,step,action,tool))
 	return variants[key]
 
 func _stamp(x: int, y: int, rows: Array):
@@ -304,6 +306,16 @@ func _swing_arm(shoulder: Vector2i, side: int, direction: int, swing: int, runni
 		if running: hand.y -= 2+swing/3
 		else: hand.y += toward/3
 	_arm(shoulder,hand,direction == 2 and side < 0,elbow)
+	return hand
+
+func _carry(hand: Vector2i,tool: int):
+	var grip := Vector2i(5,15)
+	match Icons.shape(tool):
+		Bag.CAN,Bag.BASKET,Icons.MILK_PAIL,Icons.WATER_PAIL,Icons.NET: grip = Vector2i(10,4)
+		Icons.SHEARS: grip = Vector2i(10,14)
+	var image = Icons.in_hand(tool)
+	_sheet.blit_rect_mask(image,image,Rect2i(0,0,21,21),hand-grip)
+	_hand(hand)
 
 func _arm(shoulder: Vector2i, hand: Vector2i, far: bool, elbow := Vector2i.ZERO):
 	if elbow == Vector2i.ZERO:
@@ -341,17 +353,31 @@ const MOTION = {
 	'hoe':     [Vector2i(44,28),Vector2i(45,22),Vector2i(47,34),Vector2i(44,35)],
 	'hammer':  [Vector2i(44,29),Vector2i(45,21),Vector2i(48,32),Vector2i(45,30)],
 	'water':   [Vector2i(42,31),Vector2i(44,28),Vector2i(45,29),Vector2i(43,31)],
+	'refill':  [Vector2i(42,28),Vector2i(45,34),Vector2i(45,32),Vector2i(43,27)],
 	'sow':     [Vector2i(39,32),Vector2i(44,29),Vector2i(49,32),Vector2i(46,34)],
 	'harvest': [Vector2i(43,33),Vector2i(46,40),Vector2i(48,34),Vector2i(45,28)],
 	'gather':  [Vector2i(43,32),Vector2i(47,40),Vector2i(46,35),Vector2i(44,30)],
-	'reach':[Vector2i(38,34),Vector2i(42,31),Vector2i(44,29),Vector2i(39,33)]
+	'reach':   [Vector2i(38,34),Vector2i(42,31),Vector2i(44,29),Vector2i(39,33)],
+	'axe':     [Vector2i(44,28),Vector2i(44,21),Vector2i(47,29),Vector2i(45,32)],
+	'pick':    [Vector2i(44,29),Vector2i(45,22),Vector2i(47,34),Vector2i(45,33)],
+	'shovel':  [Vector2i(44,25),Vector2i(46,31),Vector2i(44,33),Vector2i(43,26)],
+	'sickle':  [Vector2i(43,30),Vector2i(47,33),Vector2i(44,38),Vector2i(38,34)],
+	'rod':     [Vector2i(43,31),Vector2i(43,25),Vector2i(46,30),Vector2i(44,31)],
+	'net':     [Vector2i(42,33),Vector2i(42,26),Vector2i(47,27),Vector2i(45,33)],
+	'shears':  [Vector2i(43,30),Vector2i(46,29),Vector2i(47,32),Vector2i(43,34)],
+	'bucket':  [Vector2i(43,30),Vector2i(46,34),Vector2i(46,29),Vector2i(43,25)],
+	'pour':    [Vector2i(42,30),Vector2i(44,26),Vector2i(46,28),Vector2i(43,31)],
+	'bug_net': [Vector2i(43,29),Vector2i(44,23),Vector2i(46,32),Vector2i(44,35)]
 }
 const BEND = {
-	'hoe':[0,-1,4,2], 'hammer':[0,-1,3,1], 'water':[0,1,2,1],
-	'sow':[1,0,2,1], 'harvest':[1,5,3,0], 'gather':[1,5,3,0], 'reach':[0,-1,0,1]
+	'hoe':[0,-1,4,2], 'hammer':[0,-1,3,1], 'water':[0,1,2,1], 'refill':[1,4,3,0],
+	'sow':[1,0,2,1], 'harvest':[1,5,3,0], 'gather':[1,5,3,0], 'reach':[0,-1,0,1],
+	'axe':[0,-1,2,1], 'pick':[0,-1,4,2], 'shovel':[0,3,4,0], 'sickle':[0,2,4,2],
+	'rod':[0,-1,2,0], 'net':[1,-1,1,3], 'shears':[0,1,2,1], 'bucket':[1,4,2,0],
+	'pour':[0,1,2,1], 'bug_net':[0,-1,2,3]
 }
 
-func paint(direction: int, step: int, action: String) -> Image:
+func paint(direction: int, step: int, action: String, tool := -1) -> Image:
 	_sheet = Image.create(64,48,false,Image.FORMAT_RGBA8)
 	var profile := direction == 2
 	var working := MOTION.has(action)
@@ -390,7 +416,7 @@ func paint(direction: int, step: int, action: String) -> Image:
 		near_hand = MOTION[action][step]
 		if direction == 1: near_hand.y -= 3
 		if action == 'sow': far_hand = coat+Vector2i(6 if profile else -5,10)
-		elif action == 'hoe' and profile: far_hand = near_hand+Vector2i(3,1)
+		elif action in ['hoe','axe','pick','shovel'] and profile: far_hand = near_hand+Vector2i(3,1)
 		else: far_hand += Vector2i(-bend,-absi(bend))
 	var pelvis := Vector2i(32,coat.y+10)
 	_leg(-1,direction,far_leg,bend,pelvis,build)
@@ -398,7 +424,7 @@ func paint(direction: int, step: int, action: String) -> Image:
 	if direction != 1: _locks(head.x-8,head.y,direction,sway,running)
 	if moving:
 		if profile or direction == 1: _swing_arm(far_arm,-1,direction,swing,running)
-		if direction == 1: _swing_arm(near_arm,1,direction,-swing,running)
+		if direction == 1: near_hand = _swing_arm(near_arm,1,direction,-swing,running)
 	elif profile and working: _arm(far_arm,far_hand,true)
 	_coat(coat,direction,build)
 	if moving:
@@ -409,11 +435,14 @@ func paint(direction: int, step: int, action: String) -> Image:
 		_stamp(far_hand.x-2,far_hand.y-3,[' ######','#gggggg#','#wwwwww#','#wwLGww#','#wwGLww#','#vvvvvv#',' ######'])
 		_hand(far_hand)
 	if moving:
-		if direction != 1: _swing_arm(near_arm,1,direction,-swing,running)
+		if direction != 1: near_hand = _swing_arm(near_arm,1,direction,-swing,running)
 	elif not working:
-		if profile: _arm(near_arm,near_hand+Vector2i(3,0),false,near_arm+Vector2i(-1,5))
+		if profile:
+			near_hand.x += 3
+			_arm(near_arm,near_hand,false,near_arm+Vector2i(-1,5))
 		else: _arm(near_arm,near_hand,false,near_arm+Vector2i(2,6))
 	else: _arm(near_arm,near_hand,false)
+	if not working and tool>=0: _carry(near_hand,tool)
 	if direction == 1:
 		_stamp(coat.x-4,coat.y-4,['#qqssssq#','#qsssssq#','#ssfffsq#',' #vvvvv#',' #vwwwv#'])
 	elif profile:
@@ -424,10 +453,146 @@ func paint(direction: int, step: int, action: String) -> Image:
 		match action:
 			'hoe','hammer': _swing(action,step,near_hand)
 			'water': _water(step,near_hand)
+			'refill':
+				_water(0,near_hand)
+				if step in [1,2]: _stamp(38,45,[' uu   uuuu    u  u','u  uuu    uuuu uu','  uu  uuu   uu'])
+				elif step == 3: _stamp(49,39,[' u  u',' w','    w',' u'])
 			'sow': _sow(step,near_hand)
 			'harvest','gather': _pickup(action,step,near_hand)
+			'axe','pick','shovel','sickle': _field_tool(action,step,near_hand)
+			'rod': _rod(step,near_hand)
+			'net': _cast_net(step,near_hand)
+			'shears': _shears(step,near_hand)
+			'bucket','pour': _bucket(action,step,near_hand)
+			'bug_net': _bug_net(step,near_hand)
 
 	return _sheet
+
+const TOOL_REACH = {
+	'axe': [Vector2i(5,-10),Vector2i(-2,-13),Vector2i(11,0),Vector2i(9,5)],
+	'pick': [Vector2i(5,-11),Vector2i(0,-14),Vector2i(11,6),Vector2i(10,3)],
+	'shovel': [Vector2i(6,10),Vector2i(5,10),Vector2i(9,7),Vector2i(12,2)],
+	'sickle': [Vector2i(6,-5),Vector2i(7,1),Vector2i(6,4),Vector2i(3,6)],
+	'bug_net': [Vector2i(8,-10),Vector2i(2,-14),Vector2i(11,1),Vector2i(10,5)]
+}
+
+func _shaft(action: String, step: int, grip: Vector2i) -> Vector2i:
+	var reach: Vector2i = TOOL_REACH[action][step]
+	var tip := grip+reach
+	var butt := grip-reach/2
+	_stroke(butt,tip,4,'#')
+	_stroke(butt,tip,2,'o')
+	_stroke(butt+Vector2i.LEFT,tip+Vector2i.LEFT,1,'y')
+	_hand(grip)
+	return tip
+
+func _field_tool(action: String, step: int, grip: Vector2i):
+	var tip := _shaft(action,step,grip)
+	match action:
+		'axe':
+			if step < 2:
+				_stamp(tip.x-3,tip.y-4,['       ##','  #####vw#',' #vvvIIvw#','#IIIIaIIvw#','#naaIaIIvw#',' ####aIIvw#','  #g##aIw#','  #o# ###'])
+			else:
+				_stamp(tip.x-4,tip.y-3,['   ####','   #vI#','###vvIa#','#ggaIIa#','###vIIaa#',' #vIIIIa#','#vvvvvvvv#','#wwwwwwww#',' ########'])
+				if step == 2: _stamp(tip.x-6,tip.y+5,[' y      O','yO    o   y','     O   yO','  yO'])
+		'pick':
+			if step < 2:
+				_stamp(tip.x-7,tip.y-2,['    #######','  ##vwwgwwv##',' #vIIaagaIIIv#','#Ia####o####aI#','##    #o#    ##'])
+			else:
+				_stamp(tip.x-4,tip.y-6,['   ##','   #v#','   #Iw#','    #Iw#','    #av#','  ###av#',' #gggII#','  ###av#','    #Iw#','   #Iw#','  #Iv#',' #Iv#','#I##','##'])
+				if step == 2: _stamp(tip.x-9,tip.y+1,[' g    w','   vI      g',' I  a','       vI','  vI'])
+		'shovel':
+			if step < 2:
+				_stamp(tip.x-4,tip.y-2,['    #g#',' ####o###','#wwvvIvvw#','#vIIaIaIv#',' #vIaIav#',' #vIIIav#','  #wIIw#','   #ww#','    ##'])
+			else:
+				_stamp(tip.x-2,tip.y-2,['  ######',' #wvvvvI#','#gIIaaIIw#',' #vIIIIw#','  #wwww#','   ####'])
+				_stamp(tip.x,tip.y-(7 if step == 3 else 4),['  BBB',' ByOOB','#OOoooB','BoooooB','  B  o'])
+		'sickle':
+			_stamp(tip.x-2,tip.y-9,['  #####',' #wwvvI##','#w##aaIIv#','    ##aIIw#','      #aIw#','      #aIw#','     #aIw#','   ##IIw#','  #gIv##',' #og##'])
+			if step == 2: _stamp(tip.x-7,tip.y-4,['G        GL','LG   G    L','     LG','  G   L'])
+
+func _rod(step: int, grip: Vector2i):
+	var reach: Vector2i = [Vector2i(9,-18),Vector2i(-2,-20),Vector2i(14,-9),Vector2i(12,-13)][step]
+	var tip := grip+reach
+	var joint := grip+reach/2+Vector2i(1,-2)
+	var bob: Vector2i = [Vector2i(55,24),Vector2i(50,11),Vector2i(61,34),Vector2i(60,43)][step]
+	_stroke(tip,bob,1,'w')
+	_stamp(bob.x-1,bob.y-1,[' # ','#w#','#R#',' r '])
+	_stroke(grip-reach/4,joint,3,'#')
+	_stroke(grip-reach/4,joint,1,'y')
+	_stroke(joint,tip,2,'B')
+	_stroke(joint,tip,1,'g')
+	_stamp(grip.x+1,grip.y+1,[' ###','#vII#','#IgI#',' #a#'])
+	_hand(grip)
+	if step == 3: _stamp(55,44,[' uu   uu','u       u','  uuuu'])
+
+func _cast_net(step: int, grip: Vector2i):
+	# The weighted hem spreads out as the tether uncoils.
+	var knot := grip+Vector2i([3,5,8,9][step],[0,-4,0,5][step])
+	var radius: int = [3,4,7,8][step]
+	var depth: int = [9,8,10,6][step]
+	_stroke(grip,knot,2,'B')
+	_stroke(grip,knot,1,'g')
+	for i in range(-2,3):
+		var bead := knot+Vector2i(i*radius/2,depth-absi(i))
+		_stroke(knot,bead,1,'w')
+		_stamp(bead.x-1,bead.y,['#I#',' a'])
+	for i in range(1,4):
+		var span := radius*i/4
+		var center := knot+Vector2i(0,depth*i/4)
+		_stroke(center-Vector2i(span,1),center,1,'t')
+		_stroke(center,center+Vector2i(span,-1),1,'T')
+	_hand(grip)
+
+func _shears(step: int, grip: Vector2i):
+	var hinge := grip+Vector2i(6,0)
+	var gap: int = [2,5,0,3][step]
+	for side in [-1,1]:
+		var end := hinge+Vector2i(9,side*gap)
+		var loop := grip+Vector2i(1,-side*(1+gap/2))
+		_stroke(loop,hinge,3,'#')
+		_stroke(loop,hinge,1,'R')
+		_stamp(loop.x-2,loop.y-2,[' ###','#RRR#','#R R#','#rrr#',' ###'])
+		_stroke(hinge,end,3,'#')
+		_stroke(hinge,end,1,'w')
+	_stamp(hinge.x-1,hinge.y-1,[' Ia','IgI',' a'])
+	_hand(grip)
+	if step == 2: _stamp(55,35,[' ww','wvwv  ww',' vv  wvww','      vv','  ww'])
+
+func _bucket(action: String, step: int, grip: Vector2i):
+	if action == 'pour' and step in [1,2]:
+		# Tip the mouth past horizontal, then let the stream break into drops.
+		var lip := grip+Vector2i(9,5 if step == 1 else 8)
+		_stroke(grip,lip,3,'#')
+		_stroke(grip,lip,1,'I')
+		if step == 1:
+			_stamp(lip.x-10,lip.y-7,['  #######',' #vwwvvvI##','#vIIIIIaIv#','#wIvIIIaI#','#vIIvIaIw#',' #vIIvaI#','  #vIIvw#','   #vIw#','    #w#','     #'])
+			_stamp(lip.x-4,lip.y-1,['   uuu','  uTTuu',' uT  uwu','      uu','       w','        u','        w'])
+		else:
+			_stamp(lip.x-10,lip.y-10,['     ####','   ##vwwv#','  #vvIIaIv#',' #vIIvIIaIv#','#vIIvIIaIv#','#wIvIIaIv#',' #vIIaIv#','  #vaIv#','   #Iw#','    ##'])
+			_stamp(lip.x-5,lip.y-5,['    uuw','   uTuuu','  uTuw uu',' uTTuu  wu','  wuu   uu','   uu    w','   wu    u','    u    u','    w     w','  u u   u u','   w u   u',' uu   uuw u','    uu    uu','  u   uuu'])
+		_hand(grip)
+		return
+	var rim := grip+Vector2i([3,1,0,-2][step],4)
+	for side in [-1,1]:
+		var end := rim+Vector2i(6*side,3)
+		_stroke(grip,end,2,'#')
+		_stroke(grip,end,1,'I')
+	_stamp(rim.x-6,rim.y,['  #########',' #wwvvvvvvv#','#vBBBBBBBBBI#','#wwvvvvvvvvI#','#vIIvIIIIaaI#',' #IwIvIIIaa#',' #IwIvIIIaa#',' #IvIIIIaaa#','  #vvvvvII#','   #######'])
+	if (action == 'bucket' and step >= 2) or (action == 'pour' and step == 0):
+		_stamp_row(rim.x-4,rim.y+2,'uuwuuTTtt')
+		_stamp(rim.x+7,rim.y+1,[' u','  u','  w'])
+	elif action == 'pour':
+		_stamp(grip.x+8,grip.y+7,[' u',' w   u','     w','   u','   w',' u    u',' w    w','   uu'])
+	_hand(grip)
+
+func _bug_net(step: int, grip: Vector2i):
+	var hoop := _shaft('bug_net',step,grip)
+	var trail := -1 if step < 3 else 1
+	for i in 6:
+		var x := hoop.x+trail*i
+		_stamp_row(x-4+i/2,hoop.y+i,'v w v w v'.left(9-i))
+	_stamp(hoop.x-6,hoop.y-6,['    #####','  ##ggggg##',' #g#     #g#','#g#       #g#','#g#       #g#','#g#       #g#','#g#       #g#',' #g#     #g#','  ##ggggg##','    #####'])
 
 func _swing(action: String, step: int, grip: Vector2i):
 	var hoe := action == 'hoe'

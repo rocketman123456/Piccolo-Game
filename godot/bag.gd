@@ -7,6 +7,10 @@ enum { HOE, CAN, RADISH_SEED, CARROT_SEED, AXE, PICK, HAMMER, BASKET, WOOD, STON
 	POTATO, CABBAGE, STRAWBERRY, TOMATO, CUCUMBER, PUMPKIN, EGG, MILK, FERTILIZER, MEAL, PICKLES, FEED, COAT, HONEY, DRIED,
 	PLANK, BLOCK, WOOD_PANEL, STONE_PANEL, SOUP, OMELET, STEW, OFFERING }
 const Catalog = preload('res://data/inventory/index.gd')
+const Transaction = preload('res://core/simulation/transaction.gd')
+# Transaction keys only; never stored in stacks or saves.
+const MONEY = -2
+const WEAR = -3
 static var NAMES = Catalog.names
 static var TOOLS = Catalog.tools
 const BUILD_TOOLS = [HAMMER,AXE,PICK,BASKET]
@@ -66,11 +70,13 @@ class Chest:
 			if is_same(active,s): has_active = true
 		if not has_active: active = null
 
+	func index_of(stack) -> int:
+		for i in stacks.size():
+			if is_same(stacks[i],stack): return i
+		return -1
+
 	func find_slot(id: int) -> int:
-		if active and active.id == id:
-			for i in stacks.size():
-				if is_same(stacks[i],active): return i
-		return slots.find(id)
+		return index_of(active) if active and active.id == id else slots.find(id)
 
 	func accepts(id: int) -> bool:
 		if id < 0 or id >= Catalog.names.size() or (id >= BOARD and id <= LANTERN): return false
@@ -98,6 +104,10 @@ class Chest:
 
 	func add(id: int,n: int,q = 0,slot = -1,durability = USES) -> bool:
 		if n <= 0 or q < 0 or q >= QUALITY.size() or room(id,q,slot) < n: return false
+		credit(id,n,q,slot,durability)
+		return true
+
+	func credit(id: int,n: int,q = 0,slot = -1,durability = USES):
 		var cap = limit(id)
 		if cap > 1:
 			for i in stacks.size():
@@ -114,24 +124,36 @@ class Chest:
 			stacks[i] = {'id':id,'count':moved,'quality':q,'durability':durability if id in Catalog.tools else 0,'locked':false}
 			n -= moved
 		reindex()
-		return true
 
 	func remove(id: int,n: int,minimum = 0) -> int:
-		if n <= 0 or available(id,minimum) < n: return -1
-		var result = consume(id,n,true,minimum)
+		if n <= 0: return -1
+		var quality := consume(id,1,false,minimum).x
+		if quality < 0: return -1
+		if not Transaction.exchange({id:n},{},available.bind(minimum),debit.bind(minimum),credit): return -1
+		return quality
+
+	func debit(id: int,n: int,minimum = 0):
+		_consume(id,n,true,minimum)
 		reindex()
-		return result.x
 
 	# Planting needs the first quality; a refund preview needs the number of
 	# slots freed by exactly the same active-first, then low-quality order.
 	func consume(id: int,n: int,apply: bool,minimum = 0) -> Vector2i:
+		var result := _consume(id,n,apply,minimum)
+		return Vector2i(result.x,result.y)
+
+	# z is the change in spare room in surviving ordinary stacks, excluding
+	# freed slots. A recipe may return the same item it consumed.
+	func _consume(id: int,n: int,apply: bool,minimum = 0) -> Vector3i:
 		var quality = -1
 		var freed = 0
+		var space := 0
 		# Premium orders consume the lowest qualifying grade, even if a better stack is held.
 		var held_first = not minimum and active and active.id == id and not active.locked
 		if held_first:
 			quality = active.quality
 			if n >= active.count: freed += 1
+			if not apply and not quality: space += n if n < active.count else active.count-limit(id)
 			n -= deduct(find_slot(id),n) if apply else mini(n,active.count)
 		for q in range(minimum,QUALITY.size()):
 			if not n: break
@@ -140,9 +162,10 @@ class Chest:
 				if not s or s.id != id or s.locked or s.quality != q or (held_first and is_same(s,active)): continue
 				if quality < 0: quality = s.quality
 				if n >= s.count: freed += 1
+				if not apply and not q: space += n if n < s.count else s.count-limit(id)
 				n -= deduct(i,n) if apply else mini(n,s.count)
-				if not n: return Vector2i(quality,freed)
-		return Vector2i(quality,freed)
+				if not n: return Vector3i(quality,freed,space)
+		return Vector3i(quality,freed,space)
 
 	func deduct(i: int,n: int) -> int:
 		if stacks[i].locked: return 0
@@ -281,7 +304,8 @@ func expand() -> bool:
 	return true
 
 func give(id: int,n: int,quality = 0) -> bool:
-	if not carried.add(id,n,quality): return false
+	if n <= 0 or quality < 0 or quality >= QUALITY.size() or carried.room(id,quality) < n: return false
+	if not Transaction.exchange({},{id:n},carried.available,carried.debit,carried.credit.bind(quality)): return false
 	sync()
 	return true
 
@@ -291,17 +315,20 @@ func take_one(id: int) -> int:
 	return quality
 
 func take(id: int,n: int) -> bool:
-	if carried.remove(id,n) < 0: return false
-	sync()
-	return true
+	return n > 0 and trade({id:n},{})
 
 func wear(id: int,n = 1) -> bool:
-	if id not in TOOLS or n < 0 or items[id] < n: return false
+	if id not in TOOLS or carried.find_slot(id) < 0: return false
+	return Transaction.exchange({id:n},{},_durability,_wear,carried.credit)
+
+func _durability(id: int) -> int:
 	var i = carried.find_slot(id)
-	if i < 0: return false
-	carried.stacks[i].durability -= n
-	items[id] -= n
-	return true
+	return carried.stacks[i].durability if i >= 0 else 0
+
+func _wear(id: int,n: int):
+	var stack = carried.stacks[carried.find_slot(id)]
+	stack.durability -= n
+	items[id] = stack.durability
 
 func worn_tools() -> Array:
 	var worn = []
@@ -320,17 +347,51 @@ func repair(id: int,slot = -1) -> String:
 	sync()
 	return NAMES[id]+'已修好'
 
-func trade(costs: Dictionary,outputs: Dictionary) -> bool:
-	for id in costs:
-		if costs[id] < 0 or carried.available(id) < costs[id]: return false
-	var before = carried.snapshot()
-	for id in costs:
-		if costs[id]: carried.remove(id,costs[id])
-	for id in outputs:
-		if outputs[id] and not carried.add(id,outputs[id]):
-			carried.restore(before)
-			return false
-	sync()
+func _item_ids(amounts: Dictionary) -> bool:
+	for id in amounts:
+		if not id is int or id < 0 or id >= NAMES.size(): return false
+	return true
+
+func trade(costs: Dictionary,outputs: Dictionary,extra: Chest = null) -> bool:
+	return _item_ids(costs) and _item_ids(outputs) and _exchange(costs,outputs,extra)
+
+func purchase(price: int,label: String,outputs := {},materials := {}) -> bool:
+	if not _item_ids(materials) or not _item_ids(outputs): return false
+	var costs := {MONEY:price}
+	costs.merge(materials)
+	return _exchange(costs,outputs,storage if materials else null,label)
+
+func deliver(id: int,n: int,reward: int,label: String,minimum := 0) -> bool:
+	if id < 0 or id >= NAMES.size() or n <= 0: return false
+	return _exchange({id:n},{MONEY:reward},null,label,minimum)
+
+func _count(id: int,extra: Chest,minimum: int,tool: int) -> int:
+	if id == MONEY: return coins
+	if id == WEAR: return _durability(tool)
+	var amount: int = carried.available(id,minimum)
+	if extra and (extra != storage or Chest.category(id) == 3): amount += extra.available(id,minimum)
+	return amount
+
+func _debit(id: int,n: int,extra: Chest,label: String,minimum: int,tool: int):
+	if id == MONEY: earn(-n,label)
+	elif id == WEAR: _wear(tool,n)
+	else:
+		var local := mini(n,carried.available(id,minimum)) if extra else n
+		if local: carried.debit(id,local,minimum)
+		if local < n: extra.debit(id,n-local,minimum)
+
+func _credit(id: int,n: int,label: String,refund: bool):
+	if id == MONEY:
+		earn(n,label)
+		return
+	var local := mini(n,carried.room(id,0)) if refund else n
+	if local: carried.credit(id,local)
+	if local < n: storage.credit(id,n-local)
+
+func _exchange(costs: Dictionary,outputs: Dictionary,extra: Chest = null,label := '',minimum := 0,tool := -1,refund := false) -> bool:
+	if outputs.size() > int(outputs.has(MONEY)) and not _fits(costs,outputs,refund): return false
+	if not Transaction.exchange(costs,outputs,_count.bind(extra,minimum,tool),_debit.bind(extra,label,minimum,tool),_credit.bind(label,refund)): return false
+	if not costs.has(MONEY) or costs.size() > 1 or outputs: sync()
 	return true
 
 func available_stock() -> Vector3i:
@@ -361,57 +422,56 @@ func restore_stock(data: Dictionary):
 func available_panel(i: int) -> int:
 	return carried.available(PANELS[i])+storage.available(PANELS[i])
 
-func can_change_stock(delta: Vector3i,panels := Vector2i.ZERO) -> bool:
-	return _stock_fits(delta,panels,[carried,storage])
-
-# Pay first, then fill matching stacks before using whole slots. A refund
-# cannot match a material paid in the same net change.
-func _stock_fits(raw: Vector3i,panels: Vector2i,boxes: Array) -> bool:
-	var delta = [raw.x,raw.y,raw.z,panels.x,panels.y]
-	for box in boxes:
-		var free = box.stacks.count(null)
-		for i in MATERIALS.size():
-			if delta[i] >= 0: continue
-			var id = MATERIALS[i]
-			var n = mini(-delta[i],box.available(id))
-			if n:
-				free += box.consume(id,n,false).y
-				delta[i] += n
-		for i in MATERIALS.size():
-			if delta[i] <= 0: continue
-			var id = MATERIALS[i]
-			var cap = Chest.limit(id)
+# Preview the same active-first debits as the commit. Each empty slot can
+# only be claimed once, including slots freed by spending the inputs.
+func _fits(costs: Dictionary,outputs: Dictionary,refund: bool) -> bool:
+	if not Transaction.valid(costs) or not Transaction.valid(outputs): return false
+	var remaining = outputs.duplicate() if refund else outputs
+	for box in ([carried,storage] if refund else [carried]):
+		var free: int = box.stacks.count(null)
+		var changes := {}
+		for id in costs:
+			if id == MONEY or id == WEAR or not costs[id]: continue
+			var n: int = costs[id]
+			if box == storage: n -= mini(n,carried.available(id))
+			if not n: continue
+			var preview: Vector3i = box._consume(id,n,false)
+			free += preview.y
+			if id in outputs: changes[id] = preview.z
+		var fits := true
+		for id in remaining:
+			if id == MONEY or not remaining[id]: continue
+			if not box.accepts(id): return false
+			var cap := Chest.limit(id)
+			var needed: int = remaining[id]-changes.get(id,0)
 			for s in box.stacks:
-				if s and s.id == id and not s.locked and not s.quality:
-					delta[i] -= mini(delta[i],cap-s.count)
-					if not delta[i]: break
-			var n = mini(delta[i],free*cap)
-			free -= (n+cap-1)/cap
-			delta[i] -= n
-		if delta.count(0) == MATERIALS.size(): return true
+				if s and s.id == id and not s.quality and not s.locked: needed -= cap-s.count
+			needed = maxi(0,needed)
+			var used := mini(free,(needed+cap-1)/cap)
+			free -= used
+			var left := maxi(0,needed-used*cap)
+			if refund: remaining[id] = left
+			if left: fits = false
+		if fits: return true
 	return false
 
-func change_stock(delta: Vector3i,panels := Vector2i.ZERO) -> bool:
-	return _apply_stock(delta,true,panels)
+func can_change_stock(delta: Vector3i,panels := Vector2i.ZERO) -> bool:
+	return _apply_stock(delta,true,panels,-1,true)
 
-func _apply_stock(delta: Vector3i,include_storage: bool,panels := Vector2i.ZERO) -> bool:
-	var boxes = [carried,storage] if include_storage else [carried]
-	if not _stock_fits(delta,panels,boxes): return false
-	for refund in [false,true]:
-		for i in MATERIALS.size():
-			var id = MATERIALS[i]
-			var amount = delta[i] if i < 3 else panels[i-3]
-			if amount == 0 or (amount > 0) != refund: continue
-			var left = absi(amount)
-			for box in boxes:
-				var n = mini(left,box.room(id,0) if refund else box.available(id))
-				if n:
-					if refund: box.add(id,n)
-					else: box.remove(id,n)
-					left -= n
-				if not left: break
-	sync()
-	return true
+func change_stock(delta: Vector3i,panels := Vector2i.ZERO,tool := -1) -> bool:
+	return _apply_stock(delta,true,panels,tool)
+
+func _apply_stock(delta: Vector3i,include_storage: bool,panels := Vector2i.ZERO,tool := -1,preview := false) -> bool:
+	var costs := {}
+	var outputs := {}
+	for i in MATERIALS.size():
+		var amount = delta[i] if i < 3 else panels[i-3]
+		if amount < 0: costs[MATERIALS[i]] = -amount
+		elif amount > 0: outputs[MATERIALS[i]] = amount
+	if tool >= 0: costs[WEAR] = 1
+	var extra: Chest = storage if include_storage else null
+	if preview: return Transaction.can_pay(costs,_count.bind(extra,0,tool)) and _fits(costs,outputs,include_storage)
+	return _exchange(costs,outputs,extra,'',0,tool,include_storage)
 
 func move_items(chest: Chest,id: int,withdraw: bool,quantity: int,slot = -1,source_slot = -1) -> String:
 	if building: return '施工期间不能转移物品'
@@ -426,8 +486,10 @@ func move_items(chest: Chest,id: int,withdraw: bool,quantity: int,slot = -1,sour
 	if not dest.accepts(id): return dest.title+'不能存放'+NAMES[id]
 	var n = s.count if quantity == -1 else mini(quantity,s.count)
 	if n <= 0: return '请选择转移数量'
-	if not dest.add(id,n,s.quality,slot,s.durability): return '目标格不能容纳这组物品' if slot >= 0 else dest.title+'空间不足，请拆分或整理'
-	source.deduct(source_slot,n)
+	if dest.room(id,s.quality,slot) < n: return '目标格不能容纳这组物品' if slot >= 0 else dest.title+'空间不足，请拆分或整理'
+	var available = func(_id): return s.count
+	var debit = func(_id,amount): source.deduct(source_slot,amount)
+	if not Transaction.exchange({id:n},{id:n},available,debit,dest.credit.bind(s.quality,slot,s.durability)): return '没有可转移的物品'
 	source.reindex()
 	sync()
 	return ('取回' if withdraw else '放入')+NAMES[id]+' × '+str(n)
@@ -464,11 +526,10 @@ func sale_total() -> int:
 func sell() -> String:
 	var income = sale_total()
 	if not income: return '卖货箱里没有可售的未锁定物品'
-	for i in shipping.stacks.size():
-		var s = shipping.stacks[i]
-		if s and not s.locked and s.id in PRICES: shipping.stacks[i] = null
-	shipping.reindex()
-	earn(income,'卖货箱')
+	var costs := {}
+	for s in shipping.stacks:
+		if s and not s.locked and s.id in PRICES: costs[s.id] = costs.get(s.id,0)+s.count
+	if not Transaction.exchange(costs,{MONEY:income},shipping.available,shipping.debit,_credit.bind('卖货箱',false)): return '卖货箱里没有可售的未锁定物品'
 	return '已售出  +¥ %d' % income
 
 func requirement(job: String,resource = -1,candidate = -1) -> String:
@@ -490,8 +551,7 @@ func gather(index: int) -> String:
 	var id = FEED if index == 3 else MATERIALS[index]
 	var base = 1 if index == 3 else YIELD[index]
 	var n = base + ((base + 1) / 2) * tool_level[GATHER_TOOLS[index]]
-	if not give(id,n): return '背包空间不足，请先整理'
-	wear(selected)
+	if not _exchange({WEAR:1},{id:n},null,'',0,selected): return '背包空间不足，请先整理'
 	return NAMES[id]+' +'+str(n)
 
 func snapshot() -> Dictionary:

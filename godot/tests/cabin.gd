@@ -126,6 +126,34 @@ func wall_support():
 	assert(build(c,c.BOARD,0,0) == '')
 	assert(build(c,c.WALL,0,0) == '')
 
+func wall_aim():
+	var c = Cabin.new()
+	c.key(KEY_B,OUTSIDE,0)
+	assert(build(c,c.BOARD,0,0) == '')
+	c.bag.equip(c.bag.find_slot(c.bag.WALL))
+	var stock = c.bag.stock
+	for cell in [Vector2i(2,0),Vector2i(3,2),Vector2i(2,3),Vector2i(0,1)]:
+		c.point(cell)
+		assert(c.preview().rect.has_point(cell))
+		assert(c.key(KEY_F,OUTSIDE,0) == '')
+	assert(c.bag.stock == stock-Vector3i(12,4,0))
+	for y in 4:
+		for x in 4:
+			var wall = c.index.find_kind(Vector2i(x,y),0,c.WALL)
+			assert((wall != null) == (x in [0,3] or y in [0,3]))
+	c.key(KEY_Z,OUTSIDE,0)
+	c.point(Vector2i.ZERO)
+	c.key(KEY_DOWN,OUTSIDE,0)
+	assert(c.preview().rect == Rect2i(0,1,1,2) and c.key(KEY_F,OUTSIDE,0) == '')
+	c.sizes[c.BOARD] = Vector2i(3,2)
+	assert(build(c,c.BOARD,4,0) == '')
+	c.bag.equip(c.bag.find_slot(c.bag.WALL))
+	c.point(Vector2i(5,0))
+	assert(c.preview().rect == Rect2i(4,0,3,1) and c.key(KEY_F,OUTSIDE,0) == '')
+	c.point(Vector2i(6,0))
+	assert(c.preview().rect == Rect2i(6,1,1,1) and c.key(KEY_F,OUTSIDE,0) == '')
+	assert(c.sizes[c.WALL] == Vector2i(4,1))
+
 func walls_and_doors():
 	var c = Cabin.new()
 	c.key(KEY_B,OUTSIDE,0)
@@ -593,6 +621,7 @@ func run():
 	finishes()
 	inventory()
 	wall_support()
+	wall_aim()
 	walls_and_doors()
 	resize_and_furnish()
 	stairs()

@@ -23,7 +23,7 @@ var glazing = ShaderMaterial.new()
 var road: ShaderMaterial
 var active
 var layers = {}
-var wires = Art.new()
+var wires: Node3D
 var current_flight
 var ground = .07
 
@@ -60,7 +60,7 @@ func reflect_street(camera: Camera3D,wet: bool):
 	eye.y = 2*.025-eye.y
 	lens.position = eye
 
-func _init(scene):
+func _init(scene,bounds: Rect2):
 	world = scene
 	mirror.size = Vector2i(512,288)
 	mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -77,8 +77,12 @@ func _init(scene):
 	reflected.fog_sky_affect = 0.0
 	lens.environment = reflected
 	mirror.add_child(lens)
+	road = world._surface().duplicate()
+	road.set_shader_parameter('mirror_image',mirror.get_texture())
+	road.set_shader_parameter('road_surface',true)
 	glazing.shader = preload('res://shop_windows.gdshader')
 	for lot in Plan.lots():
+		if not bounds.has_point(lot.center): continue
 		var home = Blueprint.new()
 		home.address = lot
 		home.shop(lot.id,lot.center-lot.footprint*.5,glazing)
@@ -164,10 +168,12 @@ func stall_at(p: Vector2) -> Dictionary:
 		return home.address.stall
 	return {}
 
+static func storefront_blocked(p: Vector2) -> bool:
+	return Rect2(8.63,-3.5,1.24,.84).has_point(p) or Rect2(5.1,-3.5,1.3,.74).has_point(p)
+
 func blocked(p: Vector2,probe) -> bool:
 	var home = at(p)
-	if not home:
-		return Rect2(8.63,-3.5,1.24,.84).has_point(p) or Rect2(5.1,-3.5,1.3,.74).has_point(p)
+	if not home: return storefront_blocked(p)
 	var q = home.local_point(p)
 	if not probe: return home.blocked(q)
 	if probe.index != home.index:
@@ -194,25 +200,11 @@ func update(p: Vector2) -> bool:
 	ground = home.ground if home else .07
 	if home and q.y >= home.lot_bounds.end.y-.375: home = null
 	var flight = home.ramp if home else null
-	var cell = Vector2i((p/CELL).floor())
-	if cell != neighborhood:
-		neighborhood = cell
-		var center = (Vector2(cell)+Vector2.ONE*.5)*CELL
-		for old in nearby:
-			for art in layers[old].values(): art.hide()
-		nearby.clear()
-		# Hysteresis keeps adjacent blocks resident when crossing a cell boundary.
-		for lot in layers.keys():
-			if lot.address.center.distance_squared_to(center) > 56*56: _unload(lot)
-		for lot in homes:
-			if lot.address.center.distance_squared_to(center) > 40*40: continue
-			if not layers.has(lot): _build(lot)
-			nearby.append(lot)
-	elif home == active and flight == current_flight and not (home and changed): return false
+	if not _stream(p) and home == active and flight == current_flight and not (home and changed): return false
 	if home and not layers[home].has(0): _build(home,true)
 	current_flight = flight
 	active = home
-	wires.visible = not active
+	if wires: wires.visible = not active
 	for lot in nearby:
 		var batches = layers[lot]
 		for level in batches:
@@ -221,4 +213,21 @@ func update(p: Vector2) -> bool:
 			elif lot != active or level == -1: batches[level].hide()
 			elif level <= -2: batches[level].visible = -2-level <= active.storey
 			else: batches[level].visible = level <= active.visible_level
+	return true
+
+func _stream(p: Vector2) -> bool:
+	var cell = Vector2i((p/CELL).floor())
+	if cell == neighborhood: return false
+	neighborhood = cell
+	var center = (Vector2(cell)+Vector2.ONE*.5)*CELL
+	for old in nearby:
+		for art in layers[old].values(): art.hide()
+	nearby.clear()
+	# Hysteresis keeps adjacent blocks resident when crossing a cell boundary.
+	for lot in layers.keys():
+		if lot.address.center.distance_squared_to(center) > 56*56: _unload(lot)
+	for lot in homes:
+		if lot.address.center.distance_squared_to(center) > 40*40: continue
+		if not layers.has(lot): _build(lot)
+		nearby.append(lot)
 	return true

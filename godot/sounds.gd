@@ -19,6 +19,8 @@ var voices: Array[AudioStreamPlayer] = []
 var variation := RandomNumberGenerator.new()
 var next_action := 0
 var play_count := 0
+var ambience := AudioStreamPlayer.new()
+var rumble := AudioStreamPlayer.new()
 
 func _ready():
 	# Render once at scene load, never on the first footfall or click.
@@ -31,6 +33,33 @@ func _ready():
 		var voice := AudioStreamPlayer.new()
 		add_child(voice)
 		voices.append(voice)
+	add_child(ambience)
+	add_child(rumble)
+
+# Continuous, independent of the action and footstep pools. Reuse the same
+# loop when the clock changes or the player travels to a different map.
+const WEATHER_DB = {'小雨':-23.0,'雨':-18.0,'大雨':-14.0,'雷雨':-13.0,'雪':-25.0,'大雪':-17.0}
+
+func set_weather(weather: String):
+	if weather != '雷雨': rumble.stop()
+	if not WEATHER_DB.has(weather):
+		ambience.stop()
+		ambience.stream = null
+		return
+	var cue := 'wind' if weather in ['雪','大雪'] else 'rain'
+	if not bank.has(cue): bank[cue] = Sample.new().render(cue,0.0)
+	ambience.volume_db = WEATHER_DB[weather]
+	ambience.pitch_scale = 0.84 if weather in ['小雨','雪'] else 1.0
+	if ambience.stream == bank[cue]: return
+	ambience.stream = bank[cue]
+	if DisplayServer.get_name() != 'headless': ambience.play()
+
+func play_thunder():
+	if DisplayServer.get_name() == 'headless': return
+	if not bank.has('thunder'): bank['thunder'] = Sample.new().render('thunder',-9.0)
+	rumble.stream = bank['thunder']
+	rumble.pitch_scale = variation.randf_range(.84,1.04)
+	rumble.play()
 
 func play(cue: String, db := 0.0, pitch := 1.0):
 	var step := STEPS.has(cue)
@@ -118,9 +147,39 @@ class Sample:
 		tone(at, 180, hz * 2.36, gain * 0.32)
 		tone(at, 108, hz * 3.71, gain * 0.14)
 
+	func weather_loop(wind: bool):
+		var n := RATE * 4
+		mix.resize(n)
+		var fast := 0.0
+		var slow := 0.0
+		var cutoff := 0.08 if wind else 0.79
+		for i in n:
+			var white := rng.randf_range(-1.0,1.0)
+			fast += cutoff*(white-fast)
+			slow += 0.024*(white-slow)
+			mix[i] = fast-slow
+		if wind:
+			# Smooth gusts at integer multiples of the loop period.
+			for i in n:
+				var phase := TAU*i/n
+				mix[i] *= 0.64+0.24*sin(phase)+0.12*sin(phase*3.0)
+		else:
+			for i in 260:
+				noise(rng.randf_range(0,3950),rng.randf_range(12,48),450,5100,rng.randf_range(0.6,2.2),0.7)
+		# Bring the two ends to the same zero crossing without an audible gap.
+		for i in 48:
+			mix[i] *= i/48.0
+			mix[n-1-i] *= i/48.0
+
 	func render(cue: String, db: float) -> AudioStreamWAV:
 		rng.seed = cue.hash()
 		match cue:
+			'rain','wind': weather_loop(cue == 'wind')
+			'thunder':
+				noise(0,460,80,1800,.58,6)
+				noise(18,1800,35,260,3.6,49)
+				noise(190,2400,22,145,4.5,140)
+				noise(730,2550,28,185,3.1,190)
 			"grass":
 				noise(0, 172, 650, 4600, 0.92, 16)
 				grains(9, 95, 21, 6100, 0.34)
@@ -270,4 +329,7 @@ class Sample:
 		stream.format = AudioStreamWAV.FORMAT_16_BITS
 		stream.mix_rate = RATE
 		stream.data = pcm
+		if cue in ['rain','wind']:
+			stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			stream.loop_end = mix.size()
 		return stream

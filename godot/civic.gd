@@ -234,7 +234,7 @@ static func _back(a,title,level,trim):
 			a.box(x,1.08,.159,4.15,1.17,.064,'774731')
 			a.box(x,1.08,.2,4.04,1.08,.03,'2c544b')
 			a.box(x,.531,.234,4.16,.045,.14,'b77549')
-			Estate._letter(a,Windows.frame(a),'一九九六年　四月',x,1.37,.228,.156)
+			Estate._letter(a,Windows.frame(a),'春季公告　四月',x,1.37,.228,.156)
 			for i in 4: a.box(x-.43*i,.57,.26,.16,.033,.032,'f9e8bc')
 	if title == STATION:
 		_sign(a,'售票处',-4.65,1.36,2.51,2.45,.36,trim)

@@ -1,0 +1,141 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://data/buildings/town_farm.gd" id="1"]
+[ext_resource type="Script" path="res://data/buildings/farm_plan.gd" id="2"]
+
+[sub_resource type="Resource" id="extension"]
+script = ExtResource("2")
+id = "extension"
+label = "开垦北田"
+cost = Vector3i(14,10,0)
+description = "北侧新增六格"
+
+[sub_resource type="Resource" id="trellis"]
+script = ExtResource("2")
+id = "trellis"
+label = "攀藤支架"
+cost = Vector3i(6,0,0)
+description = "可种黄瓜"
+
+[sub_resource type="Resource" id="well"]
+script = ExtResource("2")
+id = "well"
+label = "水井"
+cost = Vector3i(5,9,0)
+description = "免费补满水壶"
+anchor = Vector2(2.15,-2.24)
+
+[sub_resource type="Resource" id="barrel"]
+script = ExtResource("2")
+id = "barrel"
+label = "蓄水桶"
+cost = Vector3i(7,2,0)
+description = "雨天蓄水，整田浇灌"
+anchor = Vector2(2.95,-2.24)
+
+[sub_resource type="Resource" id="sprinkler"]
+script = ExtResource("2")
+id = "sprinkler"
+label = "田间喷灌"
+cost = Vector3i(12,16,4)
+description = "每日全田自动浇水"
+day = 2
+requires = "well"
+
+[sub_resource type="Resource" id="compost"]
+script = ExtResource("2")
+id = "compost"
+label = "堆肥箱"
+cost = Vector3i(6,2,0)
+description = "残株或蔬菜制肥"
+anchor = Vector2(3.62,-2.24)
+
+[sub_resource type="Resource" id="greenhouse"]
+script = ExtResource("2")
+id = "greenhouse"
+label = "温室"
+cost = Vector3i(30,12,16)
+description = "全年全田适种"
+
+[sub_resource type="Resource" id="scarecrow"]
+script = ExtResource("2")
+id = "scarecrow"
+label = "稻草人"
+cost = Vector3i(4,1,0)
+description = "防鸟啄损伤品质"
+
+[sub_resource type="Resource" id="nursery"]
+script = ExtResource("2")
+id = "nursery"
+label = "育苗箱"
+cost = Vector3i(8,1,2)
+description = "作物培育优质种子"
+anchor = Vector2(5.46,-2.24)
+
+[sub_resource type="Resource" id="shed"]
+script = ExtResource("2")
+id = "shed"
+label = "农具棚"
+cost = Vector3i(16,6,0)
+description = "修理与升级农具"
+anchor = Vector2(6.65,3.18)
+
+[sub_resource type="Resource" id="granary"]
+script = ExtResource("2")
+id = "granary"
+label = "粮仓"
+cost = Vector3i(24,12,0)
+description = "种子、作物及饲料储藏"
+anchor = Vector2(2.55,3.18)
+
+[sub_resource type="Resource" id="rack"]
+script = ExtResource("2")
+id = "rack"
+label = "晒架"
+cost = Vector3i(8,0,0)
+description = "晴天晒制干菜"
+anchor = Vector2(5.73,3.18)
+
+[sub_resource type="Resource" id="hive"]
+script = ExtResource("2")
+id = "hive"
+label = "蜂箱"
+cost = Vector3i(12,3,1)
+description = "每三日产蜜，授粉提升多茬品质"
+anchor = Vector2(1.46,3.18)
+
+[sub_resource type="Resource" id="ferment"]
+script = ExtResource("2")
+id = "ferment"
+label = "发酵缸"
+cost = Vector3i(10,8,2)
+description = "干菜制饲料 / 蜜渍腌菜 / 牧场便当"
+
+[sub_resource type="Resource" id="feeder"]
+script = ExtResource("2")
+id = "feeder"
+label = "自动饲槽"
+cost = Vector3i(14,8,3)
+description = "每天清晨取粮仓饲料喂鸡、牛"
+day = 4
+requires = "granary"
+
+[sub_resource type="Resource" id="recycler"]
+script = ExtResource("2")
+id = "recycler"
+label = "自动堆肥器"
+cost = Vector3i(16,10,4)
+description = "清晨空箱自动投入两份残株"
+day = 7
+requires = "compost"
+
+[sub_resource type="Resource" id="fence"]
+script = ExtResource("2")
+id = "fence"
+label = "农田围栏"
+cost = Vector3i(10,0,0)
+description = "划出南田边界"
+
+[resource]
+script = ExtResource("1")
+entries = Array[ExtResource("2")]([SubResource("extension"), SubResource("trellis"), SubResource("well"), SubResource("barrel"), SubResource("sprinkler"), SubResource("compost"), SubResource("greenhouse"), SubResource("scarecrow"), SubResource("nursery"), SubResource("shed"), SubResource("granary"), SubResource("rack"), SubResource("hive"), SubResource("ferment"), SubResource("feeder"), SubResource("recycler"), SubResource("fence")])

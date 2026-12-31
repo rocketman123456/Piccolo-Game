@@ -12,17 +12,19 @@ func load_preferences():
 	var value = config.get_value('graphics','quality',Level.STANDARD)
 	if value is int and value in Level.values(): level = value
 
-func apply(town):
+func apply_view(viewport: SubViewport,env: Environment,sun: DirectionalLight3D):
 	var low := level == Level.ECONOMY
-	var env: Environment = town.camera.environment
-	town.viewport.scaling_3d_scale = .75 if low else 1.0
-	town.viewport.msaa_3d = [Viewport.MSAA_DISABLED,Viewport.MSAA_4X,Viewport.MSAA_8X][level]
-	town.sun.directional_shadow_max_distance = [28.,48.,64.][level]
+	viewport.scaling_3d_scale = .75 if low else 1.0
+	viewport.msaa_3d = [Viewport.MSAA_DISABLED,Viewport.MSAA_4X,Viewport.MSAA_8X][level]
+	sun.directional_shadow_max_distance = [28.,48.,64.][level]
 	if RenderingServer.get_current_rendering_method() == 'forward_plus':
 		env.ssao_enabled = not low
 		env.glow_enabled = not low
 		env.ssil_enabled = level == Level.HIGH
 		env.ssr_max_steps = 72 if level == Level.HIGH else 36
+
+func apply(town):
+	apply_view(town.viewport,town.camera.environment,town.sun)
 	if town.mystery: town.world.shops.mirror.size = MIRRORS[level]
 	town.climate.invalidate()
 

@@ -68,6 +68,7 @@ func update(town,camera,delta: float,editing: bool):
 	if _house_dirty and not town.mystery:
 		_house.clear()
 		_index(_house,town.house_layer.halos,false)
+		if town.mountain_house_layer: _index(_house,town.mountain_house_layer.halos,false)
 		_house_dirty = false
 	_focal_px = town.VIEW.y*camera.lens
 	_half_width = town.VIEW.x*.5
@@ -79,6 +80,24 @@ func update(town,camera,delta: float,editing: bool):
 	_visit(_landscape,camera)
 	_visit(_house,camera)
 	_apply_fades(blend)
+
+# A single subject, either the player or the current construction footprint.
+func focus_on(world,camera,center: Vector3,radius: float):
+	if _tree_count != world.grove.size():
+		_landscape.clear()
+		_index(_landscape,world.grove,true)
+		_index(_landscape,world.halos,false)
+		_tree_count = world.grove.size()
+	_focal_px = camera.VIEW.y*camera.lens
+	_half_width = camera.VIEW.x*.5
+	_slope = Vector2(camera.VIEW)*.5/_focal_px
+	_padding = Vector2(sqrt(1+_slope.x*_slope.x),sqrt(1+_slope.y*_slope.y))
+	_count = 1
+	_targets[0] = _target(camera,center,radius)
+	_limit = _targets[0].z
+	_visit(_landscape,camera)
+	_apply_fades(1.0)
+	return _targets[0]
 
 func _target(camera: Camera3D,center: Vector3,radius: float) -> Vector4:
 	var pixel := camera.unproject_position(center)
@@ -96,7 +115,7 @@ func _project_targets(town,camera,editing: bool):
 	if editing:
 		var bounds: Rect2 = town.cabin.focus_bounds()
 		var c := bounds.get_center()
-		var center := Vector3(c.x,Cabin.DECK+town.cabin.level*Cabin.RISE,c.y)
+		var center := Vector3(c.x,town.plan_height(town.cabin.cell_at(c)),c.y)
 		_targets[_count] = _target(camera,center,bounds.size.length()*.64)
 		_limit = maxf(_limit,_targets[_count].z)
 		_count += 1

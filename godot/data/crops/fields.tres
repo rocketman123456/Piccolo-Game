@@ -38,6 +38,7 @@ seasons = "春秋"
 repeat = 0
 picks = 1
 color = "d6a469"
+bonus_interval = 3
 
 [sub_resource type="Resource" id="field_crop_3"]
 script = ExtResource("2")

@@ -1,0 +1,738 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://data/buildings/facility_book.gd" id="1"]
+[ext_resource type="Script" path="res://data/buildings/facility.gd" id="2"]
+
+[sub_resource type="Resource" id="facility_0"]
+script = ExtResource("2")
+resource_name = "室内梯"
+id = "室内梯"
+category = "楼梯"
+action = "climb"
+shape = "open"
+ground_only = true
+home = true
+
+[sub_resource type="Resource" id="facility_1"]
+script = ExtResource("2")
+resource_name = "显像管电视"
+id = "显像管电视"
+category = "家具"
+action = "broadcast"
+home = true
+room = "客厅"
+
+[sub_resource type="Resource" id="facility_2"]
+script = ExtResource("2")
+resource_name = "收音机"
+id = "收音机"
+category = "家具"
+action = "broadcast"
+home = true
+
+[sub_resource type="Resource" id="facility_3"]
+script = ExtResource("2")
+resource_name = "桧木浴桶"
+id = "桧木浴桶"
+category = "家具"
+action = "bath"
+room = "浴室"
+home = true
+
+[sub_resource type="Resource" id="facility_4"]
+script = ExtResource("2")
+resource_name = "电风扇"
+id = "电风扇"
+category = "家具"
+action = "rest"
+home = true
+
+[sub_resource type="Resource" id="facility_5"]
+script = ExtResource("2")
+resource_name = "被炉"
+id = "被炉"
+category = "家具"
+action = "rest"
+home = true
+room = "客厅"
+
+[sub_resource type="Resource" id="facility_6"]
+script = ExtResource("2")
+resource_name = "庭石"
+id = "庭石"
+category = "庭院"
+home = true
+
+[sub_resource type="Resource" id="facility_7"]
+script = ExtResource("2")
+resource_name = "长椅"
+id = "长椅"
+category = "庭院"
+action = "rest"
+home = true
+
+[sub_resource type="Resource" id="facility_8"]
+script = ExtResource("2")
+resource_name = "微波炉"
+id = "微波炉"
+category = "家具"
+action = "microwave"
+room = "厨房"
+home = true
+
+[sub_resource type="Resource" id="facility_9"]
+script = ExtResource("2")
+resource_name = "草坪"
+id = "草坪"
+category = "地板"
+layer = "floor"
+
+[sub_resource type="Resource" id="facility_10"]
+script = ExtResource("2")
+resource_name = "木地板"
+id = "木地板"
+category = "地板"
+layer = "floor"
+indoor_floor = true
+
+[sub_resource type="Resource" id="facility_11"]
+script = ExtResource("2")
+resource_name = "榻榻米"
+id = "榻榻米"
+category = "地板"
+layer = "floor"
+indoor_floor = true
+
+[sub_resource type="Resource" id="facility_12"]
+script = ExtResource("2")
+resource_name = "石地板"
+id = "石地板"
+category = "地板"
+layer = "floor"
+indoor_floor = true
+
+[sub_resource type="Resource" id="facility_13"]
+script = ExtResource("2")
+resource_name = "缘侧"
+id = "缘侧"
+category = "地板"
+layer = "floor"
+indoor_floor = true
+
+[sub_resource type="Resource" id="facility_14"]
+script = ExtResource("2")
+resource_name = "木桥"
+id = "木桥"
+category = "地板"
+layer = "floor"
+
+[sub_resource type="Resource" id="facility_15"]
+script = ExtResource("2")
+resource_name = "石板路"
+id = "石板路"
+category = "地板"
+layer = "floor"
+
+[sub_resource type="Resource" id="facility_16"]
+script = ExtResource("2")
+resource_name = "碎石路"
+id = "碎石路"
+category = "地板"
+layer = "floor"
+
+[sub_resource type="Resource" id="facility_17"]
+script = ExtResource("2")
+resource_name = "木楼梯"
+id = "木楼梯"
+category = "楼梯"
+layer = "floor"
+
+[sub_resource type="Resource" id="facility_18"]
+script = ExtResource("2")
+resource_name = "石阶"
+id = "石阶"
+category = "楼梯"
+layer = "floor"
+
+[sub_resource type="Resource" id="facility_19"]
+script = ExtResource("2")
+resource_name = "茅草屋顶"
+id = "茅草屋顶"
+category = "屋顶"
+layer = "roof"
+
+[sub_resource type="Resource" id="facility_20"]
+script = ExtResource("2")
+resource_name = "瓦屋顶"
+id = "瓦屋顶"
+category = "屋顶"
+layer = "roof"
+
+[sub_resource type="Resource" id="facility_21"]
+script = ExtResource("2")
+resource_name = "铜屋顶"
+id = "铜屋顶"
+category = "屋顶"
+layer = "roof"
+
+[sub_resource type="Resource" id="facility_22"]
+script = ExtResource("2")
+resource_name = "木柱"
+id = "木柱"
+category = "墙柱"
+support = true
+shape = "small"
+
+[sub_resource type="Resource" id="facility_23"]
+script = ExtResource("2")
+resource_name = "石柱"
+id = "石柱"
+category = "墙柱"
+support = true
+shape = "small"
+
+[sub_resource type="Resource" id="facility_24"]
+script = ExtResource("2")
+resource_name = "木墙"
+id = "木墙"
+category = "墙柱"
+support = true
+wall = true
+shape = "thin"
+
+[sub_resource type="Resource" id="facility_25"]
+script = ExtResource("2")
+resource_name = "石墙"
+id = "石墙"
+category = "墙柱"
+support = true
+wall = true
+shape = "thin"
+
+[sub_resource type="Resource" id="facility_26"]
+script = ExtResource("2")
+resource_name = "白灰墙"
+id = "白灰墙"
+category = "墙柱"
+support = true
+wall = true
+shape = "thin"
+
+[sub_resource type="Resource" id="facility_27"]
+script = ExtResource("2")
+resource_name = "格子窗"
+id = "格子窗"
+category = "门窗"
+support = true
+wall = true
+shape = "thin"
+
+[sub_resource type="Resource" id="facility_28"]
+script = ExtResource("2")
+resource_name = "障子窗"
+id = "障子窗"
+category = "门窗"
+support = true
+wall = true
+shape = "thin"
+
+[sub_resource type="Resource" id="facility_29"]
+script = ExtResource("2")
+resource_name = "拉门"
+id = "拉门"
+category = "门窗"
+support = true
+wall = true
+shape = "thin"
+action = "door"
+
+[sub_resource type="Resource" id="facility_30"]
+script = ExtResource("2")
+resource_name = "木门"
+id = "木门"
+category = "门窗"
+support = true
+wall = true
+shape = "thin"
+action = "door"
+
+[sub_resource type="Resource" id="facility_31"]
+script = ExtResource("2")
+resource_name = "朱柱"
+id = "朱柱"
+category = "墙柱"
+support = true
+shape = "small"
+
+[sub_resource type="Resource" id="facility_32"]
+script = ExtResource("2")
+resource_name = "火把"
+id = "火把"
+category = "家具"
+shape = "small"
+action = "light"
+
+[sub_resource type="Resource" id="facility_33"]
+script = ExtResource("2")
+resource_name = "行灯"
+id = "行灯"
+category = "家具"
+shape = "small"
+action = "light"
+
+[sub_resource type="Resource" id="facility_34"]
+script = ExtResource("2")
+resource_name = "石灯笼"
+id = "石灯笼"
+category = "庭院"
+shape = "small"
+action = "light"
+
+[sub_resource type="Resource" id="facility_35"]
+script = ExtResource("2")
+resource_name = "提灯"
+id = "提灯"
+category = "家具"
+shape = "small"
+action = "light"
+
+[sub_resource type="Resource" id="facility_36"]
+script = ExtResource("2")
+resource_name = "灵灯"
+id = "灵灯"
+category = "家具"
+shape = "small"
+action = "light"
+
+[sub_resource type="Resource" id="facility_37"]
+script = ExtResource("2")
+resource_name = "双门冰箱"
+id = "双门冰箱"
+category = "家具"
+action = "storage"
+
+[sub_resource type="Resource" id="facility_38"]
+script = ExtResource("2")
+resource_name = "木箱"
+id = "木箱"
+category = "家具"
+action = "storage"
+room = "仓库"
+
+[sub_resource type="Resource" id="facility_39"]
+script = ExtResource("2")
+resource_name = "箪笥"
+id = "箪笥"
+category = "家具"
+action = "storage"
+room = "仓库"
+
+[sub_resource type="Resource" id="facility_40"]
+script = ExtResource("2")
+resource_name = "书架"
+id = "书架"
+category = "家具"
+action = "storage"
+room = "书房"
+
+[sub_resource type="Resource" id="facility_41"]
+script = ExtResource("2")
+resource_name = "栅栏门"
+id = "栅栏门"
+category = "门窗"
+shape = "fence"
+action = "door"
+
+[sub_resource type="Resource" id="facility_42"]
+script = ExtResource("2")
+resource_name = "木栅栏"
+id = "木栅栏"
+category = "庭院"
+shape = "fence"
+
+[sub_resource type="Resource" id="facility_43"]
+script = ExtResource("2")
+resource_name = "竹篱"
+id = "竹篱"
+category = "庭院"
+shape = "fence"
+
+[sub_resource type="Resource" id="facility_44"]
+script = ExtResource("2")
+resource_name = "木栏杆"
+id = "木栏杆"
+category = "庭院"
+shape = "fence"
+
+[sub_resource type="Resource" id="facility_45"]
+script = ExtResource("2")
+resource_name = "朱栏杆"
+id = "朱栏杆"
+category = "庭院"
+shape = "fence"
+
+[sub_resource type="Resource" id="facility_46"]
+script = ExtResource("2")
+resource_name = "矮桌"
+id = "矮桌"
+category = "家具"
+action = "meals"
+room = "客厅"
+
+[sub_resource type="Resource" id="facility_47"]
+script = ExtResource("2")
+resource_name = "木椅"
+id = "木椅"
+category = "家具"
+action = "rest"
+
+[sub_resource type="Resource" id="facility_48"]
+script = ExtResource("2")
+resource_name = "座垫"
+id = "座垫"
+category = "家具"
+action = "rest"
+shape = "open"
+room = "客厅"
+
+[sub_resource type="Resource" id="facility_49"]
+script = ExtResource("2")
+resource_name = "被褥"
+id = "被褥"
+category = "家具"
+action = "sleep"
+shape = "open"
+room = "卧室"
+
+[sub_resource type="Resource" id="facility_50"]
+script = ExtResource("2")
+resource_name = "屏风"
+id = "屏风"
+category = "家具"
+shape = "thin"
+
+[sub_resource type="Resource" id="facility_51"]
+script = ExtResource("2")
+resource_name = "花瓶"
+id = "花瓶"
+category = "家具"
+
+[sub_resource type="Resource" id="facility_52"]
+script = ExtResource("2")
+resource_name = "鸟居"
+id = "鸟居"
+category = "庭院"
+shape = "open"
+
+[sub_resource type="Resource" id="facility_53"]
+script = ExtResource("2")
+resource_name = "注连绳"
+id = "注连绳"
+category = "庭院"
+shape = "open"
+
+[sub_resource type="Resource" id="facility_54"]
+script = ExtResource("2")
+resource_name = "赛钱箱"
+id = "赛钱箱"
+category = "庭院"
+action = "pray"
+
+[sub_resource type="Resource" id="facility_55"]
+script = ExtResource("2")
+resource_name = "神龛"
+id = "神龛"
+category = "庭院"
+action = "pray"
+room = "神龛室"
+
+[sub_resource type="Resource" id="facility_56"]
+script = ExtResource("2")
+resource_name = "手水钵"
+id = "手水钵"
+category = "庭院"
+action = "wash"
+
+[sub_resource type="Resource" id="facility_57"]
+script = ExtResource("2")
+resource_name = "鸡舍"
+id = "鸡舍"
+category = "设施"
+shape = "open"
+action = "animals"
+ground_only = true
+
+[sub_resource type="Resource" id="facility_58"]
+script = ExtResource("2")
+resource_name = "牛棚"
+id = "牛棚"
+category = "设施"
+shape = "open"
+action = "animals"
+ground_only = true
+
+[sub_resource type="Resource" id="facility_59"]
+script = ExtResource("2")
+resource_name = "马厩"
+id = "马厩"
+category = "设施"
+shape = "open"
+action = "animals"
+ground_only = true
+
+[sub_resource type="Resource" id="facility_60"]
+script = ExtResource("2")
+resource_name = "宠物窝"
+id = "宠物窝"
+category = "设施"
+shape = "open"
+action = "animals"
+ground_only = true
+
+[sub_resource type="Resource" id="facility_61"]
+script = ExtResource("2")
+resource_name = "稻草人"
+id = "稻草人"
+category = "设施"
+ground_only = true
+
+[sub_resource type="Resource" id="facility_62"]
+script = ExtResource("2")
+resource_name = "蜂箱"
+id = "蜂箱"
+category = "设施"
+ground_only = true
+action = "animals"
+livestock = true
+
+[sub_resource type="Resource" id="facility_63"]
+script = ExtResource("2")
+resource_name = "饲料槽"
+id = "饲料槽"
+category = "设施"
+ground_only = true
+action = "animals"
+livestock = true
+
+[sub_resource type="Resource" id="facility_64"]
+script = ExtResource("2")
+resource_name = "饮水槽"
+id = "饮水槽"
+category = "设施"
+ground_only = true
+action = "animals"
+livestock = true
+
+[sub_resource type="Resource" id="facility_65"]
+script = ExtResource("2")
+resource_name = "孵化箱"
+id = "孵化箱"
+category = "设施"
+ground_only = true
+action = "animals"
+livestock = true
+
+[sub_resource type="Resource" id="facility_66"]
+script = ExtResource("2")
+resource_name = "鸡窝"
+id = "鸡窝"
+category = "设施"
+ground_only = true
+action = "animals"
+livestock = true
+
+[sub_resource type="Resource" id="facility_67"]
+script = ExtResource("2")
+resource_name = "干草堆"
+id = "干草堆"
+category = "设施"
+ground_only = true
+action = "animals"
+livestock = true
+
+[sub_resource type="Resource" id="facility_68"]
+script = ExtResource("2")
+resource_name = "简易工作台"
+id = "简易工作台"
+category = "设施"
+action = "workshop"
+bench = 1
+
+[sub_resource type="Resource" id="facility_69"]
+script = ExtResource("2")
+resource_name = "木工工作台"
+id = "木工工作台"
+category = "设施"
+action = "workshop"
+bench = 2
+
+[sub_resource type="Resource" id="facility_70"]
+script = ExtResource("2")
+resource_name = "匠人工作台"
+id = "匠人工作台"
+category = "设施"
+action = "workshop"
+bench = 3
+
+[sub_resource type="Resource" id="facility_71"]
+script = ExtResource("2")
+resource_name = "神匠工作台"
+id = "神匠工作台"
+category = "设施"
+action = "workshop"
+bench = 4
+
+[sub_resource type="Resource" id="facility_72"]
+script = ExtResource("2")
+resource_name = "锯木台"
+id = "锯木台"
+category = "设施"
+action = "workshop"
+hydraulic = true
+
+[sub_resource type="Resource" id="facility_73"]
+script = ExtResource("2")
+resource_name = "切石台"
+id = "切石台"
+category = "设施"
+action = "workshop"
+hydraulic = true
+
+[sub_resource type="Resource" id="facility_74"]
+script = ExtResource("2")
+resource_name = "熔炉"
+id = "熔炉"
+category = "设施"
+action = "workshop"
+heat = true
+
+[sub_resource type="Resource" id="facility_75"]
+script = ExtResource("2")
+resource_name = "炭窑"
+id = "炭窑"
+category = "设施"
+action = "workshop"
+heat = true
+
+[sub_resource type="Resource" id="facility_76"]
+script = ExtResource("2")
+resource_name = "陶窑"
+id = "陶窑"
+category = "设施"
+action = "workshop"
+heat = true
+
+[sub_resource type="Resource" id="facility_77"]
+script = ExtResource("2")
+resource_name = "铁砧"
+id = "铁砧"
+category = "设施"
+action = "workshop"
+
+[sub_resource type="Resource" id="facility_78"]
+script = ExtResource("2")
+resource_name = "织布机"
+id = "织布机"
+category = "设施"
+action = "workshop"
+hydraulic = true
+
+[sub_resource type="Resource" id="facility_79"]
+script = ExtResource("2")
+resource_name = "造纸台"
+id = "造纸台"
+category = "设施"
+action = "workshop"
+hydraulic = true
+
+[sub_resource type="Resource" id="facility_80"]
+script = ExtResource("2")
+resource_name = "磨坊"
+id = "磨坊"
+category = "设施"
+action = "workshop"
+hydraulic = true
+cooking = true
+
+[sub_resource type="Resource" id="facility_81"]
+script = ExtResource("2")
+resource_name = "料理台"
+id = "料理台"
+category = "设施"
+action = "workshop"
+cooking = true
+room = "厨房"
+
+[sub_resource type="Resource" id="facility_82"]
+script = ExtResource("2")
+resource_name = "燃气灶"
+id = "燃气灶"
+category = "设施"
+action = "workshop"
+heat = true
+cooking = true
+room = "厨房"
+
+[sub_resource type="Resource" id="facility_83"]
+script = ExtResource("2")
+resource_name = "电饭锅"
+id = "电饭锅"
+category = "设施"
+action = "workshop"
+cooking = true
+room = "厨房"
+
+[sub_resource type="Resource" id="facility_84"]
+script = ExtResource("2")
+resource_name = "烤炉"
+id = "烤炉"
+category = "设施"
+action = "workshop"
+heat = true
+cooking = true
+room = "厨房"
+
+[sub_resource type="Resource" id="facility_85"]
+script = ExtResource("2")
+resource_name = "篝火"
+id = "篝火"
+category = "设施"
+action = "workshop"
+heat = true
+cooking = true
+
+[sub_resource type="Resource" id="facility_86"]
+script = ExtResource("2")
+resource_name = "发酵缸"
+id = "发酵缸"
+category = "设施"
+action = "workshop"
+cooking = true
+
+[sub_resource type="Resource" id="facility_87"]
+script = ExtResource("2")
+resource_name = "晒架"
+id = "晒架"
+category = "设施"
+action = "workshop"
+cooking = true
+
+[sub_resource type="Resource" id="facility_88"]
+script = ExtResource("2")
+resource_name = "神具制作台"
+id = "神具制作台"
+category = "设施"
+action = "workshop"
+
+[sub_resource type="Resource" id="facility_89"]
+script = ExtResource("2")
+resource_name = "御厨房"
+id = "御厨房"
+category = "设施"
+action = "workshop"
+cooking = true
+fixed = true
+
+[resource]
+script = ExtResource("1")
+entries = Array[ExtResource("2")]([SubResource("facility_0"), SubResource("facility_1"), SubResource("facility_2"), SubResource("facility_3"), SubResource("facility_4"), SubResource("facility_5"), SubResource("facility_6"), SubResource("facility_7"), SubResource("facility_8"), SubResource("facility_9"), SubResource("facility_10"), SubResource("facility_11"), SubResource("facility_12"), SubResource("facility_13"), SubResource("facility_14"), SubResource("facility_15"), SubResource("facility_16"), SubResource("facility_17"), SubResource("facility_18"), SubResource("facility_19"), SubResource("facility_20"), SubResource("facility_21"), SubResource("facility_22"), SubResource("facility_23"), SubResource("facility_24"), SubResource("facility_25"), SubResource("facility_26"), SubResource("facility_27"), SubResource("facility_28"), SubResource("facility_29"), SubResource("facility_30"), SubResource("facility_31"), SubResource("facility_32"), SubResource("facility_33"), SubResource("facility_34"), SubResource("facility_35"), SubResource("facility_36"), SubResource("facility_37"), SubResource("facility_38"), SubResource("facility_39"), SubResource("facility_40"), SubResource("facility_41"), SubResource("facility_42"), SubResource("facility_43"), SubResource("facility_44"), SubResource("facility_45"), SubResource("facility_46"), SubResource("facility_47"), SubResource("facility_48"), SubResource("facility_49"), SubResource("facility_50"), SubResource("facility_51"), SubResource("facility_52"), SubResource("facility_53"), SubResource("facility_54"), SubResource("facility_55"), SubResource("facility_56"), SubResource("facility_57"), SubResource("facility_58"), SubResource("facility_59"), SubResource("facility_60"), SubResource("facility_61"), SubResource("facility_62"), SubResource("facility_63"), SubResource("facility_64"), SubResource("facility_65"), SubResource("facility_66"), SubResource("facility_67"), SubResource("facility_68"), SubResource("facility_69"), SubResource("facility_70"), SubResource("facility_71"), SubResource("facility_72"), SubResource("facility_73"), SubResource("facility_74"), SubResource("facility_75"), SubResource("facility_76"), SubResource("facility_77"), SubResource("facility_78"), SubResource("facility_79"), SubResource("facility_80"), SubResource("facility_81"), SubResource("facility_82"), SubResource("facility_83"), SubResource("facility_84"), SubResource("facility_85"), SubResource("facility_86"), SubResource("facility_87"), SubResource("facility_88"), SubResource("facility_89")])

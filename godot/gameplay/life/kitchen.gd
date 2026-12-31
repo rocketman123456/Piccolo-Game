@@ -68,19 +68,14 @@ func _cook(town,recipe: Array,station: Station) -> String:
 	var bag = town.bag
 	var inputs: Dictionary = recipe[0]
 	var outputs: Dictionary = recipe[1]
-	var costs = {}
-	for id in inputs:
-		var n: int = inputs[id]
-		costs[id] = mini(bag.carried.available(id),n)
-		var missing: int = n-costs[id]
-		if stove and missing: missing -= bag.fridge.available(id)
-		if missing > 0:
-			var total: int = bag.items[id]+(bag.fridge.counts[id] if stove else 0)
-			return '缺少未锁定的%s×%d' % [Bag.NAMES[id],missing]+(' · 请先解锁' if total >= n else '')
-	# trade checks capacity after spending the carried share; only then touch the fridge.
-	if not bag.trade(costs,outputs): return '背包没有空间存放成品，食材已保留'
-	for id in inputs:
-		if inputs[id] > costs[id]: bag.fridge.remove(id,inputs[id]-costs[id])
+	if not bag.trade(inputs,outputs,bag.fridge if stove else null):
+		for id in inputs:
+			var missing: int = inputs[id]-bag.carried.available(id)
+			if stove: missing -= bag.fridge.available(id)
+			if missing > 0:
+				var total: int = bag.items[id]+(bag.fridge.counts[id] if stove else 0)
+				return '缺少未锁定的%s×%d' % [Bag.NAMES[id],missing]+(' · 请先解锁' if total >= inputs[id] else '')
+		return '背包没有空间存放成品，食材已保留'
 	town.autosave_due = true
 	return '制成 '+town.life._list(outputs)
 

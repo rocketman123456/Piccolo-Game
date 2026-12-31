@@ -1,0 +1,98 @@
+extends RefCounted
+
+func _materials(w,home,cell,outside):
+	var bag = home.bag
+	var saved = bag.stock_snapshot()
+	assert(bag.change_stock(-bag.available_stock()))
+	w.give('原木')
+	w.give('木地板')
+	w.held = '木地板'
+	home.key(KEY_B,outside,0)
+	var plan = home.Change.new()
+	home.pave_rect(plan,home.BOARD,Rect2i(cell,Vector2i(8,4)))
+	home.validate(plan,outside)
+	assert('木地板×1' in home.estimate(plan) and '原木×1' in home.estimate(plan))
+	assert(w.count('原木') == 1 and not w.count('木板'))
+	assert(home.commit(plan) == '',plan.error)
+	assert(not w.count('木地板') and not w.count('原木') and w.count('木板') == 3)
+	assert(bag.available_stock() == Vector3i.ZERO and not w.held)
+	home.key(KEY_Z,outside,0)
+	assert(w.count('木地板') == 1 and w.count('原木') == 1 and not w.count('木板') and w.held == '木地板')
+	home.key(KEY_Y,outside,0)
+	assert(w.count('木板') == 3 and not w.count('木地板'))
+	home.key(KEY_ESCAPE,outside,0)
+	assert(w.count('原木') == 1 and w.held == '木地板' and not home.parts)
+	w.take('原木')
+	assert(home.repair_cost() and w.count('木地板') == 1)
+	var big = home.piece(home.BOARD,cell,0,0,Vector2i(8,4))
+	assert(home.place(big,outside) and w.count('木地板') == 1 and not home.parts)
+	w.take('木地板')
+	w.give('原木')
+	w.give('石材')
+	assert(not home.repair_cost())
+	assert(w.count('木板') == 3 and bag.available_stock() == Vector3i(3,3,0))
+	w.take('木板',3)
+	bag.restore_stock(saved)
+
+func run(w):
+	var saved = w.snapshot()
+	var bag = w.town.bag
+	var supplies = bag.stock_snapshot()
+	var site = Vector3i(-18,int(w.other),7)
+	var start = w.pos(site)-Vector2.ONE*.5
+	var outside = start+Vector2(1,5)
+	var home = w.build.lot(w)
+	var cell = home.cell_at(start)
+	var stock = bag.stock
+	var original = -2.
+	for x in range(-1,3):
+		for z in range(-1,5): w.water.data.levels[site+Vector3i(x,0,z)] = original
+	w.water.data.levels[site] = original+.1
+	_materials(w,home,cell,outside)
+	home.key(KEY_B,outside,0)
+	var floor_plan = home.Change.new()
+	home.pave_rect(floor_plan,home.BOARD,Rect2i(cell,Vector2i(8,16)))
+	w.water.data.tiles[site] = '水田'
+	home.validate(floor_plan,outside)
+	assert(floor_plan.error and bag.stock == stock and not home.footprint.has(site))
+	w.water.data.tiles.erase(site)
+	floor_plan = home.Change.new()
+	home.pave_rect(floor_plan,home.BOARD,Rect2i(cell,Vector2i(8,16)))
+	home.validate(floor_plan,outside)
+	assert(home.commit(floor_plan) == '',floor_plan.error)
+	assert(bag.stock == stock-floor_plan.cost and not w.available(site))
+	assert(w.available(site+Vector3i.RIGHT*2))
+	home.key(KEY_Z,outside,0)
+	assert(w.available(site) and bag.stock == stock)
+	home.key(KEY_Y,outside,0)
+	var h = w.ground(w.pos(site))
+	assert(h<0 and is_equal_approx(h,original+.1+home.DECK))
+	assert(is_equal_approx(w.ground(start+Vector2(1.9,3.9)),h))
+	assert(w.build.ground(w.pos(site),not w.other) == -INF)
+	for i in 2:
+		assert(home.place(home.piece(home.WALL,cell+Vector2i(i*4,15)),outside)=='')
+	var door = home.piece(home.DOOR,cell+Vector2i(0,15))
+	assert(home.place(door,outside)=='')
+	var threshold = door.bounds().get_center()
+	assert(w.blocked(threshold))
+	home.interact(threshold+Vector2.DOWN*.55)
+	assert(not w.blocked(threshold))
+	var stairs = home.piece(home.STAIRS,cell+Vector2i(0,4))
+	assert(home.place(stairs,outside)=='')
+	for i in 2:
+		assert(home.place(home.piece(home.BOARD,cell+Vector2i(i*4,0),0,1),outside)=='')
+	home.key(KEY_B,outside,0)
+	var mid = stairs.bounds().get_center()
+	home.update_view(mid)
+	assert(home.inside and is_equal_approx(home.ground,h+home.RISE*.5))
+	var state = w.snapshot()
+	w.restore(state)
+	home = w.build.lot(w)
+	assert(home.ramp and is_equal_approx(w.ground(mid),h+home.RISE*.5))
+	var landing = mid+Vector2.UP*1.1
+	home.step_to(mid+Vector2.UP*.9)
+	assert(not home.blocked(landing))
+	home.update_view(landing)
+	assert(home.storey == 1 and is_equal_approx(w.camera_height(landing),h+home.RISE))
+	w.restore(saved)
+	bag.restore_stock(supplies)

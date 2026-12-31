@@ -9,6 +9,26 @@ const JADE = '50ad9a'
 const DARK = '734139'
 static var textures = {}
 
+# Visual keys only; saved inventory IDs remain unchanged.
+enum { SHOVEL=100, SICKLE, ROD, MILK_PAIL, WATER_PAIL, SHEARS, NET, BUG_NET, POST, GRADED=128 }
+const SPECIAL = {'建造锤':Bag.HAMMER,'水壶':Bag.CAN,'水桶':WATER_PAIL,'奶桶':MILK_PAIL,'剪毛剪':SHEARS,'渔网':NET,'捕虫网':BUG_NET}
+const HEADS = {'斧':Bag.AXE,'镐':Bag.PICK,'铲':SHOVEL,'锄':Bag.HOE,'镰刀':SICKLE,'钓竿':ROD}
+const METALS = ['c98144','858085','9cbcd4','49ccb1']
+static var tool_ids := SPECIAL.duplicate()
+static var hand_images := {}
+
+static func _static_init():
+	var book = preload('res://data/recipes/tools.tres')
+	for i in book.entries.size():
+		for kind in book.kinds: tool_ids[book.entries[i].prefix+kind] = GRADED+HEADS[kind]*4+i
+
+static func shape(id: int) -> int:
+	return (id-GRADED)/4 if id>=GRADED else id
+
+static func in_hand(id: int) -> Image:
+	if not hand_images.has(id): hand_images[id] = paint(id)
+	return hand_images[id]
+
 static func draw(canvas: Control, p: Vector2, id: int):
 	if not textures.has(id): textures[id] = ImageTexture.create_from_image(paint(id))
 	canvas.draw_texture_rect(textures[id],Rect2(p,Vector2(42,42)),false)
@@ -19,7 +39,10 @@ static func build_icon(mode: int) -> int:
 
 static func paint(id: int) -> Image:
 	var im = Image.create(21,21,false,Image.FORMAT_RGBA8)
-	var pieces = building_parts(~id) if id < 0 else item_parts(id)
+	var pieces = building_parts(~id) if id < 0 else item_parts(shape(id))
+	if id>=GRADED:
+		for part in pieces:
+			if part[4]==STEEL: part[4] = METALS[id%4]
 	for r in pieces: im.fill_rect(Rect2i(r[0]-1,r[1]-1,r[2]+2,r[3]+2),Color('352739'))
 	for r in pieces: im.fill_rect(Rect2i(r[0],r[1],r[2],r[3]),Color(r[4]))
 	return im
@@ -92,6 +115,29 @@ static func item_parts(id: int) -> Array:
 						pieces += [[6+i,2+i*i/15,3,3,STEEL],[6+i,2+i*i/15,2,1,LIGHT]]
 					pieces.append([17,9,1,4,STEEL])
 				Bag.HAMMER: pieces += [[8,2,6,6,WOOD],[11,5,6,6,WOOD],[14,7,5,5,DARK],[8,2,6,2,GOLD],[11,5,6,1,GOLD]]
+		SHOVEL,SICKLE,ROD,BUG_NET:
+			for i in 13: pieces += [[2+i,16-i,3,3,WOOD],[2+i,16-i,1,1,GOLD]]
+			match id:
+				SHOVEL:
+					pieces += [[10,5,7,6,STEEL],[12,3,6,6,STEEL],[15,2,4,4,STEEL],[12,3,6,1,LIGHT],[15,6,1,3,LIGHT],[2,15,5,1,GOLD],[6,16,1,3,GOLD]]
+				SICKLE:
+					pieces += [[10,4,4,4,STEEL],[12,2,5,3,STEEL],[16,3,3,6,STEEL],[14,8,4,3,STEEL],[10,10,6,2,STEEL],[8,10,3,1,LIGHT],[17,4,1,4,LIGHT],[12,11,3,1,LIGHT]]
+				ROD:
+					pieces += [[14,2,4,2,STEEL],[17,4,1,10,LIGHT],[16,12,3,3,'e85e46'],[17,15,1,3,STEEL],[15,17,2,1,STEEL],[14,16,1,2,LIGHT],[6,13,4,4,STEEL],[7,14,2,2,DARK]]
+				BUG_NET:
+					pieces += [[10,4,8,7,'93d7d5'],[12,10,5,3,STEEL],[9,4,2,5,LIGHT],[17,4,2,5,LIGHT],[11,2,6,2,LIGHT],[11,9,6,1,LIGHT],[13,5,1,4,LIGHT],[15,5,1,4,LIGHT]]
+		MILK_PAIL,WATER_PAIL:
+			var rim = LIGHT if id==MILK_PAIL else '5ac5ea'
+			pieces = [[7,3,7,1,STEEL],[5,4,2,7,STEEL],[14,4,2,7,STEEL],[4,8,13,6,STEEL],[5,13,11,5,STEEL],[4,8,13,2,rim],[6,11,2,5,LIGHT],[5,17,11,1,DARK],[10,12,4,3,rim]]
+		SHEARS:
+			for i in 11: pieces += [[5+i,2+i,2,2,STEEL],[14-i,2+i,2,2,LIGHT]]
+			for x in [3,12]: pieces += [[x,12,6,6,'df6046'],[x+2,14,2,2,DARK]]
+			pieces += [[9,7,3,3,GOLD]]
+		NET:
+			for i in 5: pieces += [[2+i*3,5,1,12,JADE],[2,5+i*3,14,1,LIGHT]]
+			for i in 4: pieces += [[2+i*4,3,3,3,GOLD],[2+i*4,17,2,2,STEEL]]
+		POST:
+			pieces = [[7,2,7,16,WOOD],[8,3,2,14,GOLD],[5,16,11,3,STEEL],[6,2,9,3,DARK],[7,2,7,1,GOLD]]
 		Bag.CAN,Bag.BASKET:
 			var can = id == Bag.CAN
 			var base = JADE if can else WOOD

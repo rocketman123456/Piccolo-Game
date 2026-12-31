@@ -1,0 +1,316 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://data/animals/catalog.gd" id="1"]
+[ext_resource type="Script" path="res://data/animals/species.gd" id="2"]
+[ext_resource type="Script" path="res://data/animals/insect.gd" id="3"]
+
+[sub_resource type="Resource" id="hen"]
+script = ExtResource("2")
+id = "鸡"
+food = PackedStringArray("小麦种子", "小麦", "大米", "米糠", "蚯蚓")
+shelter = "鸡舍"
+eats_insects = true
+lays_eggs = true
+gestation = 2
+product = "鸡蛋"
+nest_bonus = true
+manure = 1
+byproduct = "羽毛"
+byproduct_interval = 2
+prey = true
+
+[sub_resource type="Resource" id="duck"]
+script = ExtResource("2")
+id = "鸭"
+food = PackedStringArray("小麦种子", "水稻", "大米", "米糠", "蚯蚓")
+shelter = "鸡舍"
+eats_insects = true
+guard_radius = 3
+lays_eggs = true
+gestation = 2
+product = "鸭蛋"
+nest_bonus = true
+manure = 1
+byproduct = "羽毛"
+byproduct_interval = 2
+swims = true
+wary = true
+
+[sub_resource type="Resource" id="cow"]
+script = ExtResource("2")
+id = "牛"
+food = PackedStringArray("牧草", "小麦")
+shelter = "牛棚"
+grazer = true
+livestock = true
+product = "牛奶"
+tool = "奶桶"
+manure = 1
+
+[sub_resource type="Resource" id="sheep"]
+script = ExtResource("2")
+id = "羊"
+food = PackedStringArray("牧草", "小麦")
+shelter = "牛棚"
+grazer = true
+livestock = true
+product = "羊毛"
+tool = "剪毛剪"
+interval = 3
+manure = 1
+
+[sub_resource type="Resource" id="goat"]
+script = ExtResource("2")
+id = "山羊"
+food = PackedStringArray("牧草", "杂草", "树枝")
+shelter = "牛棚"
+grazer = true
+livestock = true
+product = "羊奶"
+tool = "奶桶"
+manure = 1
+climbs = true
+
+[sub_resource type="Resource" id="pig"]
+script = ExtResource("2")
+id = "猪"
+food = PackedStringArray("胡萝卜", "红薯", "橡果")
+shelter = "牛棚"
+livestock = true
+manure = 2
+byproduct = "香菇"
+byproduct_interval = 2
+condition = "warm"
+
+[sub_resource type="Resource" id="rabbit"]
+script = ExtResource("2")
+id = "兔子"
+spirit_name = "玉兔"
+food = PackedStringArray("胡萝卜", "牧草", "杂草")
+shelter = "鸡舍"
+grazer = true
+gestation = 2
+product = "兔毛"
+tool = "剪毛剪"
+interval = 3
+manure = 1
+raider = true
+prey = true
+threat = true
+
+[sub_resource type="Resource" id="horse"]
+script = ExtResource("2")
+id = "马"
+food = PackedStringArray("苹果", "胡萝卜", "牧草")
+shelter = "马厩"
+grazer = true
+mount = true
+manure = 1
+
+[sub_resource type="Resource" id="dog"]
+script = ExtResource("2")
+id = "狗"
+food = PackedStringArray("生肉", "鱼", "鸡蛋")
+shelter = "宠物窝"
+pet = true
+guard_radius = 7
+byproduct = "松脂"
+alternate = "树枝"
+condition = "following"
+
+[sub_resource type="Resource" id="cat"]
+script = ExtResource("2")
+id = "猫"
+food = PackedStringArray("鱼", "生肉")
+shelter = "宠物窝"
+pet = true
+guard_radius = 4
+birds_only = true
+
+[sub_resource type="Resource" id="deer"]
+script = ExtResource("2")
+id = "鹿"
+spirit_name = "灵鹿"
+food = PackedStringArray("苹果", "牧草")
+grazer = true
+byproduct = "月露"
+condition = "spirit"
+woodland = true
+flock = true
+raider = true
+threat = true
+
+[sub_resource type="Resource" id="fox"]
+script = ExtResource("2")
+id = "狐狸"
+spirit_name = "白狐"
+food = PackedStringArray("鸡蛋", "生肉")
+byproduct = "月露"
+condition = "spirit"
+nocturnal = true
+predator = true
+threat = true
+
+[sub_resource type="Resource" id="tanuki"]
+script = ExtResource("2")
+id = "狸猫"
+food = PackedStringArray("苹果", "橡果")
+nocturnal = true
+
+[sub_resource type="Resource" id="boar"]
+script = ExtResource("2")
+id = "野猪"
+food = PackedStringArray("红薯", "橡果")
+nocturnal = true
+raider = true
+autumn_range = 7
+threat = true
+
+[sub_resource type="Resource" id="squirrel"]
+script = ExtResource("2")
+id = "松鼠"
+food = PackedStringArray("橡果", "栗子")
+hibernates = true
+woodland = true
+caches_seeds = true
+prey = true
+
+[sub_resource type="Resource" id="monkey"]
+script = ExtResource("2")
+id = "猴子"
+food = PackedStringArray("苹果", "柿子")
+climbs = true
+woodland = true
+raider = true
+threat = true
+
+[sub_resource type="Resource" id="crow"]
+script = ExtResource("2")
+id = "乌鸦"
+food = PackedStringArray("小麦种子", "大米")
+flies = true
+lays_eggs = true
+gestation = 2
+raider = true
+threat = true
+
+[sub_resource type="Resource" id="sparrow"]
+script = ExtResource("2")
+id = "麻雀"
+food = PackedStringArray("小麦种子", "大米")
+eats_insects = true
+flies = true
+lays_eggs = true
+gestation = 2
+flock = true
+raider = true
+prey = true
+threat = true
+
+[sub_resource type="Resource" id="owl"]
+script = ExtResource("2")
+id = "猫头鹰"
+spirit_name = "月鸮"
+food = PackedStringArray("鱼", "生肉")
+guard_radius = 4
+flies = true
+lays_eggs = true
+gestation = 2
+nocturnal = true
+woodland = true
+predator = true
+
+[sub_resource type="Resource" id="frog"]
+script = ExtResource("2")
+id = "青蛙"
+spirit_name = "玉蛙"
+food = PackedStringArray("蟋蟀", "蚯蚓")
+eats_insects = true
+guard_radius = 2
+lays_eggs = true
+gestation = 2
+swims = true
+pond_spawn = true
+
+[sub_resource type="Resource" id="bee"]
+script = ExtResource("3")
+id = "蜜蜂"
+seasons = "春夏秋"
+habitat = "蜂箱"
+dry_only = true
+pollinator = true
+
+[sub_resource type="Resource" id="butterfly"]
+script = ExtResource("3")
+id = "蝴蝶"
+seasons = "春夏秋"
+habitat = "花"
+dry_only = true
+pollinator = true
+
+[sub_resource type="Resource" id="dragonfly"]
+script = ExtResource("3")
+id = "蜻蜓"
+seasons = "夏秋"
+habitat = "水边"
+protects_crops = true
+
+[sub_resource type="Resource" id="cicada"]
+script = ExtResource("3")
+id = "蝉"
+seasons = "夏"
+habitat = "树木"
+dry_only = true
+edible = true
+
+[sub_resource type="Resource" id="firefly"]
+script = ExtResource("3")
+id = "萤火虫"
+seasons = "夏"
+activity = "夜"
+habitat = "水边"
+
+[sub_resource type="Resource" id="worm"]
+script = ExtResource("3")
+id = "蚯蚓"
+seasons = "春夏秋"
+activity = "全天"
+protects_crops = true
+fertilizes = true
+edible = true
+speed = 0.2
+radius = 0.15
+
+[sub_resource type="Resource" id="beetle"]
+script = ExtResource("3")
+id = "独角仙"
+seasons = "夏"
+activity = "夜"
+habitat = "树木"
+
+[sub_resource type="Resource" id="ladybug"]
+script = ExtResource("3")
+id = "瓢虫"
+seasons = "春夏秋"
+protects_crops = true
+speed = 0.2
+
+[sub_resource type="Resource" id="cricket"]
+script = ExtResource("3")
+id = "蟋蟀"
+seasons = "秋"
+activity = "夜"
+edible = true
+
+[sub_resource type="Resource" id="spirit"]
+script = ExtResource("3")
+id = "灵火"
+seasons = "春夏秋冬"
+activity = "夜"
+habitat = "水边"
+spirit_only = true
+
+[resource]
+script = ExtResource("1")
+herd = Array[ExtResource("2")]([SubResource("hen"), SubResource("duck"), SubResource("cow"), SubResource("sheep"), SubResource("goat"), SubResource("pig"), SubResource("rabbit"), SubResource("horse"), SubResource("dog"), SubResource("cat"), SubResource("deer"), SubResource("fox"), SubResource("tanuki"), SubResource("boar"), SubResource("squirrel"), SubResource("monkey"), SubResource("crow"), SubResource("sparrow"), SubResource("owl"), SubResource("frog")])
+insects = Array[ExtResource("3")]([SubResource("bee"), SubResource("butterfly"), SubResource("dragonfly"), SubResource("cicada"), SubResource("firefly"), SubResource("worm"), SubResource("beetle"), SubResource("ladybug"), SubResource("cricket"), SubResource("spirit")])

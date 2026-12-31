@@ -40,14 +40,9 @@ const FINISHES = {BOARD:['松木','榻榻米','青石'], WALL:['米白','深木'
 	TABLE:['木桌','残旧供奉箱','供奉箱','铃绳供奉台','长明供奉台','手水钵','御神镜','月井','祭坛'],
 	SCREEN:['屏风','绘马架','风铃架'], FENCE:['木栅栏','朱栏','朱柱','注连绳'],
 	DOOR:['木格','茶绿暖帘','绛红暖帘','靛青暖帘','琥珀暖帘','朱漆鸟居'], WINDOW:['透空','灯纸','烟蓝玻璃'], LANTERN:['石灯笼','朱提灯']}
-const SIZES = [Vector2i(4,4),Vector2i(4,1),Vector2i(8,1),Vector2i(8,1),Vector2i(4,3),
-	Vector2i(4,7),Vector2i(4,4),Vector2i(8,HEIGHT),Vector2i(2,2),Vector2i(4,2),
-	Vector2i(4,2),Vector2i(6,3),Vector2i(4,3),Vector2i(5,3),Vector2i(4,3),Vector2i(4,3),Vector2i(3,3),
-	Vector2i(2,2),Vector2i(2,2),Vector2i(5,1),Vector2i(5,2),Vector2i(4,2),Vector2i(4,1),Vector2i(2,2)]
-const COST = [Vector3i(4,0,0),Vector3i(4,1,0),Vector3i(2,0,4),Vector3i(3,1,1),Vector3i(2,0,0),
-	Vector3i(4,0,0),Vector3i(0,4,0),Vector3i(6,3,0),Vector3i(1,0,0),Vector3i(3,0,0),
-	Vector3i(4,0,0),Vector3i(4,0,0),Vector3i(2,1,2),Vector3i(3,0,0),Vector3i(1,3,0),Vector3i(2,2,0),Vector3i(1,3,1),
-	Vector3i(0,1,0),Vector3i(1,0,1),Vector3i(2,0,0),Vector3i(2,0,0),Vector3i(2,1,0),Vector3i(4,0,0),Vector3i(0,3,1)]
+const HouseCatalog = preload('res://data/buildings/house_catalog.gd')
+static var SIZES = HouseCatalog.sizes
+static var COST = HouseCatalog.prices
 const UPHILL = [Vector2.UP,Vector2.RIGHT,Vector2.DOWN,Vector2.LEFT]
 const FURNITURE_HEIGHT = { TABLE:.72, BED:.55, CHAIR:.91, CABINET:1.9,
 	BOOKCASE:1.8, SOFA:.88, TV:1.1, DESK:.86, STOVE:.9, SINK:1.14, FRIDGE:1.7,
@@ -62,6 +57,7 @@ class Piece:
 	var level: int
 	var opened = false
 	var inscription = ''
+	var prefabs = 0
 	var finish = 0
 	var panes = 4
 	var sill = 2
@@ -88,7 +84,7 @@ class Piece:
 		kind = k
 		turn = int(rotation)
 		level = floor_index
-		if size == Vector2i.ZERO: size = SIZES[k]
+		if size == Vector2i.ZERO: size = HouseCatalog.sizes[k]
 		rect = Rect2i(cell,Vector2i(size.y,size.x) if turn%2 else size)
 	func bounds() -> Rect2:
 		return Rect2(lot_origin+Vector2(rect.position)*CELL,Vector2(rect.size)*CELL)
@@ -126,16 +122,23 @@ class Change:
 	var cost = Vector3i.ZERO
 	var panels = Vector2i.ZERO
 	var stock = {}
+	var materials = {}
+	var checkpoint = {}
 	var error = ''
 	var conflict: Piece
 	var piece: Piece:
 		get: return added[0] if added else removed[0]
 
-var bag = Bag.new()
+# Static scenery and the foundation lot supply their own construction state.
+var bag:
+	get:
+		if bag == null: bag = Bag.new()
+		return bag
 var lot_origin = ORIGIN
 var lot = SITE
 var lot_bounds = SITE_BOUNDS
 var reserved: Array[Rect2] = []
+var ground_furniture := false
 var _layout_count = 0
 var _layout_switches = {}
 var finishes = {BOARD:0,WALL:0,ROOF:0,DOOR:0,WINDOW:0,LANTERN:0,TABLE:0,SCREEN:0,FENCE:0}
@@ -145,7 +148,20 @@ var redo: Array[Change] = []
 var editing: bool:
 	get: return bag.building
 var inside = false
-var cursor = Vector2i(8,16)
+var cursor = Vector2i(8,16):
+	set(value):
+		cursor = value
+		_aimed = false
+# Direct coordinate assignments are exact origins; point() targets a cell
+# under the pointer or directional cursor, not necessarily the first cell.
+var _aimed = false
+var dragging = false
+var _press_cell: Vector2i
+var _opening_start: Vector2i
+var _press_tool: int
+var _press_anchor: Vector2i
+var _press_turn: int
+var _press_player: Vector2
 var kind: int:
 	get: return bag.blueprint-Bag.BOARD
 var turn = 0
@@ -236,13 +252,76 @@ func focus_bounds() -> Rect2:
 	return Rect2(lot_origin+Vector2(cursor)*CELL,Vector2.ONE*CELL)
 
 func preview(type = -1) -> Piece:
+	var aim = type < 0 and _aimed and not tool and not demolishing
 	if type < 0: type = kind
 	var item = piece(type,cursor,turn,level,sizes[type])
+	if aim:
+		if type == WALL: _fit_wall(item)
+		elif type in [WINDOW,DOOR]: _fit_opening(item)
 	item.panes = panes
 	item.finish = finishes.get(type,0)
 	item.opened = type == DOOR and item.finish == GATE
 	item.sill = sill
 	return item
+
+# Use the board's own edges, even when it is a partial tile. At a corner
+# prefer the selected axis, then the side still missing its wall.
+func _fit_wall(item: Piece):
+	var board = index.find_kind(cursor,level,BOARD)
+	if not board: return
+	var rect: Rect2i = board.rect
+	var best = -3
+	for axis in [turn%2,1-turn%2]:
+		var across = 1-axis
+		var edge = mini(cursor[across]-rect.position[across],rect.end[across]-1-cursor[across])
+		var width = mini(sizes[WALL].x,rect.size[axis])
+		var start = cursor
+		start[axis] = mini(cursor[axis],rect.end[axis]-width)
+		var end = start
+		end[axis] += width-1
+		if _corner(start,axis): start[axis] += 1
+		if _corner(end,axis): end[axis] -= 1
+		var length = end[axis]-start[axis]+1
+		if length <= 0: continue
+		var score = int(edge == 0)*4+int(rect.size[axis] > 1)
+		if index.find_kind(start,level,WALL) or index.find_kind(end,level,WALL): score -= 2
+		if score <= best: continue
+		best = score
+		item.turn = axis+2*(turn/2)
+		item.rect = Rect2i(start,Vector2i.ONE)
+		item.rect.size[axis] = length
+
+func _corner(cell: Vector2i,axis: int) -> bool:
+	var wall = index.find_kind(cell,level,WALL)
+	return wall != null and wall.turn%2 != axis
+
+func _fit_opening(item: Piece):
+	var drawn = dragging and cursor != _opening_start
+	var start = _opening_start if drawn else cursor
+	var wall = index.find_kind(start,level,WALL)
+	if not wall and not drawn: return
+	var axis = wall.turn%2 if wall else (cursor-start).abs().max_axis_index()
+	var width = sizes[item.kind].x
+	var pos = start
+	var delta = cursor[axis]-start[axis]
+	if drawn and item.kind == WINDOW:
+		width = clampi(absi(delta)+1,2,8)
+		if delta < 0: pos[axis] -= width-1
+	else:
+		# A click or fixed-width door slides back at the end of a run.
+		var ends = Vector2i.ZERO
+		for side in 2:
+			var cell = start
+			for i in width-1:
+				cell[axis] += 2*side-1
+				var next = index.find_kind(cell,level,WALL)
+				if not next or next.turn%2 != axis: break
+				ends[side] += 1
+		if item.kind == WINDOW: width = maxi(2,mini(width,ends.x+ends.y+1))
+		pos[axis] -= mini(width-1,ends.x) if delta < 0 else clampi(width-1-ends.y,0,ends.x)
+	item.turn = axis+2*(turn/2)
+	item.rect = Rect2i(pos,Vector2i.ONE)
+	item.rect.size[axis] = width
 
 func touches(p: Vector2, item: Piece) -> bool:
 	var b = item.bounds()
@@ -320,6 +399,9 @@ func update_view(p: Vector2) -> bool:
 func near_site(p: Vector2) -> bool:
 	return p.distance_squared_to(p.clamp(lot_bounds.position,lot_bounds.end)) < REACH*REACH
 
+func interactive(item: Piece) -> bool:
+	return item.kind == DOOR or (inside and FURNITURE_HEIGHT.has(item.kind))
+
 func nearby(p: Vector2):
 	if ramp: return null
 	var best = null
@@ -327,7 +409,7 @@ func nearby(p: Vector2):
 	if not near_site(p): return null
 	var candidates = index.query(Rect2i(cell_at(p),Vector2i.ONE).grow(ceili(REACH/CELL)),storey)
 	for item in candidates:
-		if item.kind != DOOR and (not inside or not FURNITURE_HEIGHT.has(item.kind)): continue
+		if not interactive(item): continue
 		var b = item.bounds()
 		var target = p.clamp(b.position,b.end)
 		var d = p.distance_to(target)
@@ -390,9 +472,27 @@ func wall_error(cell: Vector2i, layer: int, p: Vector2,layout = false) -> String
 	return ''
 
 func check(item: Piece,p: Vector2) -> String:
-	if snap and item.kind == DOOR: return placement(item,p).error
+	if item.kind == DOOR: return placement(item,p).error
 	var error = geometry_error(item,p)
-	return error if error else material_error(price(item),Bag.HAMMER,panel_price(item))
+	return error if error else quote_piece(item).error
+
+func quote_piece(item: Piece) -> Change:
+	var change = Change.new()
+	change.added.append(item)
+	quote(change)
+	return change
+
+func quote(change: Change):
+	for item in change.removed:
+		change.cost -= price(item)
+		change.panels -= panel_price(item)
+	for item in change.added:
+		change.cost += price(item)
+		change.panels += panel_price(item)
+	change.error = material_error(change.cost,change.equipment,change.panels)
+
+func available_stock() -> Vector3i:
+	return bag.available_stock()
 
 func finish_error(item: Piece) -> String:
 	if item.kind == DOOR and item.finish == GATE and 'torii' not in bag.unlocked: return '尚未解锁朱漆鸟居图纸'
@@ -462,8 +562,9 @@ func geometry_error(item: Piece,p: Vector2,layout = false) -> String:
 			return '已有构件'
 	if support != item.rect.get_area():
 		if item.kind == WINDOW: return '需要同向连续实墙'
-		if item.kind != BOARD: return '需要地板'
-		if item.level: return '下方缺少楼板'
+		if item.kind == BOARD:
+			if item.level: return '下方缺少楼板'
+		elif not (ground_furniture and not item.level and item.kind in FURNITURE_HEIGHT): return '需要地板'
 	if item.level == storey and item.kind not in [BOARD,ROOF,WINDOW] and touches(p,item): return '律站在这里'
 	return ''
 
@@ -490,7 +591,7 @@ func material_error(cost: Vector3i,equipment = Bag.HAMMER,panels := Vector2i.ZER
 	if left.x < 0: return '木材不足'
 	if left.y < 0: return '石材不足'
 	if left.z < 0: return '玻璃不足'
-	if bag.items[equipment] < 1: return equipment_error(equipment)
+	if equipment >= 0 and bag.items[equipment] < 1: return equipment_error(equipment)
 	for i in 2:
 		if panels[i] > 0 and panels[i] > bag.available_panel(i): return Bag.NAMES[Bag.PANELS[i]]+'不足，请在北山制作'
 	if (cost.x < 0 or cost.y < 0 or cost.z < 0 or panels.x < 0 or panels.y < 0) and not bag.can_change_stock(-cost,-panels): return NO_REFUND_SPACE
@@ -502,7 +603,11 @@ func equipment_error(equipment: int) -> String:
 
 func touch_piece(item: Piece):
 	dirty[chunk(item)] = true
-	if item.kind == WINDOW:
+	if ground_furniture and not item.level and item.kind == BOARD:
+		# A floor can replace part of a furniture plinth in a neighbouring chunk.
+		for furnishing in index.query(item.rect,0):
+			if furnishing.kind in FURNITURE_HEIGHT: dirty[chunk(furnishing)] = true
+	elif item.kind == WINDOW:
 		for wall in index.query(item.rect,item.level):
 			if wall.kind == WALL: dirty[chunk(wall)] = true
 	elif item.kind == ROOF:
@@ -553,10 +658,9 @@ func apply_change(change: Change,reverse=false):
 func commit(change: Change) -> String:
 	if change.error: return change.error
 	var before = bag.stock_snapshot()
-	if (change.cost != Vector3i.ZERO or change.panels != Vector2i.ZERO) and not bag.change_stock(-change.cost,-change.panels): return NO_REFUND_SPACE
-	if not bag.wear(change.equipment):
-		bag.restore_stock(before)
-		return equipment_error(change.equipment)
+	if not bag.change_stock(-change.cost,-change.panels,change.equipment):
+		if bag.items[change.equipment] < 1: return equipment_error(change.equipment)
+		return NO_REFUND_SPACE
 	apply_change(change)
 	change.stock = before
 	history.append(change)
@@ -645,10 +749,15 @@ func interact(p: Vector2) -> String:
 func placement(item: Piece,p: Vector2) -> Change:
 	var change = Change.new()
 	change.added.append(item)
-	if snap and item.kind == DOOR:
+	if item.kind == DOOR:
 		var axis = item.turn%2
+		var span = 0
 		for other in index.query(item.rect,item.level):
 			if other.kind != WALL or other.turn%2 != axis: continue
+			if other.fixed:
+				change.error = PROTECTED
+				return change
+			span += item.rect.intersection(other.rect).get_area()
 			change.removed.append(other)
 			if other.rect.position[axis] < item.rect.position[axis]:
 				var left = other.copy_at(other.rect.position,other.turn)
@@ -659,6 +768,15 @@ func placement(item: Piece,p: Vector2) -> Change:
 				right.rect.position[axis] = item.rect.end[axis]
 				right.rect.size[axis] = other.rect.end[axis]-item.rect.end[axis]
 				change.added.append(right)
+		if (span or (dragging and cursor != _opening_start)) and span != SIZES[DOOR].x:
+			change.error = '需要同向连续实墙'
+			return change
+		# Revalidate surviving windows after their new support is staged.
+		for i in range(1,change.added.size()):
+			for window in index.query(change.added[i].rect,item.level):
+				if window.kind != WINDOW or window.rect.intersects(item.rect): continue
+				change.removed.append(window)
+				change.added.append(window)
 	validate(change,p)
 	return change
 
@@ -675,11 +793,6 @@ func validate(change: Change,p: Vector2,painting = false):
 			change.conflict = item
 			return
 		removed[item] = true
-		change.cost -= price(item)
-		change.panels -= panel_price(item)
-	for item in change.added:
-		change.cost += price(item)
-		change.panels += panel_price(item)
 	if not painting:
 		for item in removed:
 			change.error = removal_error(item,p,removed)
@@ -701,13 +814,17 @@ func validate(change: Change,p: Vector2,painting = false):
 			var item = change.added[i]
 			index.update(item,false,item.kind == ROOF)
 		for item in removed: index.update(item,true,item.kind == ROOF)
-	if not change.error: change.error = material_error(change.cost,change.equipment,change.panels)
+	if not change.error: quote(change)
 
 func _placing_stair() -> bool:
 	return moving.kind == STAIRS if moving else not tool and not demolishing and kind == STAIRS
 
 func point(cell: Vector2i):
 	cursor = cell.clamp(Vector2i.ZERO,lot.size-Vector2i.ONE)
+	_aimed = true
+	if not tool and not demolishing:
+		if kind == WALL and index.find_kind(cursor,level,BOARD): return
+		if kind in [WINDOW,DOOR] and index.find_kind(cursor,level,WALL): return
 	if _placing_stair():
 		cursor = cursor / SIZES[BOARD] * SIZES[BOARD]
 		return
@@ -752,8 +869,65 @@ func point(cell: Vector2i):
 				rotation = align
 	cursor = dest
 	turn = rotation
+	_aimed = true
+
+func can_drag() -> bool:
+	if not editing or demolishing or picking() or group: return false
+	if tool: return tool in [KEY_L,KEY_U,KEY_O,KEY_K,KEY_P,KEY_EQUAL,KEY_INSERT,KEY_HOME]
+	return kind in [BOARD,ROOF,WALL,FENCE,WINDOW,DOOR]
+
+func pointer_begin(cell: Vector2i,p: Vector2):
+	_press_cell = cell
+	_press_tool = tool
+	_press_anchor = anchor
+	_press_turn = turn
+	dragging = true
+	pointer_move(cell,p)
+
+func pointer_move(cell: Vector2i,p: Vector2):
+	if not dragging: return
+	_press_player = p
+	tool = _press_tool
+	anchor = _press_anchor
+	turn = _press_turn
+	if cell == _press_cell:
+		point(cell)
+		if not tool and kind in [WINDOW,DOOR]: _opening_start = cursor
+	else:
+		if not tool:
+			if kind in [BOARD,ROOF]: tool = KEY_U
+			elif kind in [WALL,FENCE]: tool = KEY_L
+		if tool and anchor.x < 0: anchor = _press_cell
+		cursor = cell.clamp(Vector2i.ZERO,lot.size-Vector2i.ONE)
+		_aimed = true
+	refresh(p)
+
+func pointer_cancel():
+	if not dragging: return
+	dragging = false
+	tool = _press_tool
+	anchor = _press_anchor
+	turn = _press_turn
+	if not tool: draft = null
+	point(_press_cell)
+	refresh(_press_player)
+
+func pointer_end(cell: Vector2i,p: Vector2) -> String:
+	if not dragging: return ''
+	pointer_move(cell,p)
+	var result = ''
+	if tool:
+		result = use_tool(p,draft)
+		tool = _press_tool
+		if result: anchor = _press_anchor
+	else: result = commit(draft)
+	dragging = false
+	if not tool: draft = null
+	refresh(p)
+	return result
 
 func reset_tool(mode = 0):
+	dragging = false
 	anchor = Vector2i(-1,-1)
 	moving = null
 	source = null
@@ -805,6 +979,32 @@ func pave_rect(change: Change,type: int,rect: Rect2i):
 			item.finish = finishes[type]
 			change.added.append(item)
 
+# Subtract existing surfaces without disturbing the pieces or their finishes.
+func _subtract(uncovered: Array,occupied: Rect2i):
+	for i in range(uncovered.size()-1,-1,-1):
+		var rect = uncovered[i]
+		var cut = rect.intersection(occupied)
+		if not cut.has_area(): continue
+		uncovered.remove_at(i)
+		for axis in 2:
+			if rect.position[axis] < cut.position[axis]:
+				var left = rect
+				left.size[axis] = cut.position[axis]-rect.position[axis]
+				uncovered.append(left)
+			if rect.end[axis] > cut.end[axis]:
+				var right = rect
+				right.size[axis] = rect.end[axis]-cut.end[axis]
+				right.position[axis] = cut.end[axis]
+				uncovered.append(right)
+			rect.position[axis] = cut.position[axis]
+			rect.size[axis] = cut.size[axis]
+
+func _room_floor(change: Change):
+	var uncovered = [selection]
+	for part in index.query(selection,level):
+		if part.kind == BOARD: _subtract(uncovered,part.rect)
+	for rect in uncovered: pave_rect(change,BOARD,rect)
+
 func connected_roof(change: Change):
 	var first = index.find_kind(cursor,level,BOARD)
 	if not first:
@@ -826,23 +1026,7 @@ func connected_roof(change: Change):
 		for layer in [level,level+1]:
 			for part in index.query(board.rect,layer):
 				if not (part.kind in [STAIRS,ROOF] if layer == level else part.kind == BOARD): continue
-				for i in range(uncovered.size()-1,-1,-1):
-					var rect = uncovered[i]
-					var cut = rect.intersection(part.rect)
-					if not cut.has_area(): continue
-					uncovered.remove_at(i)
-					for axis in 2:
-						if rect.position[axis] < cut.position[axis]:
-							var left = rect
-							left.size[axis] = cut.position[axis]-rect.position[axis]
-							uncovered.append(left)
-						if rect.end[axis] > cut.end[axis]:
-							var right = rect
-							right.size[axis] = rect.end[axis]-cut.end[axis]
-							right.position[axis] = cut.end[axis]
-							uncovered.append(right)
-						rect.position[axis] = cut.position[axis]
-						rect.size[axis] = cut.size[axis]
+				_subtract(uncovered,part.rect)
 		for rect in uncovered: pave_rect(change,ROOF,rect)
 	if not change.added: change.error = '没有可铺顶的楼板'
 
@@ -973,12 +1157,20 @@ func plan(p: Vector2) -> Change:
 				var axis = 0 if size.x >= size.y else 1
 				selection.position[1-axis] = anchor[1-axis]
 				selection.size[1-axis] = 1
-				line(change,drawing_kind(),selection.position,size[axis],axis)
+				var length = size[axis]
+				start = selection.position
+				if drawing_kind() == WALL:
+					if _corner(start,axis):
+						start[axis] += 1
+						length -= 1
+					if _corner(selection.end-Vector2i.ONE,axis): length -= 1
+				if length > 0: line(change,drawing_kind(),start,length,axis)
+				else: change.error = '已占用：墙体'
 			KEY_U: pave_rect(change,drawing_kind(),selection)
 			KEY_O:
 				if size.x < 3 or size.y < 3: change.error = '房间至少需要 3×3 格'
 				else:
-					pave_rect(change,BOARD,selection)
+					_room_floor(change)
 					for y in [start.y,selection.end.y-1]: line(change,WALL,Vector2i(start.x,y),size.x,0)
 					for x in [start.x,selection.end.x-1]: line(change,WALL,Vector2i(x,start.y+1),size.y-2,1)
 			KEY_K:
@@ -992,8 +1184,8 @@ func plan(p: Vector2) -> Change:
 	if not change.error: validate(change,p,tool in [KEY_P,KEY_EQUAL])
 	return change
 
-func use_tool(p: Vector2) -> String:
-	var change = plan(p)
+func use_tool(p: Vector2,change: Change = null) -> String:
+	if not change: change = plan(p)
 	if change.error: return change.error
 	if picking():
 		var item = removal_target()
@@ -1052,13 +1244,27 @@ func focus_removal(p: Vector2):
 		level = nearest.level
 		cursor = nearest.rect.get_center()
 
+func cycle_dimension(horizontal: bool):
+	if kind == STAIRS and horizontal:
+		sizes[kind].x = 4 if sizes[kind].x == 8 else 8
+	elif kind == WINDOW:
+		if horizontal: sizes[kind].x = wrapi(sizes[kind].x+1,2,9)
+		else:
+			panes = wrapi(panes+1,MIN_WINDOW,MAX_WINDOW+1)
+			sill = mini(sill,HEIGHT-1-panes)
+	elif kind in [BOARD,WALL,ROOF]:
+		if horizontal: sizes[kind].x = sizes[kind].x%4+1
+		elif kind != WALL: sizes[kind].y = sizes[kind].y%4+1
+
 func key(code: int,p: Vector2,quarter: int) -> String:
+	if dragging: pointer_cancel()
 	if not editing:
 		if code not in [KEY_B,KEY_X]: return interact(p) if code == KEY_F else ''
 		reset_tool()
 		demolishing = code == KEY_X
 		bag.building = true
 		level = storey
+		_aimed = true
 		if demolishing:
 			focus_removal(p)
 			refresh(p)
@@ -1074,6 +1280,9 @@ func key(code: int,p: Vector2,quarter: int) -> String:
 			sizes[BOARD][local_axis] = mini(sizes[BOARD][local_axis],maxi(space,1))
 			var size = preview().rect.size
 			cursor = ramp.landing(size,p).clamp(Vector2i.ZERO,lot.size-size)
+		elif kind == BOARD:
+			# A previous furniture selection may have left the cursor at the lot edge.
+			cursor = cursor.min((lot.size-preview().rect.size).max(Vector2i.ZERO))
 		repeat = false
 	elif code in [KEY_B,KEY_ESCAPE]:
 		if code == KEY_ESCAPE:
@@ -1134,7 +1343,9 @@ func key(code: int,p: Vector2,quarter: int) -> String:
 					point(cursor+delta*SIZES[BOARD])
 				else:
 					point(cursor+delta)
-					if cursor == old: cursor = (old+delta).clamp(Vector2i.ZERO,lot.size-Vector2i.ONE)
+					if cursor == old:
+						cursor = (old+delta).clamp(Vector2i.ZERO,lot.size-Vector2i.ONE)
+						_aimed = true
 		KEY_G:
 			repeat = not repeat
 			if repeat: result = '放置起点后，用方向键向相邻位置连续铺设'
@@ -1161,18 +1372,11 @@ func key(code: int,p: Vector2,quarter: int) -> String:
 				sill = mini(sill,HEIGHT-1-panes)
 			elif kind in [BOARD,ROOF]: sizes[kind].y = clampi(sizes[kind].y+delta,1,4)
 		KEY_COMMA,KEY_PERIOD:
-			if kind == WINDOW:
-				if code == KEY_COMMA: sizes[kind].x = wrapi(sizes[kind].x+1,2,9)
-				else:
-					panes = wrapi(panes+1,MIN_WINDOW,MAX_WINDOW+1)
-					sill = mini(sill,HEIGHT-1-panes)
-			elif kind == STAIRS and code == KEY_COMMA:
+			if kind == STAIRS and code == KEY_COMMA:
 				var step = SIZES[BOARD].x
 				var wider = sizes[kind].x+step
 				sizes[kind].x = wider if wider <= lot.size[turn%2] else step
-			elif kind in [BOARD,WALL,ROOF]:
-				if code == KEY_COMMA: sizes[kind].x = sizes[kind].x%4+1
-				elif kind != WALL: sizes[kind].y = sizes[kind].y%4+1
+			else: cycle_dimension(code == KEY_COMMA)
 		KEY_X: result = remove_piece(p)
 		KEY_Z:
 			if history:
@@ -1193,9 +1397,15 @@ func key(code: int,p: Vector2,quarter: int) -> String:
 	refresh(p)
 	return result
 
-func estimate(cost: Vector3i,equipment = Bag.HAMMER,panels := Vector2i.ZERO) -> String:
+func estimate(change: Change) -> String:
+	var cost = change.cost
+	var panels = change.panels
+	var equipment = change.equipment
 	var have = bag.available_stock()
 	var result = ''
+	for id in change.materials:
+		var n = change.materials[id]
+		if n: result += '%s%s×%d ' % ['返' if n < 0 else '',id,absi(n)]
 	for i in 3:
 		if not cost[i]: continue
 		result += '%s%s%d/%d ' % [['木','石','玻'][i],'返' if cost[i] < 0 else '',absi(cost[i]),have[i]]
@@ -1219,7 +1429,7 @@ func refresh(p: Vector2):
 			if type in FINISHES: label += '·'+FINISHES[type][finishes[type]]
 		var count = maxi(draft.added.size(),draft.removed.size())
 		status = prefix+label+' %d×%d  %d件\n' % [selection.size.x,selection.size.y,count]
-		if count and (draft.added or tool == KEY_K): status += estimate(draft.cost,draft.equipment,draft.panels)+'  '
+		if count and (draft.added or tool == KEY_K): status += estimate(draft)+'  '
 		status += reason if reason else action_title()
 		return
 	if demolishing:
@@ -1227,25 +1437,20 @@ func refresh(p: Vector2):
 		var change = demolition(removal,p)
 		reason = change.error
 		status = prefix+'拆除模式  ·  '+(NAMES[removal.kind] if removal else '空格')+'\n'
-		if removal: status += estimate(change.cost,change.equipment,change.panels)+'  '
+		if removal: status += estimate(change)+'  '
 		status += reason
 		return
 	var next = preview()
-	var cost = price(next)
-	var panels = panel_price(next)
-	if snap and kind == DOOR:
-		var change = placement(next,p)
-		reason = change.error
-		cost = change.cost
-		panels = change.panels
-		if change.removed: prefix += '开门洞 '
-	else: reason = check(next,p)
+	var single = placement(next,p)
+	if dragging: draft = single
+	reason = single.error
+	if single.removed: prefix += '开门洞 '
 	var shape = '%d×%d' % [next.rect.size.x,next.rect.size.y]
-	if kind == WINDOW: shape = '宽%d 高%d 离地%d格' % [sizes[kind].x,panes,sill]
-	elif kind == WALL: shape = '宽%d 高%d格' % [sizes[kind].x,HEIGHT]
+	if kind == WINDOW: shape = '宽%d 高%d 离地%d格' % [next.size_local().x,panes,sill]
+	elif kind == WALL: shape = '宽%d 高%d格' % [next.size_local().x,HEIGHT]
 	elif kind == STAIRS: shape = '宽%d 长%d格 · 4格对齐' % [sizes[kind].x,HEIGHT]
 	if kind in FINISHES: shape += ' · '+FINISHES[kind][next.finish]
-	status = prefix+'%s %s  %d,%d\n%s  %s' % [NAMES[kind],shape,cursor.x,cursor.y,estimate(cost,Bag.HAMMER,panels),reason if reason else '可放置']
+	status = prefix+'%s %s  %d,%d\n%s  %s' % [NAMES[kind],shape,cursor.x,cursor.y,estimate(single),reason if reason else '可放置']
 
 func snapshot() -> Dictionary:
 	return _snapshot(0)
@@ -1270,6 +1475,7 @@ func _snapshot(first: int) -> Dictionary:
 		if item == ramp: flight = pieces.size()
 		pieces.append({'kind':item.kind,'rect':item.rect,'turn':item.turn,'level':item.level,'opened':item.opened,
 			'finish':item.finish,'sill':item.sill,'panes':item.panes,'inscription':item.inscription})
+		if item.prefabs: pieces.back().prefabs = item.prefabs
 	return {'stair_grid':true,'pieces':pieces,'finishes':finishes.duplicate(),'sizes':sizes.duplicate(),'panes':panes,'sill':sill,
 		'cursor':cursor,'turn':turn,'level':level,'snap':snap,'storey':storey,'position':last_position,'ramp':flight}
 
@@ -1326,6 +1532,7 @@ func restore_layout(data: Dictionary):
 		item.sill = record.sill
 		item.panes = record.panes
 		item.inscription = record.inscription
+		item.prefabs = record.get('prefabs',0)
 		parts.append(item)
 		index.update(item,true,item.kind == ROOF)
 		touch_piece(item)

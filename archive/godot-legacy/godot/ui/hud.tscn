@@ -1,0 +1,137 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://hud.gd" id="1"]
+[ext_resource type="Theme" path="res://ui/paper.tres" id="2"]
+
+[node name="HUD" type="Control"]
+mouse_filter = 2
+offset_right = 1280.0
+offset_bottom = 720.0
+theme = ExtResource("2")
+script = ExtResource("1")
+
+[node name="Field" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="Name0" type="Label" parent="Field"]
+visible = false
+offset_right = 68.0
+theme_type_variation = &"HeadingLabel"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 1
+
+[node name="Name1" type="Label" parent="Field"]
+visible = false
+offset_right = 68.0
+theme_type_variation = &"PaperLabel"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 1
+
+[node name="Name2" type="Label" parent="Field"]
+visible = false
+offset_right = 68.0
+theme_type_variation = &"PaperLabel"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 1
+
+[node name="Title" type="Label" parent="Field"]
+offset_left = 28.0
+offset_top = 24.0
+offset_right = 342.0
+offset_bottom = 64.0
+theme_type_variation = &"HeadingLabel"
+theme_override_font_sizes/font_size = 19
+vertical_alignment = 1
+
+[node name="Mission" type="Label" parent="Field"]
+offset_left = 28.0
+offset_top = 70.0
+offset_right = 342.0
+offset_bottom = 70.0
+theme_type_variation = &"PaperLabel"
+theme_override_font_sizes/font_size = 16
+autowrap_mode = 3
+
+[node name="Clock" type="Label" parent="Field"]
+offset_left = 882.0
+offset_top = 24.0
+offset_right = 1252.0
+offset_bottom = 64.0
+grow_horizontal = 0
+theme_type_variation = &"HeadingLabel"
+theme_override_font_sizes/font_size = 17
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Book" type="Label" parent="Field"]
+visible = false
+offset_left = 852.0
+offset_top = 80.0
+offset_right = 1252.0
+offset_bottom = 80.0
+theme_type_variation = &"PaperLabel"
+theme_override_font_sizes/font_size = 18
+autowrap_mode = 3
+
+[node name="Action" type="Label" parent="Field"]
+visible = false
+theme_type_variation = &"HeadingLabel"
+theme_override_font_sizes/font_size = 18
+horizontal_alignment = 1
+
+[node name="Support" type="Label" parent="Field"]
+visible = false
+theme_type_variation = &"PaperLabel"
+theme_override_font_sizes/font_size = 16
+
+[node name="Basics" type="Label" parent="Field"]
+visible = false
+theme_type_variation = &"PaperLabel"
+theme_override_font_sizes/font_size = 16
+
+[node name="More" type="Button" parent="Field"]
+offset_left = 28.0
+offset_top = 653.0
+offset_right = 162.0
+offset_bottom = 693.0
+focus_mode = 0
+theme_type_variation = &"UseButton"
+theme_override_font_sizes/font_size = 18
+
+[node name="Shortcuts" type="VBoxContainer" parent="Field"]
+visible = false
+offset_left = 972.0
+offset_top = 693.0
+offset_right = 1252.0
+offset_bottom = 693.0
+grow_vertical = 0
+mouse_filter = 2
+theme_override_constants/separation = 8
+alignment = 2
+
+[node name="Secondary" type="Button" parent="Field/Shortcuts"]
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_type_variation = &"PackButton"
+autowrap_mode = 3
+
+[node name="Primary" type="Button" parent="Field/Shortcuts"]
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_type_variation = &"UseButton"
+autowrap_mode = 3
+
+[node name="Message" type="Label" parent="Field"]
+visible = false
+theme_type_variation = &"PaperLabel"
+theme_override_font_sizes/font_size = 22
+horizontal_alignment = 1
+theme_override_colors/font_color = Color(0.2, 0.30980392, 0.2745098, 1)
